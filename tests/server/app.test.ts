@@ -1,0 +1,165 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { openDb } from '../../src/db/db.ts';
+import { TaskStore } from '../../src/tasks/taskStore.ts';
+import type { StreamEvent } from '../../src/tasks/taskStore.ts';
+import { Budget } from '../../src/budget/budget.ts';
+import { EventBus } from '../../src/events/bus.ts';
+import { InvalidTransition } from '../../src/tasks/types.ts';
+import type { Task, TaskEvent } from '../../src/tasks/types.ts';
+import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
+import type { GitHubClient } from '../../src/github/githubClient.ts';
+import type { HeimdallConfig } from '../../src/config/config.ts';
+import { buildApp } from '../../src/server/app.ts';
+
+const HOST = { host: 'localhost:4321' };
+
+function mkTask(id: string, state: Task['state'], extra: Partial<Task> = {}): Task {
+  return {
+    id, repo: 'o/r', state, source: { kind: 'prompt' }, fixRound: 0, sessions: {}, handoffCount: 0,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...extra,
+  };
+}
+
+describe('http api', () => {
+  let dir: string;
+  let app: FastifyInstance;
+  let store: TaskStore;
+  let bus: EventBus;
+  let cfg: HeimdallConfig;
+  let sent: Array<{ id: string; event: TaskEvent }>;
+  let saved: HeimdallConfig[];
+  let failWith: Error | undefined;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'heimdall-app-'));
+    store = new TaskStore(openDb(join(dir, 'h.db')));
+    bus = new EventBus();
+    sent = []; saved = []; failWith = undefined;
+    cfg = {
+      home: dir, port: 4321, githubToken: 'ghp_SECRET', anthropicApiKey: 'sk-SECRET', repos: ['o/r'],
+      agents: {
+        saga: { model: 'm', effort: 'high', maxTurns: 30 },
+        thor: { model: 'm', effort: 'high', maxTurns: 200 },
+        forseti: { model: 'm', effort: 'high', maxTurns: 60 },
+      },
+      budgets: { taskUsd: 5, dailyUsd: 20 },
+      network: { defaultAllowedDomains: ['a.com'], perRepo: {} },
+    };
+    const orchestrator = {
+      createTask: async (a: { repo: string }) => { const t = mkTask('new', 'refining', { repo: a.repo }); store.insert(t); return t; },
+      send: async (id: string, event: TaskEvent) => {
+        if (failWith) throw failWith;
+        sent.push({ id, event });
+        return store.get(id)!;
+      },
+      raiseBudget: async (id: string) => store.get(id)!,
+    } as unknown as Orchestrator;
+    const github = {
+      listOpenIssues: async () => [{ number: 1, title: 't', body: '', url: 'u', labels: [] }],
+    } as unknown as GitHubClient;
+    app = await buildApp({ cfg, orchestrator, store, budget: new Budget(store, cfg.budgets), github, bus, saveConfig: (c) => { saved.push(structuredClone(c)); } });
+  });
+  afterEach(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  it('create task validates body', async () => {
+    const bad = await app.inject({ method: 'POST', url: '/api/tasks', headers: HOST, payload: { prompt: 'x' } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toBeTruthy();
+    const ok = await app.inject({ method: 'POST', url: '/api/tasks', headers: HOST, payload: { repo: 'o/r', prompt: 'x' } });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().id).toBe('new');
+    const other = await app.inject({ method: 'POST', url: '/api/tasks', headers: HOST, payload: { repo: 'evil/r', prompt: 'x' } });
+    expect(other.statusCode).toBe(400);
+  });
+
+  it('invalid transition returns 409 and unknown task 404', async () => {
+    store.insert(mkTask('t1', 'refining'));
+    failWith = new InvalidTransition('nope');
+    const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/stop', headers: HOST });
+    expect(r.statusCode).toBe(409);
+    expect(r.json()).toEqual({ error: 'nope' });
+    failWith = new Error('boom');
+    expect((await app.inject({ method: 'POST', url: '/api/tasks/t1/handoff', headers: HOST })).statusCode).toBe(500);
+    const nf = await app.inject({ method: 'POST', url: '/api/tasks/zzz/stop', headers: HOST });
+    expect(nf.statusCode).toBe(404);
+  });
+
+  it('settings GET omits githubToken and PUT updates in place', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/settings', headers: HOST });
+    expect(r.statusCode).toBe(200);
+    expect(r.body).not.toContain('SECRET');
+    expect(r.json().budgets).toEqual({ taskUsd: 5, dailyUsd: 20 });
+    const body = { repos: ['o/r', 'o/s'], agents: cfg.agents, budgets: { taskUsd: 7, dailyUsd: 30 }, network: cfg.network, githubToken: 'ghp_NEW' };
+    const put = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: body });
+    expect(put.statusCode).toBe(200);
+    expect(put.body).not.toContain('ghp_');
+    expect(cfg.budgets.taskUsd).toBe(7);
+    expect(cfg.githubToken).toBe('ghp_NEW');
+    expect(saved).toHaveLength(1);
+    const bad = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, budgets: { taskUsd: -1, dailyUsd: 1 } } });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('budget rejects 0 and 101', async () => {
+    store.insert(mkTask('t1', 'paused_budget'));
+    for (const extraUsd of [0, 101]) {
+      const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/budget', headers: HOST, payload: { extraUsd } });
+      expect(r.statusCode).toBe(400);
+    }
+    expect((await app.inject({ method: 'POST', url: '/api/tasks/t1/budget', headers: HOST, payload: { extraUsd: 5 } })).statusCode).toBe(200);
+  });
+
+  it('raise-daily resumes paused tasks', async () => {
+    store.insert(mkTask('p1', 'paused_budget'));
+    store.insert(mkTask('q1', 'queued'));
+    const r = await app.inject({ method: 'POST', url: '/api/spend/raise-daily', headers: HOST, payload: { extraUsd: 5 } });
+    expect(r.statusCode).toBe(200);
+    expect(sent).toEqual([{ id: 'p1', event: { type: 'budget_raised' } }]);
+    expect(r.json().caps).toEqual({ taskUsd: 5, dailyUsd: 20 });
+  });
+
+  it('foreign Host header rejected with 403', async () => {
+    for (const host of ['evil.com', 'localhost:9999', 'evil.com:4321']) {
+      expect((await app.inject({ method: 'GET', url: '/api/repos', headers: { host } })).statusCode).toBe(403);
+    }
+    expect((await app.inject({ method: 'GET', url: '/api/repos', headers: { host: '127.0.0.1:4321' } })).statusCode).toBe(200);
+    await expect(app.injectWS('/ws', { headers: { host: 'evil.com' } })).rejects.toThrow();
+  });
+
+  it('queue reorder persists order', async () => {
+    store.insert(mkTask('a', 'queued', { queuePosition: 1 }));
+    store.insert(mkTask('b', 'queued', { queuePosition: 2 }));
+    store.insert(mkTask('c', 'building'));
+    const r = await app.inject({ method: 'POST', url: '/api/queue/reorder', headers: HOST, payload: { taskIds: ['b', 'a'] } });
+    expect(r.statusCode).toBe(200);
+    const q = await app.inject({ method: 'GET', url: '/api/queue', headers: HOST });
+    expect(q.json().map((t: Task) => t.id)).toEqual(['b', 'a']);
+    const bad = await app.inject({ method: 'POST', url: '/api/queue/reorder', headers: HOST, payload: { taskIds: ['c'] } });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('task detail, list, stream and issues', async () => {
+    store.insert(mkTask('t1', 'refining'));
+    const d = (await app.inject({ method: 'GET', url: '/api/tasks/t1', headers: HOST })).json();
+    expect(d.spend).toBe(0);
+    expect(Array.isArray(d.transitions)).toBe(true);
+    expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json()[0].spend).toBe(0);
+    expect((await app.inject({ method: 'GET', url: '/api/tasks/t1/stream?afterSeq=-1', headers: HOST })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/api/tasks/t1/stream?afterSeq=0', headers: HOST })).json()).toEqual([]);
+    expect((await app.inject({ method: 'GET', url: '/api/repos/o/r/issues', headers: HOST })).json()).toHaveLength(1);
+    expect((await app.inject({ method: 'GET', url: '/api/repos/x/y/issues', headers: HOST })).statusCode).toBe(404);
+  });
+
+  it('ws receives published bus event', async () => {
+    const ws = await app.injectWS('/ws', { headers: HOST });
+    const got = new Promise<string>((res) => ws.once('message', (d: Buffer) => res(d.toString())));
+    const ev: StreamEvent = { taskId: 't1', runId: 'r', agent: 'thor', seq: 1, ts: 'now', kind: 'text', payload: 'hi' };
+    bus.publish(ev);
+    expect(JSON.parse(await got)).toEqual(ev);
+    ws.terminate();
+  });
+});

@@ -1,0 +1,180 @@
+import Fastify from 'fastify';
+import type { FastifyInstance } from 'fastify';
+import websocket from '@fastify/websocket';
+import { z } from 'zod';
+import type { HeimdallConfig } from '../config/config.ts';
+import type { Orchestrator } from '../orchestrator/orchestrator.ts';
+import type { TaskStore } from '../tasks/taskStore.ts';
+import type { Budget } from '../budget/budget.ts';
+import type { GitHubClient } from '../github/githubClient.ts';
+import type { EventBus } from '../events/bus.ts';
+import { InvalidTransition } from '../tasks/types.ts';
+import type { Task, TaskEvent } from '../tasks/types.ts';
+
+export type AppDeps = {
+  cfg: HeimdallConfig;
+  orchestrator: Orchestrator;
+  store: TaskStore;
+  budget: Budget;
+  github: GitHubClient;
+  bus: EventBus;
+  saveConfig?: (cfg: HeimdallConfig) => void;
+};
+
+class NotFound extends Error {}
+class BadRequest extends Error {}
+
+const repoName = z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'must be "owner/name"');
+const extraUsd = z.object({ extraUsd: z.number().gt(0).max(100) });
+const effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+const agent = z.object({ model: z.string().min(1), effort, maxTurns: z.number().int().positive() }).strict();
+
+const createBody = z.object({
+  repo: repoName,
+  prompt: z.string().min(1).optional(),
+  issueNumber: z.number().int().positive().optional(),
+}).strict().refine((b) => b.prompt !== undefined || b.issueNumber !== undefined, 'prompt or issueNumber is required');
+
+const settingsBody = z.object({
+  repos: z.array(repoName),
+  agents: z.object({ saga: agent, thor: agent, forseti: agent }).strict(),
+  budgets: z.object({ taskUsd: z.number().positive(), dailyUsd: z.number().positive() }).strict(),
+  network: z.object({
+    defaultAllowedDomains: z.array(z.string()),
+    perRepo: z.record(z.string(), z.array(z.string())),
+  }).strict(),
+  githubToken: z.string().min(1).optional(),
+}).strict();
+
+function parse<T>(schema: z.ZodType<T>, data: unknown): T {
+  const r = schema.safeParse(data);
+  if (!r.success) throw new BadRequest(r.error.issues.map((i) => `${i.path.join('.') || '(body)'}: ${i.message}`).join('; '));
+  return r.data;
+}
+
+function publicSettings(cfg: HeimdallConfig) {
+  return { port: cfg.port, repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network };
+}
+
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+  const { cfg, orchestrator, store, budget, github, bus } = deps;
+  const app = Fastify({ logger: false });
+  await app.register(websocket);
+
+  // DNS-rebinding guard: runs for HTTP requests and WebSocket upgrades alike.
+  app.addHook('onRequest', async (req, reply) => {
+    const host = req.headers.host;
+    if (host !== `127.0.0.1:${cfg.port}` && host !== `localhost:${cfg.port}`) {
+      return reply.code(403).send({ error: 'forbidden host' });
+    }
+  });
+
+  app.setErrorHandler((err: unknown, _req, reply) => {
+    if (err instanceof BadRequest) return reply.code(400).send({ error: err.message });
+    if (err instanceof InvalidTransition) return reply.code(409).send({ error: err.message });
+    if (err instanceof NotFound) return reply.code(404).send({ error: err.message });
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) return reply.code(status).send({ error: (err as Error).message });
+    return reply.code(500).send({ error: (err as Error).message });
+  });
+
+  const need = (id: string): Task => {
+    const t = store.get(id);
+    if (!t) throw new NotFound(`unknown task ${id}`);
+    return t;
+  };
+  const withSpend = (t: Task) => ({ ...t, spend: store.taskSpend(t.id) });
+  const sendEvent = async (id: string, event: TaskEvent) => {
+    need(id);
+    return orchestrator.send(id, event);
+  };
+  const spendSummary = () => ({ ...budget.summary(), caps: { ...cfg.budgets } });
+
+  app.get('/api/repos', async () => cfg.repos);
+  app.get<{ Params: { owner: string; name: string } }>('/api/repos/:owner/:name/issues', async (req) => {
+    const repo = `${req.params.owner}/${req.params.name}`;
+    if (!cfg.repos.includes(repo)) throw new NotFound(`unknown repo ${repo}`);
+    return github.listOpenIssues(repo);
+  });
+
+  app.get('/api/tasks', async () =>
+    store.list().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(withSpend));
+  app.post('/api/tasks', async (req) => {
+    const body = parse(createBody, req.body);
+    if (!cfg.repos.includes(body.repo)) throw new BadRequest(`repo ${body.repo} is not configured`);
+    return orchestrator.createTask(body);
+  });
+  app.get<{ Params: { id: string } }>('/api/tasks/:id', async (req) => {
+    const t = need(req.params.id);
+    return { ...withSpend(t), transitions: store.transitions(t.id) };
+  });
+  app.get<{ Params: { id: string } }>('/api/tasks/:id/stream', async (req) => {
+    need(req.params.id);
+    const q = parse(z.object({ afterSeq: z.coerce.number().int().min(0).optional() }), req.query);
+    return store.stream(req.params.id, { afterSeq: q.afterSeq });
+  });
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/message', async (req) => {
+    const { text } = parse(z.object({ text: z.string().min(1) }), req.body);
+    return sendEvent(req.params.id, { type: 'owner_message', text });
+  });
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/handoff', async (req) =>
+    sendEvent(req.params.id, { type: 'handoff' }));
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/decision', async (req) => {
+    const b = parse(z.object({ choice: z.enum(['saga', 'thor', 'discard']), notes: z.string().optional() }), req.body);
+    return sendEvent(req.params.id, { type: 'owner_decision', choice: b.choice, notes: b.notes });
+  });
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/stop', async (req) =>
+    sendEvent(req.params.id, { type: 'owner_stop' }));
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/budget', async (req) => {
+    const b = parse(extraUsd, req.body);
+    need(req.params.id);
+    return orchestrator.raiseBudget(req.params.id, b.extraUsd);
+  });
+
+  app.get('/api/queue', async () =>
+    store.list({ states: ['queued'] }).sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0)));
+  app.post('/api/queue/reorder', async (req) => {
+    const { taskIds } = parse(z.object({ taskIds: z.array(z.string()) }), req.body);
+    const tasks = taskIds.map((id) => {
+      const t = store.get(id);
+      if (!t || t.state !== 'queued') throw new BadRequest(`task ${id} is not a queued task`);
+      return t;
+    });
+    tasks.forEach((t, i) => store.update({ ...t, queuePosition: i }));
+    return store.list({ states: ['queued'] }).sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+  });
+
+  app.get('/api/spend', async () => spendSummary());
+  app.post('/api/spend/raise-daily', async (req) => {
+    const b = parse(extraUsd, req.body);
+    budget.raiseDaily(b.extraUsd);
+    for (const t of store.list({ states: ['paused_budget'] })) {
+      try {
+        await orchestrator.send(t.id, { type: 'budget_raised' });
+      } catch (e) {
+        if (!(e instanceof InvalidTransition)) throw e;
+      }
+    }
+    return spendSummary();
+  });
+
+  app.get('/api/settings', async () => publicSettings(cfg));
+  app.put('/api/settings', async (req) => {
+    const { githubToken, ...rest } = parse(settingsBody, req.body);
+    Object.assign(cfg, rest);
+    if (githubToken !== undefined) cfg.githubToken = githubToken;
+    deps.saveConfig?.(cfg);
+    return publicSettings(cfg);
+  });
+
+  app.get('/ws', { websocket: true }, (socket) => {
+    const unsubscribe = bus.subscribe((ev) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(ev));
+    });
+    socket.on('close', unsubscribe);
+    socket.on('error', unsubscribe);
+  });
+
+  await app.ready(); // required for injectWS; listen() afterwards is fine
+  return app;
+}
