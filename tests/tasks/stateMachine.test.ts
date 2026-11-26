@@ -19,12 +19,32 @@ const verdict = (v: Verdict['verdict']): Verdict => ({
 
 function base(state: TaskState, extra: Partial<Task> = {}): Task {
   return {
-    id: 't1', repo: 'o/r', state, source: { kind: 'prompt' }, fixRound: 0, handoffCount: 0,
+    id: 't1', repo: 'o/r', state, source: { kind: 'prompt' }, fixRound: 0, handoffCount: 0, conversation: [],
     sessions: {}, createdAt: NOW, updatedAt: NOW, ...extra,
   };
 }
 const kinds = (r: { effects: { kind: string }[] }) => r.effects.map((e) => e.kind);
 const run = (t: Task, e: TaskEvent) => transition(t, e, now);
+
+describe('conversation', () => {
+  it('newTask seeds the owner prompt', () => {
+    const r = newTask({ id: 't1', repo: 'o/r', source: { kind: 'prompt' }, prompt: 'do it', now: NOW });
+    expect(r.task.conversation).toEqual([{ role: 'owner', text: 'do it', ts: NOW }]);
+  });
+  it('owner_message appends an owner entry', () => {
+    const r = run(base('refinement_review'), { type: 'owner_message', text: 'also X' });
+    expect(r.task.conversation).toEqual([{ role: 'owner', text: 'also X', ts: LATER }]);
+  });
+  it('saga_replied appends a saga entry', () => {
+    const r = run(base('refining'), { type: 'saga_replied', reply, sessionId: 's' });
+    expect(r.task.conversation).toEqual([{ role: 'saga', reply, ts: LATER }]);
+  });
+  it('owner_decision saga appends the rendered re-refinement prompt', () => {
+    const r = run(base('awaiting_decision', { lastVerdict: verdict('re_refine') }), { type: 'owner_decision', choice: 'saga', notes: 'n' });
+    const prompt = (r.effects[0] as { prompt: string }).prompt;
+    expect(r.task.conversation).toEqual([{ role: 'owner', text: prompt, ts: LATER }]);
+  });
+});
 
 describe('newTask', () => {
   it('(new) → refining with run_saga(prompt)', () => {

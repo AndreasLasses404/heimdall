@@ -23,6 +23,10 @@ export type Finding = {
 };
 export type Verdict = { verdict: 'approve' | 'fix' | 're_refine'; summary: string; findings: Finding[] };
 
+export type ConversationEntry =
+  | { role: 'owner'; text: string; ts: string }
+  | { role: 'saga'; reply: SagaReply; ts: string };
+
 export type Task = {
   id: string; repo: string; state: TaskState;
   source: { kind: 'prompt' } | { kind: 'issue'; issueNumber: number };
@@ -35,6 +39,7 @@ export type Task = {
   pausedFrom?: 'refining' | 'building' | 'reviewing';
   sessions: Partial<Record<'saga' | 'thor' | 'forseti', string>>;
   handoffCount: number;
+  conversation: ConversationEntry[];      // owner <-> Saga back-and-forth
   createdAt: string; updatedAt: string;
 };
 

@@ -20,7 +20,7 @@ const HOST = { host: 'localhost:4321' };
 
 function mkTask(id: string, state: Task['state'], extra: Partial<Task> = {}): Task {
   return {
-    id, repo: 'o/r', state, source: { kind: 'prompt' }, fixRound: 0, sessions: {}, handoffCount: 0,
+    id, repo: 'o/r', state, source: { kind: 'prompt' }, fixRound: 0, sessions: {}, handoffCount: 0, conversation: [],
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...extra,
   };
 }
@@ -60,6 +60,7 @@ describe('http api', () => {
       raiseBudget: async (id: string) => store.get(id)!,
     } as unknown as Orchestrator;
     const github = {
+      listRepos: async () => ['o/r', 'o/other'],
       listOpenIssues: async () => [{ number: 1, title: 't', body: '', url: 'u', labels: [] }],
     } as unknown as GitHubClient;
     app = await buildApp({ cfg, orchestrator, store, budget: new Budget(store, cfg.budgets), github, bus, saveConfig: (c) => { saved.push(structuredClone(c)); } });
@@ -175,4 +176,10 @@ describe('http api', () => {
       const ws = await app.inject({ method: 'GET', url: '/ws', headers: HOST });
       expect(ws.headers['content-type'] ?? '').not.toContain('text/html');
     });
+
+  it('lists the GitHub repos', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/github/repos', headers: HOST });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(['o/r', 'o/other']);
+  });
 });

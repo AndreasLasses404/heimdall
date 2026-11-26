@@ -26,6 +26,7 @@ const enc = encodeURIComponent;
 
 export const api = {
   repos: () => call<string[]>('GET', '/api/repos'),
+  githubRepos: () => call<string[]>('GET', '/api/github/repos'),
   issues: (repo: string) => call<Issue[]>('GET', `/api/repos/${repo.split('/').map(enc).join('/')}/issues`),
   tasks: () => call<TaskWithSpend[]>('GET', '/api/tasks'),
   task: (id: string) => call<TaskDetail>('GET', `/api/tasks/${enc(id)}`),

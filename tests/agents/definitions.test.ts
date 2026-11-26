@@ -20,7 +20,7 @@ const report: ThorReport = {
 function makeTask(over: Partial<Task> = {}): Task {
   return {
     id: 't1', repo: 'acme/app', state: 'refining', source: { kind: 'issue', issueNumber: 7 }, issueNumber: 7,
-    fixRound: 0, sessions: {}, handoffCount: 0, createdAt: '2026-11-26T00:00:00Z', updatedAt: '2026-11-26T00:00:00Z',
+    fixRound: 0, sessions: {}, handoffCount: 0, conversation: [], createdAt: '2026-11-26T00:00:00Z', updatedAt: '2026-11-26T00:00:00Z',
     ...over,
   };
 }

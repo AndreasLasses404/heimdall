@@ -414,7 +414,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   it('boot marks running tasks interrupted', async () => {
     const issue = gh.seedIssue(REPO, { title: 'q', body: 'b' });
     const base = {
-      repo: REPO, source: { kind: 'prompt' as const }, fixRound: 0, sessions: {}, handoffCount: 1,
+      repo: REPO, source: { kind: 'prompt' as const }, fixRound: 0, sessions: {}, handoffCount: 1, conversation: [],
       createdAt: '2026-11-26T00:00:00.000Z', updatedAt: '2026-11-26T00:00:00.000Z',
     };
     const running: Task[] = (['refining', 'building', 'reviewing'] as const).map((state, i) => ({ ...base, id: `r${i}`, state }));
@@ -459,7 +459,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
 
   it('pollPrs swallows per-task errors and keeps polling', async () => {
     const base = {
-      repo: REPO, source: { kind: 'prompt' as const }, fixRound: 0, sessions: {}, handoffCount: 1,
+      repo: REPO, source: { kind: 'prompt' as const }, fixRound: 0, sessions: {}, handoffCount: 1, conversation: [],
       createdAt: '2026-11-26T00:00:00.000Z', updatedAt: '2026-11-26T00:00:00.000Z', state: 'approved' as const,
     };
     const p1 = await gh.openPr(REPO, { branch: 'heimdall/1-a', base: 'main', title: 'a', body: '' });

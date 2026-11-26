@@ -41,7 +41,8 @@ function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<
 export function newTask(init: { id: string; repo: string; source: Task['source']; prompt: string; now: string }): TransitionResult {
   const task: Task = {
     id: init.id, repo: init.repo, state: 'refining', source: init.source,
-    fixRound: 0, handoffCount: 0, sessions: {}, createdAt: init.now, updatedAt: init.now,
+    fixRound: 0, handoffCount: 0, sessions: {},
+    conversation: [{ role: 'owner', text: init.prompt, ts: init.now }], createdAt: init.now, updatedAt: init.now,
   };
   if (init.source.kind === 'issue') task.issueNumber = init.source.issueNumber;
   return { task, effects: [{ kind: 'run_saga', prompt: init.prompt }] };
@@ -62,11 +63,11 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
   switch (event.type) {
     case 'owner_message':
       if (s !== 'refinement_review') return bad();
-      return to({ state: 'refining' }, [{ kind: 'run_saga', prompt: event.text }]);
+      return to({ state: 'refining', conversation: [...task.conversation, { role: 'owner', text: event.text, ts: now() }] }, [{ kind: 'run_saga', prompt: event.text }]);
 
     case 'saga_replied':
       if (s !== 'refining') return bad();
-      return to({ state: 'refinement_review', refined: event.reply.refinedTask, sessions: { ...task.sessions, saga: event.sessionId } });
+      return to({ state: 'refinement_review', refined: event.reply.refinedTask, conversation: [...task.conversation, { role: 'saga', reply: event.reply, ts: now() }], sessions: { ...task.sessions, saga: event.sessionId } });
 
     case 'handoff':
       if (s !== 'refinement_review') return bad();
@@ -125,7 +126,8 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (task.lastVerdict) parts.push(renderFindings(task.lastVerdict));
       if (event.notes) parts.push(`## Notes from the owner\n${event.notes}`);
       parts.push('The owner sent this task back for re-refinement. Revise the refined task to address the above.');
-      return to({ state: 'refining', ...cleared }, [{ kind: 'run_saga', prompt: parts.join('\n\n') }]);
+      const prompt = parts.join('\n\n');
+      return to({ state: 'refining', conversation: [...task.conversation, { role: 'owner', text: prompt, ts: now() }], ...cleared }, [{ kind: 'run_saga', prompt }]);
     }
 
     case 'budget_exceeded':

@@ -94,6 +94,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const spendSummary = () => ({ ...budget.summary(), caps: { ...cfg.budgets } });
 
   app.get('/api/repos', async () => cfg.repos);
+  app.get('/api/github/repos', async () => github.listRepos());
   app.get<{ Params: { owner: string; name: string } }>('/api/repos/:owner/:name/issues', async (req) => {
     const repo = `${req.params.owner}/${req.params.name}`;
     if (!cfg.repos.includes(repo)) throw new NotFound(`unknown repo ${repo}`);

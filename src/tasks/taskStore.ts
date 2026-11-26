@@ -12,6 +12,12 @@ type StreamRow = {
   kind: StreamEvent['kind']; payload: string;
 };
 
+/** Tasks stored before `conversation` existed read back with an empty one. */
+function parseTask(json: string): Task {
+  const t = JSON.parse(json) as Task;
+  return { ...t, conversation: t.conversation ?? [] };
+}
+
 export class TaskStore {
   private db: DatabaseSync;
 
@@ -38,7 +44,7 @@ export class TaskStore {
 
   get(id: string): Task | undefined {
     const row = this.db.prepare('SELECT json FROM tasks WHERE id = ?').get(id) as { json: string } | undefined;
-    return row ? (JSON.parse(row.json) as Task) : undefined;
+    return row ? parseTask(row.json) : undefined;
   }
 
   list(filter?: { states?: TaskState[] }): Task[] {
@@ -50,7 +56,7 @@ export class TaskStore {
     } else {
       rows = this.db.prepare('SELECT json FROM tasks ORDER BY rowid').all() as typeof rows;
     }
-    return rows.map((r) => JSON.parse(r.json) as Task);
+    return rows.map((r) => parseTask(r.json));
   }
 
   save(task: Task, event: TaskEvent | { type: 'created' }): void {
@@ -135,7 +141,7 @@ export class TaskStore {
       `SELECT json FROM tasks WHERE state = 'queued'
        ORDER BY COALESCE(json_extract(json, '$.queuePosition'), 9007199254740991), rowid LIMIT 1`,
     ).get() as { json: string } | undefined;
-    return row ? (JSON.parse(row.json) as Task) : undefined;
+    return row ? parseTask(row.json) : undefined;
   }
 
   enqueue(taskId: string, front: boolean): void {

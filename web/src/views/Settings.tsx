@@ -16,7 +16,7 @@ export function Settings() {
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
-    Promise.all([api.settings(), api.repos()]).then(([cfg, repos]) => {
+    Promise.all([api.settings(), api.githubRepos().catch(() => [] as string[])]).then(([cfg, repos]) => {
       setS(cfg); setKnown(repos);
       setDomains(cfg.network.defaultAllowedDomains.join('\n'));
       setPerRepo(Object.fromEntries(Object.entries(cfg.network.perRepo).map(([k, v]) => [k, v.join('\n')])));

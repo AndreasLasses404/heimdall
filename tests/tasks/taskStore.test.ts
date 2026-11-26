@@ -8,7 +8,7 @@ const NOW = '2026-01-01T00:00:00.000Z';
 function mk(id: string, extra: Partial<Task> = {}): Task {
   return {
     id, repo: 'o/r', state: 'refining', source: { kind: 'prompt' }, fixRound: 0,
-    sessions: {}, handoffCount: 0, createdAt: NOW, updatedAt: NOW, ...extra,
+    sessions: {}, handoffCount: 0, conversation: [], createdAt: NOW, updatedAt: NOW, ...extra,
   };
 }
 
@@ -103,5 +103,12 @@ describe('TaskStore', () => {
     store.setSessionCost('s', 1.2);
     store.setSessionCost('s', 3.4);
     expect(store.lastSessionCost('s')).toBe(3.4);
+  });
+
+  it('tasks stored without conversation read back with an empty one', () => {
+    const { conversation: _c, ...legacy } = mk('old');
+    store.insert(legacy as Task);
+    expect(store.get('old')!.conversation).toEqual([]);
+    expect(store.list()[0]!.conversation).toEqual([]);
   });
 });
