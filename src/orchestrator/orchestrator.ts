@@ -64,6 +64,8 @@ export class Orchestrator {
 
   private chains = new Map<string, Promise<unknown>>();
   private runs = new Map<string, RunHandle>();
+  private finishing = new Set<Promise<void>>();
+  private shuttingDown = false;
   private defaultBranches = new Map<string, string>();
   private issueContexts = new Map<string, Issue>();
   private dispatching = false;
@@ -130,6 +132,16 @@ export class Orchestrator {
         this.log(`pollPrs: task ${t.id} PR #${t.prNumber}: ${message(e)}`);
       }
     }
+  }
+
+  /**
+   * Shutdown: abort every active run and wait until each has recorded its cost. The tasks keep
+   * their running state, so the next boot marks them interrupted.
+   */
+  async abortAll(): Promise<void> {
+    this.shuttingDown = true;
+    for (const h of this.runs.values()) h.abort();
+    await Promise.allSettled([...this.finishing]);
   }
 
   activeRun(taskId: string): { runId: string } | undefined {
@@ -257,6 +269,8 @@ export class Orchestrator {
   // ---- runs ----
 
   private async startRun(taskId: string, agent: Agent, prompt: string): Promise<void> {
+    // Shutting down: start nothing new. The task keeps its running state and boot marks it interrupted.
+    if (this.shuttingDown) return;
     let cleanup: (() => Promise<void>) | undefined;
     try {
       if (agent === 'thor') {
@@ -302,9 +316,11 @@ export class Orchestrator {
       this.runs.set(taskId, handle);
       const after = cleanup;
       cleanup = undefined;
-      void handle.done
+      const finished = handle.done
         .then((outcome) => this.finishRun(taskId, agent, handle, outcome, after))
         .catch((e) => this.log(`task ${taskId}: ${agent} run: ${message(e)}`));
+      this.finishing.add(finished);
+      void finished.finally(() => this.finishing.delete(finished));
     } catch (e) {
       if (cleanup) await cleanup().catch(() => {});
       this.followUp(taskId, { type: 'run_failed', error: message(e) });

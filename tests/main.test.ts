@@ -6,6 +6,7 @@ import { start } from '../src/main.ts';
 import type { HeimdallConfig } from '../src/config/config.ts';
 import { FakeGitHub } from './fakes/fakeGitHub.ts';
 import { FakeRunner } from './fakes/fakeRunner.ts';
+import { Orchestrator } from '../src/orchestrator/orchestrator.ts';
 
 const config = (dir: string): HeimdallConfig => ({
   home: dir, port: 0, githubToken: 'ghp_x', repos: ['o/r'],
@@ -39,6 +40,18 @@ describe('start', () => {
     } finally {
       await h.stop();
     }
+  });
+
+  it('stop() aborts active agent runs before closing the server and the db (I6)', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+    const h = await start({ cfg: config(dir), github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), log: () => {} });
+    const order: string[] = [];
+    const abortAll = vi.spyOn(Orchestrator.prototype, 'abortAll').mockImplementation(async () => { order.push('abortAll'); });
+    const close = h.app.close.bind(h.app);
+    vi.spyOn(h.app, 'close').mockImplementation((async () => { order.push('close'); await close(); }) as never);
+    await h.stop();
+    expect(abortAll).toHaveBeenCalledOnce();
+    expect(order).toEqual(['abortAll', 'close']);
   });
 
   it('listens on an ephemeral port, serves the API, and stop() closes the server and clears the interval', async () => {

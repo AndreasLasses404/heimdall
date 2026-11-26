@@ -66,6 +66,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   let stopped: Promise<void> | undefined;
   const stop = () => (stopped ??= (async () => {
     clearInterval(timer);
+    await orchestrator.abortAll();
     await app.close();
     db.close();
   })());

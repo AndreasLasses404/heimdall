@@ -383,6 +383,25 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(store.taskSpend(id)).toBeCloseTo(0.1 + 4); // saga 0.1 + unknown model priced as opus
   });
 
+  it('abortAll aborts every active run, waits for their cost to be recorded, and starts nothing new (I6)', async () => {
+    const usage = [{ model: 'claude-opus-5-5', inputTokens: 100_000, outputTokens: 0 }];
+    fake.script('thor', ok('thor-1', report), [], { hold: true, abortOutcome: { status: 'aborted', sessionId: 'thor-1', totalCostUsd: 0, usage } });
+    const building = await handOff();
+    fake.script('saga', ok('saga-2', reply()), [], { hold: true });
+    const refining = (await orch.createTask({ repo: REPO, prompt: 'Another' })).id;
+    await until(() => orch.activeRun(building) !== undefined && orch.activeRun(refining) !== undefined);
+    const before = store.taskSpend(building);
+
+    await orch.abortAll();
+    expect(orch.activeRun(building)).toBeUndefined();
+    expect(orch.activeRun(refining)).toBeUndefined();
+    expect(store.taskSpend(building) - before).toBeCloseTo(0.4);
+    expect(task(building).state).toBe('building'); // the next boot marks it interrupted
+
+    await orch.send(refining, { type: 'owner_message', text: 'more' }).catch(() => {});
+    expect(fake.specs.filter((s) => s.agent === 'saga')).toHaveLength(2);
+  });
+
   it('push failure → awaiting_decision(error) and workspace kept', async () => {
     const hook = join(bare, 'hooks', 'pre-receive');
     await writeFile(hook, '#!/bin/sh\nexit 1\n');
