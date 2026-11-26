@@ -40,4 +40,14 @@ export const migrations: string[] = [
     total_usd REAL NOT NULL
   );
   `,
+  `
+  CREATE TABLE budget_extras (
+    task_id TEXT PRIMARY KEY,
+    usd REAL NOT NULL
+  );
+  CREATE TABLE daily_extras (
+    day TEXT PRIMARY KEY,
+    usd REAL NOT NULL
+  );
+  `,
 ];

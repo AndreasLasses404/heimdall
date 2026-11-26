@@ -153,4 +153,27 @@ export class TaskStore {
       'INSERT INTO session_costs (session_id, total_usd) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET total_usd = excluded.total_usd',
     ).run(sessionId, totalUsd);
   }
+
+  getTaskExtra(taskId: string): number {
+    const r = this.db.prepare('SELECT usd FROM budget_extras WHERE task_id = ?').get(taskId) as { usd: number } | undefined;
+    return r?.usd ?? 0;
+  }
+
+  addTaskExtra(taskId: string, usd: number): void {
+    this.db.prepare(
+      'INSERT INTO budget_extras (task_id, usd) VALUES (?, ?) ON CONFLICT(task_id) DO UPDATE SET usd = usd + excluded.usd',
+    ).run(taskId, usd);
+  }
+
+  /** `day` is a local calendar day key, e.g. 2026-11-26. */
+  getDailyExtra(day: string): number {
+    const r = this.db.prepare('SELECT usd FROM daily_extras WHERE day = ?').get(day) as { usd: number } | undefined;
+    return r?.usd ?? 0;
+  }
+
+  addDailyExtra(day: string, usd: number): void {
+    this.db.prepare(
+      'INSERT INTO daily_extras (day, usd) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET usd = usd + excluded.usd',
+    ).run(day, usd);
+  }
 }

@@ -1,0 +1,84 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openDb } from '../../src/db/db.ts';
+import { TaskStore } from '../../src/tasks/taskStore.ts';
+import { Budget } from '../../src/budget/budget.ts';
+
+const NOW = new Date(2026, 10, 26, 15, 0, 0);
+
+describe('Budget', () => {
+  let store: TaskStore;
+  let budget: Budget;
+  const spend = (taskId: string, usd: number, ts: Date = NOW) =>
+    store.recordCost({ taskId, runId: 'r', agent: 'thor', usd, ts: ts.toISOString() });
+
+  beforeEach(() => {
+    store = new TaskStore(openDb(':memory:'));
+    budget = new Budget(store, { taskUsd: 5, dailyUsd: 20 }, () => NOW);
+  });
+
+  it('fresh task gets min(task, daily)', () => {
+    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 5 });
+  });
+
+  it('daily cap binds', () => {
+    spend('other', 18);
+    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 2 });
+  });
+
+  it('exhausted daily cap blocks the run', () => {
+    spend('other', 20);
+    expect(budget.check('t1')).toEqual({ ok: false, reason: 'daily_cap' });
+  });
+
+  it('exhausted task cap blocks the run', () => {
+    spend('t1', 5);
+    expect(budget.check('t1')).toEqual({ ok: false, reason: 'task_cap' });
+  });
+
+  it('task_cap takes precedence when both are exhausted', () => {
+    spend('t1', 25);
+    expect(budget.check('t1')).toEqual({ ok: false, reason: 'task_cap' });
+  });
+
+  it('raiseTask lifts the task cap', () => {
+    spend('t1', 5);
+    budget.raiseTask('t1', 3);
+    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 3 });
+    budget.raiseTask('t1', 1);
+    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 4 });
+  });
+
+  it('raiseDaily lifts today only', () => {
+    spend('other', 20);
+    budget.raiseDaily(4);
+    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 4 });
+    const tomorrow = new Budget(store, { taskUsd: 5, dailyUsd: 20 }, () => new Date(2026, 10, 27, 9, 0, 0));
+    expect(tomorrow.check('t1')).toEqual({ ok: true, maxBudgetUsd: 5 });
+  });
+
+  it('recordRun records the delta for a resumed session', () => {
+    const base = { taskId: 't1', runId: 'r1', agent: 'thor', sessionId: 's1' };
+    expect(budget.recordRun({ ...base, totalCostUsd: 1.2 })).toBeCloseTo(1.2);
+    expect(budget.recordRun({ ...base, runId: 'r2', totalCostUsd: 2.0 })).toBeCloseTo(0.8);
+    expect(store.taskSpend('t1')).toBeCloseTo(2.0);
+  });
+
+  it('recordRun floors a lower total at 0 and keeps the higher session total', () => {
+    const base = { taskId: 't1', runId: 'r1', agent: 'thor', sessionId: 's1' };
+    budget.recordRun({ ...base, totalCostUsd: 2 });
+    expect(budget.recordRun({ ...base, totalCostUsd: 1 })).toBe(0);
+    expect(store.lastSessionCost('s1')).toBe(2);
+  });
+
+  it("yesterday's spend does not count", () => {
+    spend('other', 19, new Date(2026, 10, 25, 23, 59, 0));
+    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 5 });
+  });
+
+  it('summary reports today and month-to-date', () => {
+    spend('a', 1, NOW);
+    spend('a', 2, new Date(2026, 10, 3, 12));
+    spend('a', 4, new Date(2026, 9, 31, 12));
+    expect(budget.summary()).toEqual({ todayUsd: 1, monthUsd: 3 });
+  });
+});
