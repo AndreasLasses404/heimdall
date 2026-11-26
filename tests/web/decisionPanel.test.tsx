@@ -1,0 +1,25 @@
+// @vitest-environment jsdom
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { DecisionPanel } from '../../web/src/components/DecisionPanel.tsx';
+
+describe('DecisionPanel', () => {
+  afterEach(cleanup);
+
+  it('discard asks for confirmation before calling onDecide(discard)', () => {
+    const onDecide = vi.fn();
+    render(<DecisionPanel onDecide={onDecide} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onDecide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm discard' }));
+    expect(onDecide).toHaveBeenCalledWith('discard');
+  });
+
+  it('thor passes notes', () => {
+    const onDecide = vi.fn();
+    render(<DecisionPanel onDecide={onDecide} />);
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'use the retry helper' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thor' }));
+    expect(onDecide).toHaveBeenCalledWith('thor', 'use the retry helper');
+  });
+});

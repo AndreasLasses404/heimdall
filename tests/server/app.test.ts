@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -162,4 +163,16 @@ describe('http api', () => {
     expect(JSON.parse(await got)).toEqual(ev);
     ws.terminate();
   });
+
+  it.skipIf(!existsSync(fileURLToPath(new URL('../../web/dist/index.html', import.meta.url))))(
+    'serves the SPA with index.html fallback but never for /api or /ws', async () => {
+      const spa = await app.inject({ method: 'GET', url: '/task/abc', headers: HOST });
+      expect(spa.statusCode).toBe(200);
+      expect(spa.headers['content-type']).toContain('text/html');
+      const api = await app.inject({ method: 'GET', url: '/api/nope', headers: HOST });
+      expect(api.statusCode).toBe(404);
+      expect(api.headers['content-type']).toContain('application/json');
+      const ws = await app.inject({ method: 'GET', url: '/ws', headers: HOST });
+      expect(ws.headers['content-type'] ?? '').not.toContain('text/html');
+    });
 });

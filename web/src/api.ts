@@ -1,0 +1,46 @@
+import type { Task, TaskEvent } from '../../src/tasks/types.ts';
+import type { StreamEvent } from '../../src/tasks/taskStore.ts';
+import type { Issue } from '../../src/github/githubClient.ts';
+import type { HeimdallConfig } from '../../src/config/config.ts';
+
+export type TaskWithSpend = Task & { spend: number };
+export type Transition = { ts: string; event: string; fromState: string | null; toState: string };
+export type TaskDetail = TaskWithSpend & { transitions: Transition[] };
+export type SpendSummary = { todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number } };
+export type Settings = Pick<HeimdallConfig, 'port' | 'repos' | 'agents' | 'budgets' | 'network'>;
+export type SettingsUpdate = Omit<Settings, 'port'> & { githubToken?: string };
+export type { Task, TaskEvent, StreamEvent, Issue };
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? `${method} ${path} failed (${res.status})`);
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  repos: () => call<string[]>('GET', '/api/repos'),
+  issues: (repo: string) => call<Issue[]>('GET', `/api/repos/${repo.split('/').map(enc).join('/')}/issues`),
+  tasks: () => call<TaskWithSpend[]>('GET', '/api/tasks'),
+  task: (id: string) => call<TaskDetail>('GET', `/api/tasks/${enc(id)}`),
+  stream: (id: string) => call<StreamEvent[]>('GET', `/api/tasks/${enc(id)}/stream`),
+  createTask: (b: { repo: string; prompt?: string; issueNumber?: number }) => call<Task>('POST', '/api/tasks', b),
+  message: (id: string, text: string) => call<Task>('POST', `/api/tasks/${enc(id)}/message`, { text }),
+  handoff: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/handoff`, {}),
+  decide: (id: string, choice: 'saga' | 'thor' | 'discard', notes?: string) =>
+    call<Task>('POST', `/api/tasks/${enc(id)}/decision`, { choice, notes }),
+  stop: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/stop`, {}),
+  raiseBudget: (id: string, extraUsd: number) => call<Task>('POST', `/api/tasks/${enc(id)}/budget`, { extraUsd }),
+  queue: () => call<Task[]>('GET', '/api/queue'),
+  reorder: (taskIds: string[]) => call<Task[]>('POST', '/api/queue/reorder', { taskIds }),
+  spend: () => call<SpendSummary>('GET', '/api/spend'),
+  raiseDaily: (extraUsd: number) => call<SpendSummary>('POST', '/api/spend/raise-daily', { extraUsd }),
+  settings: () => call<Settings>('GET', '/api/settings'),
+  saveSettings: (s: SettingsUpdate) => call<Settings>('PUT', '/api/settings', s),
+};

@@ -1,6 +1,9 @@
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import type { HeimdallConfig } from '../config/config.ts';
 import type { Orchestrator } from '../orchestrator/orchestrator.ts';
@@ -174,6 +177,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     socket.on('close', unsubscribe);
     socket.on('error', unsubscribe);
   });
+
+  // Dashboard: serve the built SPA when present (tests and dev do not require a build).
+  const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
+  if (existsSync(webDist)) {
+    await app.register(fastifyStatic, { root: webDist });
+    app.setNotFoundHandler((req, reply) => {
+      const path = req.url.split('?')[0]!;
+      if (req.method !== 'GET' || path === '/ws' || path === '/api' || path.startsWith('/api/')) {
+        return reply.code(404).send({ error: 'not found' });
+      }
+      return reply.sendFile('index.html');
+    });
+  }
 
   await app.ready(); // required for injectWS; listen() afterwards is fine
   return app;
