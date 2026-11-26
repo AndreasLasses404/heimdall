@@ -75,6 +75,15 @@ describe('TaskStore', () => {
     expect(store.taskSpend('none')).toBe(0);
   });
 
+  it('taskSpendEstimated is true only when the task has an estimated cost row', () => {
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 1, ts: NOW });
+    expect(store.taskSpendEstimated('a')).toBe(false);
+    store.recordCost({ taskId: 'a', runId: 'r2', agent: 'thor', usd: 0.5, ts: NOW, estimated: true });
+    expect(store.taskSpendEstimated('a')).toBe(true);
+    expect(store.taskSpend('a')).toBe(1.5);
+    expect(store.taskSpendEstimated('b')).toBe(false);
+  });
+
   it('spendSince excludes earlier costs', () => {
     store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 1, ts: '2026-01-01T00:00:00.000Z' });
     store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 2, ts: '2026-01-03T00:00:00.000Z' });

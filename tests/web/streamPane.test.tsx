@@ -19,6 +19,11 @@ describe('StreamPane', () => {
     expect(blocks[0]!.textContent).toBe('Hello world');
   });
 
+  it('marks an estimated run cost with ≈', () => {
+    render(<StreamPane events={[ev('result', { subtype: 'estimated', total_cost_usd: 0.6, estimated: true })]} />);
+    expect(screen.getByText(/≈\$0\.60/)).toBeTruthy();
+  });
+
   it('shows blocked event in red with reason', () => {
     render(<StreamPane events={[ev('blocked', { tool: 'Bash', reason: 'denied: rm -rf' })]} />);
     const row = screen.getByTestId('blocked-row');

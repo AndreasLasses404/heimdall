@@ -121,9 +121,15 @@ export class TaskStore {
     }));
   }
 
-  recordCost(c: { taskId: string; runId: string; agent: string; usd: number; ts: string }): void {
-    this.db.prepare('INSERT INTO costs (task_id, run_id, agent, usd, ts) VALUES (?, ?, ?, ?, ?)')
-      .run(c.taskId, c.runId, c.agent, c.usd, c.ts);
+  /** `estimated`: priced by Heimdall from token usage because the SDK reported no cost (aborted/crashed run). */
+  recordCost(c: { taskId: string; runId: string; agent: string; usd: number; ts: string; estimated?: boolean }): void {
+    this.db.prepare('INSERT INTO costs (task_id, run_id, agent, usd, ts, estimated) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(c.taskId, c.runId, c.agent, c.usd, c.ts, c.estimated ? 1 : 0);
+  }
+
+  /** True when any of the task's spend is an estimate. */
+  taskSpendEstimated(taskId: string): boolean {
+    return this.db.prepare('SELECT 1 FROM costs WHERE task_id = ? AND estimated = 1 AND usd > 0 LIMIT 1').get(taskId) !== undefined;
   }
 
   taskSpend(taskId: string): number {

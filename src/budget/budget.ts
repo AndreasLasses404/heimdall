@@ -51,6 +51,17 @@ export class Budget {
     return delta;
   }
 
+  /**
+   * Record Heimdall's own estimate for a run whose cost the SDK never reported. The session's
+   * running total moves up by the estimate, so a later resume (whose reported total includes
+   * this run) only adds what the estimate did not already cover.
+   */
+  recordEstimate(args: { taskId: string; runId: string; agent: string; sessionId: string; usd: number }): void {
+    const usd = Math.max(0, args.usd);
+    this.store.recordCost({ taskId: args.taskId, runId: args.runId, agent: args.agent, usd, ts: this.now().toISOString(), estimated: true });
+    this.store.setSessionCost(args.sessionId, this.store.lastSessionCost(args.sessionId) + usd);
+  }
+
   summary(): { todayUsd: number; monthUsd: number } {
     const now = this.now();
     return {

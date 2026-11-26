@@ -10,6 +10,7 @@ import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../agents/runner.
 import { buildForsetiRun, buildSagaRun, buildThorRun } from '../agents/definitions.ts';
 import type { BuildCtx } from '../agents/definitions.ts';
 import { preflight } from '../guardrails/sandbox.ts';
+import { estimateUsd } from '../budget/pricing.ts';
 import type { EventBus } from '../events/bus.ts';
 import { holdsThor, newTask, renderFindings, renderRefinedTask, transition } from '../tasks/stateMachine.ts';
 import type { Effect, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
@@ -313,9 +314,7 @@ export class Orchestrator {
   private async finishRun(taskId: string, agent: Agent, handle: RunHandle, outcome: RunOutcome, cleanup?: () => Promise<void>): Promise<void> {
     if (this.runs.get(taskId) === handle) this.runs.delete(taskId);
     if (cleanup) await cleanup().catch((e) => this.log(`task ${taskId}: cleanup: ${message(e)}`));
-    this.budget.recordRun({
-      taskId, runId: handle.runId, agent, sessionId: outcome.sessionId ?? handle.runId, totalCostUsd: outcome.totalCostUsd,
-    });
+    this.recordCost(taskId, agent, handle.runId, outcome);
     switch (outcome.status) {
       case 'success': {
         const sessionId = outcome.sessionId;
@@ -339,6 +338,19 @@ export class Orchestrator {
       case 'aborted':
         break; // the stop or PR close already transitioned the task
     }
+  }
+
+  private recordCost(taskId: string, agent: Agent, runId: string, outcome: RunOutcome): void {
+    const sessionId = outcome.sessionId ?? runId;
+    const usage = outcome.status === 'aborted' || outcome.status === 'error' ? outcome.usage : undefined;
+    if (!usage) {
+      this.budget.recordRun({ taskId, runId, agent, sessionId, totalCostUsd: outcome.totalCostUsd });
+      return;
+    }
+    // The SDK reported no cost for this run: charge a conservative estimate from the tokens seen.
+    const usd = estimateUsd(usage);
+    this.budget.recordEstimate({ taskId, runId, agent, sessionId, usd });
+    this.record({ taskId, runId, agent, ts: this.iso(), kind: 'result', payload: { subtype: 'estimated', total_cost_usd: usd, estimated: true } });
   }
 
   /** Stream sink for one run. Events emitted before the runner hands back its runId are buffered. */

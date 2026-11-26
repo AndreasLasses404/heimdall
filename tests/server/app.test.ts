@@ -172,8 +172,11 @@ describe('http api', () => {
     store.insert(mkTask('t1', 'refining'));
     const d = (await app.inject({ method: 'GET', url: '/api/tasks/t1', headers: HOST })).json();
     expect(d.spend).toBe(0);
+    expect(d.spendEstimated).toBe(false);
     expect(Array.isArray(d.transitions)).toBe(true);
     expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json()[0].spend).toBe(0);
+    store.recordCost({ taskId: 't1', runId: 'r', agent: 'thor', usd: 0.6, ts: new Date().toISOString(), estimated: true });
+    expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json()[0]).toMatchObject({ spend: 0.6, spendEstimated: true });
     expect((await app.inject({ method: 'GET', url: '/api/tasks/t1/stream?afterSeq=-1', headers: HOST })).statusCode).toBe(400);
     expect((await app.inject({ method: 'GET', url: '/api/tasks/t1/stream?afterSeq=0', headers: HOST })).json()).toEqual([]);
     expect((await app.inject({ method: 'GET', url: '/api/repos/o/r/issues', headers: HOST })).json()).toHaveLength(1);

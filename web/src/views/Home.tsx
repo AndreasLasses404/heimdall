@@ -54,7 +54,7 @@ export function Home() {
         {current.length === 0 && <p className="muted">Nothing running.</p>}
         {current.map((t) => (
           <div key={t.id} className="item">
-            <a href={`#/task/${t.id}`}>{label(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} />
+            <a href={`#/task/${t.id}`}>{label(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} />
             <div className="last-line">{lastLine[t.id] ?? ''}</div>
           </div>
         ))}
@@ -84,7 +84,7 @@ export function Home() {
         <h3>All tasks</h3>
         {tasks.map((t) => (
           <div key={t.id} className="item">
-            <a href={`#/task/${t.id}`}>{label(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} />
+            <a href={`#/task/${t.id}`}>{label(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} />
           </div>
         ))}
       </section>

@@ -3,7 +3,7 @@ import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import type { Issue } from '../../src/github/githubClient.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 
-export type TaskWithSpend = Task & { spend: number };
+export type TaskWithSpend = Task & { spend: number; spendEstimated?: boolean };
 export type Transition = { ts: string; event: string; fromState: string | null; toState: string };
 export type TaskDetail = TaskWithSpend & { transitions: Transition[] };
 export type SpendSummary = { todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number } };

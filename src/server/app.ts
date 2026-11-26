@@ -94,7 +94,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!t) throw new NotFound(`unknown task ${id}`);
     return t;
   };
-  const withSpend = (t: Task) => ({ ...t, spend: store.taskSpend(t.id) });
+  const withSpend = (t: Task) => ({ ...t, spend: store.taskSpend(t.id), spendEstimated: store.taskSpendEstimated(t.id) });
   const sendEvent = async (id: string, event: TaskEvent) => {
     need(id);
     return orchestrator.send(id, event);

@@ -43,7 +43,7 @@ export function TaskView({ id }: { id: string }) {
         <h2>{task.refined?.title ?? task.repo}</h2>
         <p>
           <a href={gh} target="_blank" rel="noreferrer">{task.repo}</a>{' '}
-          <span className="badge">{task.state}</span> <CostBadge spend={task.spend} />{' '}
+          <span className="badge">{task.state}</span> <CostBadge spend={task.spend} estimated={task.spendEstimated} />{' '}
           {task.issueNumber && <a href={`${gh}/issues/${task.issueNumber}`} target="_blank" rel="noreferrer">issue #{task.issueNumber}</a>}{' '}
           {task.prNumber && <a href={`${gh}/pull/${task.prNumber}`} target="_blank" rel="noreferrer">PR #{task.prNumber}</a>}{' '}
           {task.branch && <a href={`${gh}/tree/${task.branch}`} target="_blank" rel="noreferrer">{task.branch}</a>}

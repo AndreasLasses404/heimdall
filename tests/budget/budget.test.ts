@@ -25,6 +25,17 @@ describe('Budget', () => {
     expect(live.check('t2')).toEqual({ ok: false, reason: 'daily_cap' });
   });
 
+  it('recordEstimate_ThenResumedSessionReports_OnlyChargesTheRemainder', () => {
+    budget.recordRun({ taskId: 't', runId: 'r1', agent: 'thor', sessionId: 's', totalCostUsd: 1 });
+    budget.recordEstimate({ taskId: 't', runId: 'r2', agent: 'thor', sessionId: 's', usd: 0.5 });
+    expect(store.taskSpend('t')).toBeCloseTo(1.5);
+    expect(store.taskSpendEstimated('t')).toBe(true);
+    // The resumed run's reported total covers r1, the aborted r2 and its own spend.
+    budget.recordRun({ taskId: 't', runId: 'r3', agent: 'thor', sessionId: 's', totalCostUsd: 2.25 });
+    expect(store.taskSpend('t')).toBeCloseTo(2.25);
+    expect(budget.check('t')).toEqual({ ok: true, maxBudgetUsd: expect.closeTo(2.75) });
+  });
+
   it('fresh task gets min(task, daily)', () => {
     expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 5 });
   });

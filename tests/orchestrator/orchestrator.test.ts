@@ -359,6 +359,30 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(callsOf('openPr')).toHaveLength(0);
   });
 
+  it('aborted run without a cost report is charged an estimate from its token usage (I4)', async () => {
+    const usage = [{ model: 'claude-opus-5-5', inputTokens: 100_000, outputTokens: 10_000 }];
+    fake.script('thor', ok('thor-1', report), [], { hold: true, abortOutcome: { status: 'aborted', sessionId: 'thor-1', totalCostUsd: 0, usage } });
+    const id = await handOff();
+    await until(() => orch.activeRun(id) !== undefined);
+    const before = store.taskSpend(id);
+    await orch.send(id, { type: 'owner_stop' });
+    await until(() => store.taskSpend(id) > before);
+    expect(store.taskSpend(id) - before).toBeCloseTo(0.6);
+    expect(store.taskSpendEstimated(id)).toBe(true);
+    expect(store.lastSessionCost('thor-1')).toBeCloseTo(0.6);
+    const ev = published.find((e) => e.agent === 'thor' && e.kind === 'result');
+    expect(ev?.payload).toMatchObject({ estimated: true, total_cost_usd: expect.closeTo(0.6) });
+  });
+
+  it('crashed run without a cost report is charged an estimate (I4)', async () => {
+    const usage = [{ model: 'mystery-model', inputTokens: 1_000_000, outputTokens: 0 }];
+    fake.script('thor', { status: 'error', error: 'process exited', totalCostUsd: 0, usage });
+    const id = await handOff();
+    await inState(id, 'awaiting_decision');
+    await until(() => store.taskSpendEstimated(id));
+    expect(store.taskSpend(id)).toBeCloseTo(0.1 + 4); // saga 0.1 + unknown model priced as opus
+  });
+
   it('push failure → awaiting_decision(error) and workspace kept', async () => {
     const hook = join(bare, 'hooks', 'pre-receive');
     await writeFile(hook, '#!/bin/sh\nexit 1\n');

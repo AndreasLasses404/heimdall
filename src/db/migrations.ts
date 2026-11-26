@@ -50,4 +50,7 @@ export const migrations: string[] = [
     usd REAL NOT NULL
   );
   `,
+  `
+  ALTER TABLE costs ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

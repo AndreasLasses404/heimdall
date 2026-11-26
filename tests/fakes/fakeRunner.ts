@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../../src/agents/runner.ts';
 
 type Ev = Parameters<EmitFn>[0];
-type Script = { outcome: RunOutcome; events: Ev[]; hold: boolean };
+type Script = { outcome: RunOutcome; events: Ev[]; hold: boolean; abortOutcome: RunOutcome };
 type Agent = RunSpec['agent'];
 
 export class FakeRunner implements AgentRunner {
@@ -11,8 +11,9 @@ export class FakeRunner implements AgentRunner {
   private held: Record<string, Array<() => void>> = {};
 
   /** Queue a scripted run for `agent` (FIFO). `hold: true` keeps it pending until release(agent) or abort(). */
-  script(agent: Agent, outcome: RunOutcome, events: Ev[] = [], opts: { hold?: boolean } = {}): this {
-    (this.scripts[agent] ??= []).push({ outcome, events, hold: opts.hold ?? false });
+  script(agent: Agent, outcome: RunOutcome, events: Ev[] = [], opts: { hold?: boolean; abortOutcome?: RunOutcome } = {}): this {
+    const abortOutcome = opts.abortOutcome ?? { status: 'aborted', totalCostUsd: 0 };
+    (this.scripts[agent] ??= []).push({ outcome, events, hold: opts.hold ?? false, abortOutcome });
     return this;
   }
 
@@ -35,7 +36,7 @@ export class FakeRunner implements AgentRunner {
     return {
       runId: randomUUID(),
       done,
-      abort: () => settle({ status: 'aborted', totalCostUsd: 0 }),
+      abort: () => settle(s.abortOutcome),
     };
   }
 }

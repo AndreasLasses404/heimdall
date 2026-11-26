@@ -59,7 +59,13 @@ function toItems(events: StreamEvent[]): Item[] {
     } else if (e.kind === 'error') {
       items.push({ key, sub, node: <div className="blocked">error: {str(p.message ?? p.error ?? p)}</div> });
     } else if (e.kind === 'result') {
-      items.push({ key, sub, node: <div className="result">done - {str(p.num_turns)} turns, ${Number(p.total_cost_usd ?? 0).toFixed(2)}</div> });
+      const cost = `$${Number(p.total_cost_usd ?? 0).toFixed(2)}`;
+      items.push({
+        key, sub,
+        node: p.estimated === true
+          ? <div className="result" title="Run ended without a cost report; estimated from token usage">ended - ≈{cost} (estimated)</div>
+          : <div className="result">done - {str(p.num_turns)} turns, {cost}</div>,
+      });
     } else if (e.kind === 'state') {
       items.push({ key, sub, node: <div className="state">{str(p.message ?? p.state)}</div> });
     }

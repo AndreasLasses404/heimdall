@@ -133,4 +133,48 @@ describe('createSdkRunner', () => {
     expect(seen.includePartialMessages).toBe(true);
     expect(seen.abortController).not.toBe(mine);
   });
+  describe('token usage for unpriced runs (I4)', () => {
+    const asst = (id: string, usage: object, over: object = {}) => ({
+      type: 'assistant', parent_tool_use_id: null, session_id: 's1',
+      message: { id, model: 'claude-sonnet-5-5', usage, content: [{ type: 'text', text: 'x' }] }, ...over,
+    });
+
+    it('aborted run reports per-message usage, deduped by message id, cache tokens counted as input', async () => {
+      const runner = createSdkRunner(fakeQuery(async function* ({ options }) {
+        yield init;
+        yield { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'm1', model: 'claude-sonnet-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 1 } } } };
+        yield asst('m1', { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 1 });
+        yield asst('m1', { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 5 });
+        yield { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', usage: { output_tokens: 40 } } };
+        yield asst('m2', { input_tokens: 200, cache_creation_input_tokens: 50, output_tokens: 7 }, { parent_tool_use_id: 'p1' });
+        await new Promise<void>((resolve) => options.abortController.signal.addEventListener('abort', () => resolve()));
+      }));
+      const h = runner.run({ ...spec, options: { model: 'claude-opus-5-5' } }, () => {});
+      await new Promise((r) => setTimeout(r, 5));
+      h.abort();
+      const outcome = await h.done;
+      expect(outcome.status).toBe('aborted');
+      expect((outcome as { usage?: unknown }).usage).toEqual([
+        { model: 'claude-sonnet-5-5', inputTokens: 100, outputTokens: 40 },
+        { model: 'claude-sonnet-5-5', inputTokens: 250, outputTokens: 7 },
+      ]);
+    });
+
+    it('message without a model falls back to the configured model', async () => {
+      const { outcome } = await runWith([init, { type: 'assistant', parent_tool_use_id: null, message: { id: 'm1', usage: { input_tokens: 3, output_tokens: 4 }, content: [] } }]);
+      expect((outcome as { usage?: unknown }).usage).toEqual([{ model: 'unknown', inputTokens: 3, outputTokens: 4 }]);
+    });
+
+    it('crash result with zeroed cost still reports usage', async () => {
+      const { outcome } = await runWith([init, asst('m1', { input_tokens: 5, output_tokens: 5 }), result({ subtype: 'error_during_execution', is_error: true, total_cost_usd: 0 })]);
+      expect(outcome).toMatchObject({ status: 'error', usage: [{ inputTokens: 5, outputTokens: 5 }] });
+    });
+
+    it('a reported cost means no usage estimate', async () => {
+      const { outcome } = await runWith([init, asst('m1', { input_tokens: 5, output_tokens: 5 }), result({ subtype: 'error_max_turns', is_error: true })]);
+      expect(outcome).not.toHaveProperty('usage');
+      const ok = await runWith([init, asst('m1', { input_tokens: 5, output_tokens: 5 }), result()]);
+      expect(ok.outcome).not.toHaveProperty('usage');
+    });
+  });
 });
