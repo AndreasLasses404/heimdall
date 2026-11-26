@@ -69,6 +69,14 @@ export class TaskStore {
     });
   }
 
+  /** Rewrite a task's row without recording a transition (for effect-produced fields like branch or prNumber). */
+  update(task: Task): void {
+    this.tx(() => {
+      if (!this.get(task.id)) throw new Error(`update: unknown task ${task.id}`);
+      this.write(task);
+    });
+  }
+
   private write(task: Task): void {
     this.db.prepare('UPDATE tasks SET json = ?, state = ?, updated_at = ? WHERE id = ?')
       .run(JSON.stringify(task), task.state, task.updatedAt, task.id);

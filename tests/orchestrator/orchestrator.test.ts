@@ -1,0 +1,468 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtemp, rm, writeFile, stat, chmod } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { HookCallback, HookJSONOutput, Options } from '@anthropic-ai/claude-agent-sdk';
+import { openDb } from '../../src/db/db.ts';
+import { TaskStore } from '../../src/tasks/taskStore.ts';
+import type { StreamEvent } from '../../src/tasks/taskStore.ts';
+import { Budget } from '../../src/budget/budget.ts';
+import { EventBus } from '../../src/events/bus.ts';
+import { Workspaces } from '../../src/workspace/workspaces.ts';
+import { git } from '../../src/workspace/git.ts';
+import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../../src/agents/runner.ts';
+import type { HeimdallConfig } from '../../src/config/config.ts';
+import type { RefinedTask, SagaReply, Task, ThorReport, Verdict } from '../../src/tasks/types.ts';
+import { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
+import type { Deps } from '../../src/orchestrator/orchestrator.ts';
+import { FakeGitHub } from '../fakes/fakeGitHub.ts';
+import { FakeRunner } from '../fakes/fakeRunner.ts';
+
+const REPO = 'acme/app';
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
+
+const refined: RefinedTask = {
+  title: 'Add verbose flag', goal: 'Support --verbose', context: 'cli.ts parses args',
+  acceptanceCriteria: ['--verbose prints debug lines'], outOfScope: ['logging rewrite'], notesForThor: 'see cli.ts',
+};
+const reply = (r: RefinedTask = refined): SagaReply => ({ findings: 'found cli.ts', questions: [], refinedTask: r });
+const report: ThorReport = {
+  summary: 'Added the flag', filesChanged: ['src/cli.ts'], testsRun: 'npm test', testsPassed: true, concerns: [],
+};
+const verdict = (v: Verdict['verdict']): Verdict => ({
+  verdict: v, summary: `summary ${v}`,
+  findings: v === 'approve' ? [] : [{ severity: 'major', file: 'src/cli.ts', line: 3, explanation: `problem ${v}` }],
+});
+const ok = (sessionId: string, structured: unknown, cost = 0.1): RunOutcome =>
+  ({ status: 'success', sessionId, totalCostUsd: cost, structured });
+
+const callHook = (options: Options, tool: string, input: unknown): Promise<HookJSONOutput> => {
+  const cb = options.hooks?.PreToolUse?.[0]?.hooks[0] as HookCallback;
+  return cb({
+    hook_event_name: 'PreToolUse', session_id: 's', transcript_path: '/dev/null', cwd: '/',
+    tool_name: tool, tool_input: input, tool_use_id: 'tu1',
+  }, 'tu1', { signal: new AbortController().signal });
+};
+
+describe('Orchestrator', { timeout: 60_000 }, () => {
+  let root: string;
+  let home: string;
+  let bare: string;
+  let store: TaskStore;
+  let budget: Budget;
+  let gh: FakeGitHub;
+  let fake: FakeRunner;
+  let workspaces: Workspaces;
+  let bus: EventBus;
+  let published: StreamEvent[];
+  let logs: string[];
+  let thorCommits: boolean;
+  let preflightResult: { ok: true } | { ok: false; missing: string[] };
+  let orch: Orchestrator;
+
+  // Thor's "work": commit a file into his workspace before the scripted outcome settles.
+  let commitN = 0;
+  const committingRunner = (inner: FakeRunner): AgentRunner => ({
+    run(spec: RunSpec, emit: EmitFn) {
+      const h = inner.run(spec, emit);
+      if (spec.agent !== 'thor' || !thorCommits) return h;
+      const cwd = spec.options.cwd!;
+      const work = (async () => {
+        const name = `work-${++commitN}.txt`;
+        await writeFile(join(cwd, name), 'work\n');
+        await git(cwd, ['add', '.']);
+        await git(cwd, [...ID, 'commit', '-m', name]);
+      })();
+      return { runId: h.runId, abort: h.abort, done: work.then(() => h.done) };
+    },
+  });
+
+  const cfg = (): HeimdallConfig => ({
+    home, port: 4321, githubToken: 'tok', repos: [REPO],
+    agents: {
+      saga: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 30 },
+      thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
+      forseti: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 60 },
+    },
+    budgets: { taskUsd: 5, dailyUsd: 20 },
+    network: { defaultAllowedDomains: [], perRepo: {} },
+  });
+
+  const make = (): Orchestrator => {
+    const deps: Deps = {
+      cfg: cfg(), store, budget, github: gh, workspaces, runner: committingRunner(fake), bus,
+      preflight: () => preflightResult, log: (msg) => { logs.push(msg); },
+    };
+    return new Orchestrator(deps);
+  };
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'heimdall-orch-'));
+    home = join(root, 'home');
+    bare = join(root, 'remote.git');
+    const seed = join(root, 'seed');
+    await git(root, ['init', '--bare', '-b', 'main', bare]);
+    await git(root, ['init', '-b', 'main', seed]);
+    await writeFile(join(seed, 'README.md'), 'hello\n');
+    await git(seed, ['add', '.']);
+    await git(seed, [...ID, 'commit', '-m', 'init']);
+    await git(seed, ['push', bare, 'main']);
+    store = new TaskStore(openDb(':memory:'));
+    budget = new Budget(store, { taskUsd: 5, dailyUsd: 20 });
+    gh = new FakeGitHub();
+    fake = new FakeRunner();
+    workspaces = new Workspaces(home, 'tok', () => `file://${bare}`);
+    bus = new EventBus();
+    published = [];
+    bus.subscribe((ev) => { published.push(ev); });
+    logs = [];
+    thorCommits = true;
+    preflightResult = { ok: true };
+    orch = make();
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const task = (id: string): Task => store.get(id)!;
+  const until = (pred: () => boolean) =>
+    vi.waitFor(() => { if (!pred()) throw new Error('condition not met yet'); }, { timeout: 20_000, interval: 10 });
+  const inState = (id: string, state: Task['state']) => until(() => task(id).state === state);
+  const specs = (agent: RunSpec['agent']) => fake.specs.filter((s) => s.agent === agent);
+  const callsOf = (method: string) => gh.calls.filter((c) => c.method === method);
+  const prs = () => gh.prs.get(REPO) ?? [];
+  const workspaceDir = (id: string) => join(home, 'workspaces', 'acme-app', id);
+  const exists = (p: string) => stat(p).then(() => true, () => false);
+
+  /** Create a task and get Saga's first reply, then hand off. */
+  const handOff = async (args: { prompt?: string; issueNumber?: number } = { prompt: 'Add a verbose flag' }, sagaSession = 'saga-1') => {
+    fake.script('saga', ok(sagaSession, reply()));
+    const t = await orch.createTask({ repo: REPO, ...args });
+    await inState(t.id, 'refinement_review');
+    await orch.send(t.id, { type: 'handoff' });
+    return t.id;
+  };
+
+  it('happy path from prompt creates issue, opens PR with Closes, posts approve review, ends approved', async () => {
+    fake.script('thor', ok('thor-1', report)).script('forseti', ok('forseti-1', verdict('approve')));
+    const id = await handOff();
+    await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+
+    const issue = gh.issues.get(REPO)![0];
+    expect(issue.title).toBe('Add verbose flag');
+    expect(issue.body).toContain('## Acceptance criteria');
+    const t = task(id);
+    expect(t.issueNumber).toBe(issue.number);
+    expect(t.branch).toBe(`heimdall/${issue.number}-add-verbose-flag`);
+
+    const pr = prs()[0];
+    expect(t.prNumber).toBe(pr.number);
+    expect(pr).toMatchObject({ branch: t.branch, base: 'main', title: 'Add verbose flag', state: 'open' });
+    expect(pr.body).toContain('# Add verbose flag');
+    expect(pr.body).toContain("## Thor's report");
+    expect(pr.body).toContain('Added the flag');
+    expect(pr.body).toContain('src/cli.ts');
+    expect(pr.body).toContain(`Closes #${issue.number}`);
+    expect(pr.reviews[0].startsWith("**Forseti's verdict: APPROVE**")).toBe(true);
+
+    // The branch really reached the remote, and Forseti reviewed the actual diff.
+    const remote = (await git(root, ['ls-remote', bare])).stdout;
+    expect(remote).toContain(`refs/heads/${t.branch}`);
+    expect(specs('forseti')[0].prompt).toContain('work-');
+    expect(await exists(`${workspaceDir(id)}-review`)).toBe(false);
+
+    // Saga ran in the mirror; Thor in the task workspace; budgets come from Budget.check.
+    expect(specs('saga')[0].options.cwd).toBe(join(home, 'repos', 'acme-app'));
+    expect(specs('thor')[0].options.cwd).toBe(workspaceDir(id));
+    expect(specs('thor')[0].options.maxBudgetUsd).toBeCloseTo(4.9);
+
+    expect(published.some((e) => e.kind === 'state' && (e.payload as { state?: string }).state === 'approved')).toBe(true);
+    expect(store.taskSpend(id)).toBeCloseTo(0.3);
+    expect(orch.activeRun(id)).toBeUndefined();
+    expect(logs).toEqual([]);
+  });
+
+  it('from existing issue posts refined task as comment instead of creating issue', async () => {
+    const issue = gh.seedIssue(REPO, { title: 'Verbose please', body: 'We need a --verbose flag.' });
+    gh.seedIssue(REPO, { title: 'Other bug', body: 'x' });
+    fake.script('thor', ok('thor-1', report)).script('forseti', ok('forseti-1', verdict('approve')));
+    const id = await handOff({ issueNumber: issue.number });
+    await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+
+    expect(task(id).source).toEqual({ kind: 'issue', issueNumber: issue.number });
+    const sagaPrompt = specs('saga')[0].prompt;
+    expect(sagaPrompt).toContain(`#${issue.number} Verbose please\n\nWe need a --verbose flag.`);
+    expect(sagaPrompt).toContain('Other bug');
+    expect(sagaPrompt).toContain("## Owner's request\n\nWe need a --verbose flag.");
+    expect(callsOf('createIssue')).toHaveLength(0);
+    const stored = gh.issues.get(REPO)!.find((i) => i.number === issue.number)!;
+    expect(stored.comments).toHaveLength(1);
+    expect(stored.comments[0]).toContain('# Add verbose flag');
+    expect(prs()[0].body).toContain(`Closes #${issue.number}`);
+    expect(task(id).branch).toBe(`heimdall/${issue.number}-add-verbose-flag`);
+  });
+
+  it('two fix rounds then decision', async () => {
+    fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report));
+    fake.script('forseti', ok('f-1', verdict('fix'))).script('forseti', ok('f-2', verdict('fix'))).script('forseti', ok('f-3', verdict('fix')));
+    const id = await handOff();
+    await until(() => task(id).state === 'awaiting_decision' && prs()[0]?.reviews.length === 3);
+
+    expect(task(id).decisionReason).toBe('fix_cap_reached');
+    expect(specs('thor')).toHaveLength(3);
+    expect(specs('forseti')).toHaveLength(3);
+    expect(specs('thor')[1].options.resume).toBe('thor-1');
+    expect(specs('thor')[1].prompt).toContain('problem fix');
+    for (const f of specs('forseti')) expect(f.options.resume).toBeUndefined();
+    expect(prs()).toHaveLength(1);
+    expect(callsOf('updatePrBody')).toHaveLength(2);
+    expect(prs()[0].reviews[0].startsWith("**Forseti's verdict: FIX**")).toBe(true);
+  });
+
+  it('re_refine escalates immediately', async () => {
+    fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('re_refine')));
+    const id = await handOff();
+    await until(() => task(id).state === 'awaiting_decision' && prs()[0]?.reviews.length === 1);
+    expect(task(id).decisionReason).toBe('re_refine');
+    expect(specs('thor')).toHaveLength(1);
+    expect(prs()[0].reviews[0].startsWith("**Forseti's verdict: RE-REFINE**")).toBe(true);
+    expect(published.some((e) => e.kind === 'state' && String((e.payload as { message?: string }).message).includes('re-refinement'))).toBe(true);
+  });
+
+  it('back to Saga keeps PR, comments on issue and PR on re-handoff, Thor resumes same session', async () => {
+    fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('re_refine')));
+    const id = await handOff();
+    await until(() => task(id).state === 'awaiting_decision' && prs()[0]?.reviews.length === 1);
+    const prNumber = task(id).prNumber!;
+    const issueNumber = task(id).issueNumber!;
+
+    fake.script('saga', ok('saga-1', reply({ ...refined, goal: 'Support --verbose and -v' })));
+    await orch.send(id, { type: 'owner_decision', choice: 'saga', notes: 'also -v' });
+    await inState(id, 'refinement_review');
+    expect(specs('saga')[1].options.resume).toBe('saga-1');
+    expect(specs('saga')[1].prompt).toContain('also -v');
+
+    fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-2', verdict('approve')));
+    await orch.send(id, { type: 'handoff' });
+    await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 2);
+
+    expect(specs('thor')[1].options.resume).toBe('thor-1');
+    expect(task(id).prNumber).toBe(prNumber);
+    expect(prs()).toHaveLength(1);
+    expect(callsOf('createIssue')).toHaveLength(1);
+    const issue = gh.issues.get(REPO)!.find((i) => i.number === issueNumber)!;
+    expect(issue.comments).toHaveLength(1);
+    expect(issue.comments[0]).toContain('Support --verbose and -v');
+    const prComments = callsOf('comment').filter((c) => c.args[1] === prNumber);
+    expect(prComments.map((c) => c.args[2])).toEqual(['Task was re-refined; Thor will update this PR.']);
+    expect(prs()[0].body).toContain('Support --verbose and -v');
+  });
+
+  it('discard closes PR, deletes branch, removes workspace, labels issue, leaves issue open', async () => {
+    fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('re_refine')));
+    const id = await handOff();
+    await until(() => task(id).state === 'awaiting_decision' && prs()[0]?.reviews.length === 1);
+    const t = task(id);
+    expect(await exists(workspaceDir(id))).toBe(true);
+
+    await orch.send(id, { type: 'owner_decision', choice: 'discard' });
+    expect(task(id).state).toBe('discarded');
+    expect(prs()[0].state).toBe('closed');
+    expect(callsOf('deleteBranch').map((c) => c.args)).toEqual([[REPO, t.branch]]);
+    expect(await exists(workspaceDir(id))).toBe(false);
+    const issue = gh.issues.get(REPO)!.find((i) => i.number === t.issueNumber)!;
+    expect(issue.labels).toEqual(['heimdall:abandoned']);
+    expect(gh.calls.map((c) => c.method)).not.toContain('closeIssue');
+  });
+
+  it('one Thor at a time', async () => {
+    fake.script('thor', ok('thor-a', report), [], { hold: true }).script('thor', ok('thor-b', report));
+    fake.script('forseti', ok('f-a', verdict('approve'))).script('forseti', ok('f-b', verdict('approve')));
+    const a = await handOff();
+    await until(() => specs('thor').length === 1);
+    const b = await handOff({ prompt: 'Second task' }, 'saga-2');
+    expect(task(a).state).toBe('building');
+    expect(task(b).state).toBe('queued');
+    expect(specs('thor')).toHaveLength(1);
+
+    fake.release('thor');
+    await inState(a, 'approved');
+    await until(() => task(b).state === 'approved');
+    expect(specs('thor').map((s) => s.taskId)).toEqual([a, b]);
+  });
+
+  it('back to Thor jumps the queue', async () => {
+    fake.script('thor', ok('thor-a', report)).script('forseti', ok('f-a', verdict('re_refine')));
+    const a = await handOff();
+    await until(() => task(a).state === 'awaiting_decision' && prs()[0]?.reviews.length === 1);
+
+    fake.script('thor', ok('thor-b', report), [], { hold: true }).script('forseti', ok('f-b', verdict('approve')));
+    const b = await handOff({ prompt: 'Task B' }, 'saga-b');
+    await until(() => specs('thor').length === 2);
+    const c = await handOff({ prompt: 'Task C' }, 'saga-c');
+    expect(task(c).state).toBe('queued');
+
+    await orch.send(a, { type: 'owner_decision', choice: 'thor', notes: 'try harder' });
+    expect(task(a).state).toBe('queued');
+    expect(store.nextQueued()?.id).toBe(a);
+
+    fake.script('thor', ok('thor-a', report), [], { hold: true });
+    fake.release('thor');
+    await inState(b, 'approved');
+    await until(() => specs('thor').length === 3);
+    expect(specs('thor')[2].taskId).toBe(a);
+    expect(specs('thor')[2].options.resume).toBe('thor-a');
+    expect(specs('thor')[2].prompt).toContain('try harder');
+    expect(task(a).state).toBe('building');
+    expect(task(c).state).toBe('queued');
+  });
+
+  it('budget exhausted before run → paused_budget and runner never called', async () => {
+    store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 20, ts: new Date().toISOString() });
+    const t = await orch.createTask({ repo: REPO, prompt: 'Anything' });
+    await inState(t.id, 'paused_budget');
+    expect(task(t.id).pausedFrom).toBe('refining');
+    expect(fake.specs).toHaveLength(0);
+  });
+
+  it('budget outcome mid-run → paused_budget; raiseBudget resumes with same session', async () => {
+    fake.script('thor', { status: 'budget', sessionId: 'thor-1', totalCostUsd: 5 });
+    const id = await handOff();
+    await inState(id, 'paused_budget');
+    expect(task(id).pausedFrom).toBe('building');
+    expect(budget.check(id).ok).toBe(false);
+
+    fake.script('thor', ok('thor-1', report, 5.5)).script('forseti', ok('f-1', verdict('approve')));
+    await orch.raiseBudget(id, 3);
+    await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+    const resumed = specs('thor')[1];
+    expect(resumed.options.resume).toBe('thor-1');
+    expect(resumed.prompt).toBe('Continue where you left off.');
+    expect(resumed.options.maxBudgetUsd).toBeCloseTo(2.9);
+  });
+
+  it('owner_stop aborts the active run', async () => {
+    fake.script('thor', ok('thor-1', report), [], { hold: true });
+    const id = await handOff();
+    await until(() => orch.activeRun(id) !== undefined);
+
+    const stopped = await orch.send(id, { type: 'owner_stop' });
+    expect(stopped.state).toBe('awaiting_decision');
+    expect(stopped.decisionReason).toBe('stopped');
+    await until(() => orch.activeRun(id) === undefined);
+    expect(task(id).state).toBe('awaiting_decision');
+    expect(callsOf('openPr')).toHaveLength(0);
+  });
+
+  it('push failure → awaiting_decision(error) and workspace kept', async () => {
+    const hook = join(bare, 'hooks', 'pre-receive');
+    await writeFile(hook, '#!/bin/sh\nexit 1\n');
+    await chmod(hook, 0o755);
+    fake.script('thor', ok('thor-1', report));
+    const id = await handOff();
+    await inState(id, 'awaiting_decision');
+    expect(task(id).decisionReason).toBe('error');
+    expect(task(id).decisionDetail).toBeTruthy();
+    expect(await exists(join(workspaceDir(id), '.git'))).toBe(true);
+    expect(callsOf('openPr')).toHaveLength(0);
+  });
+
+  it('Thor without commits → run_failed("Thor made no commits")', async () => {
+    thorCommits = false;
+    fake.script('thor', ok('thor-1', report));
+    const id = await handOff();
+    await inState(id, 'awaiting_decision');
+    expect(task(id).decisionDetail).toBe('Thor made no commits');
+  });
+
+  it('boot marks running tasks interrupted', async () => {
+    const issue = gh.seedIssue(REPO, { title: 'q', body: 'b' });
+    const base = {
+      repo: REPO, source: { kind: 'prompt' as const }, fixRound: 0, sessions: {}, handoffCount: 1,
+      createdAt: '2026-11-26T00:00:00.000Z', updatedAt: '2026-11-26T00:00:00.000Z',
+    };
+    const running: Task[] = (['refining', 'building', 'reviewing'] as const).map((state, i) => ({ ...base, id: `r${i}`, state }));
+    for (const t of running) store.save(t, { type: 'created' });
+    store.save({ ...base, id: 'q', state: 'queued', refined, issueNumber: issue.number }, { type: 'created' });
+    fake.script('thor', ok('thor-q', report), [], { hold: true });
+
+    await make().boot();
+    for (const t of running) {
+      expect(task(t.id).state).toBe('awaiting_decision');
+      expect(task(t.id).decisionReason).toBe('interrupted');
+    }
+    await until(() => specs('thor').length === 1);
+    expect(task('q').state).toBe('building');
+  });
+
+  it('pollPrs: merged PR moves approved task to merged; closing PR mid-loop aborts and frees Thor', async () => {
+    fake.script('thor', ok('thor-a', report)).script('forseti', ok('f-a', verdict('approve')));
+    const a = await handOff();
+    await until(() => task(a).state === 'approved' && prs()[0]?.reviews.length === 1);
+    gh.mergePr(REPO, task(a).prNumber!);
+    await orch.pollPrs();
+    await inState(a, 'merged');
+
+    fake.script('thor', ok('thor-b', report)).script('forseti', ok('f-b', verdict('fix')));
+    fake.script('thor', ok('thor-b', report), [], { hold: true });
+    const b = await handOff({ prompt: 'B' }, 'saga-b');
+    await until(() => specs('thor').length === 3 && orch.activeRun(b) !== undefined);
+    expect(task(b).state).toBe('building');
+    fake.script('thor', ok('thor-c', report), [], { hold: true });
+    const c = await handOff({ prompt: 'C' }, 'saga-c');
+    expect(task(c).state).toBe('queued');
+
+    gh.closePrExternally(REPO, task(b).prNumber!);
+    await orch.pollPrs();
+    await inState(b, 'closed');
+    await until(() => orch.activeRun(b) === undefined);
+    await until(() => specs('thor').length === 4);
+    expect(specs('thor')[3].taskId).toBe(c);
+    expect(task(c).state).toBe('building');
+  });
+
+  it('pollPrs swallows per-task errors and keeps polling', async () => {
+    const base = {
+      repo: REPO, source: { kind: 'prompt' as const }, fixRound: 0, sessions: {}, handoffCount: 1,
+      createdAt: '2026-11-26T00:00:00.000Z', updatedAt: '2026-11-26T00:00:00.000Z', state: 'approved' as const,
+    };
+    const p1 = await gh.openPr(REPO, { branch: 'heimdall/1-a', base: 'main', title: 'a', body: '' });
+    const p2 = await gh.openPr(REPO, { branch: 'heimdall/2-b', base: 'main', title: 'b', body: '' });
+    store.save({ ...base, id: 'x', prNumber: p1 }, { type: 'created' });
+    store.save({ ...base, id: 'y', prNumber: p2 }, { type: 'created' });
+    gh.mergePr(REPO, p2);
+    gh.failNext('prState', new Error('boom'));
+    await orch.pollPrs();
+    await inState('y', 'merged');
+    expect(task('x').state).toBe('approved');
+    expect(logs.join('\n')).toContain('boom');
+  });
+
+  it('preflight failure blocks Thor with install message', async () => {
+    preflightResult = { ok: false, missing: ['bubblewrap'] };
+    const id = await handOff();
+    await inState(id, 'awaiting_decision');
+    expect(task(id).decisionReason).toBe('error');
+    expect(task(id).decisionDetail).toBe('Sandbox unavailable: install bubblewrap');
+    expect(specs('thor')).toHaveLength(0);
+  });
+
+  it("blocked tool call is streamed as 'blocked' event", async () => {
+    fake.script('saga', ok('saga-1', reply()), [{ kind: 'text', payload: { text: 'looking' } }], { hold: true });
+    const t = await orch.createTask({ repo: REPO, prompt: 'x' });
+    await until(() => orch.activeRun(t.id) !== undefined);
+    const out = await callHook(specs('saga')[0].options, 'Write', { file_path: '/etc/passwd', content: 'x' });
+    expect(JSON.stringify(out)).toContain('deny');
+
+    const stream = store.stream(t.id);
+    const runId = orch.activeRun(t.id)!.runId;
+    expect(stream.find((e) => e.kind === 'text')).toMatchObject({ runId, agent: 'saga', payload: { text: 'looking' } });
+    const blocked = stream.find((e) => e.kind === 'blocked')!;
+    expect(blocked).toMatchObject({ runId, agent: 'saga', payload: { tool: 'Write' } });
+    expect(String((blocked.payload as { reason: string }).reason)).toContain('read-only');
+    expect(published.some((e) => e.kind === 'blocked' && e.seq === blocked.seq && e.runId === runId)).toBe(true);
+    fake.release('saga');
+    await inState(t.id, 'refinement_review');
+  });
+});

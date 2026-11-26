@@ -40,6 +40,15 @@ describe('TaskStore', () => {
     expect(tr[1]).toMatchObject({ event: 'handoff', fromState: 'refining', toState: 'refinement_review' });
   });
 
+  it('update rewrites the row without appending a transition', () => {
+    const t = mk('a');
+    store.save(t, { type: 'created' });
+    store.update({ ...t, branch: 'heimdall/1-x', prNumber: 3 });
+    expect(store.get('a')).toMatchObject({ branch: 'heimdall/1-x', prNumber: 3, state: 'refining' });
+    expect(store.transitions('a')).toHaveLength(1);
+    expect(() => store.update(mk('missing'))).toThrow(/unknown task/);
+  });
+
   it('list filters by state', () => {
     store.insert(mk('a'));
     store.insert(mk('b', { state: 'queued' }));

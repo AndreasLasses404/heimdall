@@ -1,0 +1,437 @@
+import { randomUUID } from 'node:crypto';
+import type { HeimdallConfig } from '../config/config.ts';
+import type { TaskStore, StreamEvent } from '../tasks/taskStore.ts';
+import type { Budget } from '../budget/budget.ts';
+import type { GitHubClient, Issue } from '../github/githubClient.ts';
+import { branchName } from '../workspace/workspaces.ts';
+import type { Workspaces } from '../workspace/workspaces.ts';
+import { git } from '../workspace/git.ts';
+import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../agents/runner.ts';
+import { buildForsetiRun, buildSagaRun, buildThorRun } from '../agents/definitions.ts';
+import type { BuildCtx } from '../agents/definitions.ts';
+import { preflight } from '../guardrails/sandbox.ts';
+import type { EventBus } from '../events/bus.ts';
+import { holdsThor, newTask, renderFindings, renderRefinedTask, transition } from '../tasks/stateMachine.ts';
+import type { Effect, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
+
+export type Deps = {
+  cfg: HeimdallConfig; store: TaskStore; budget: Budget; github: GitHubClient; workspaces: Workspaces;
+  runner: AgentRunner; bus: EventBus; now?: () => Date; preflight?: typeof preflight;
+  log?: (message: string) => void;
+};
+
+type Agent = RunSpec['agent'];
+type RunHandle = ReturnType<AgentRunner['run']>;
+type EmitEvent = Parameters<EmitFn>[0];
+
+const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
+const TERMINAL: readonly TaskState[] = ['merged', 'closed', 'discarded'];
+const HEIMDALL_RUN = 'heimdall';
+const FORSETI_PROMPT = "Review this pull request against the refined task's acceptance criteria.";
+const PR_RE_REFINED_NOTE = 'Task was re-refined; Thor will update this PR.';
+const ABANDONED_LABEL = 'heimdall:abandoned';
+const VERDICT_LABEL: Record<Verdict['verdict'], string> = { approve: 'APPROVE', fix: 'FIX', re_refine: 'RE-REFINE' };
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+function prBody(task: Task): string {
+  const parts = [renderRefinedTask(task.refined!)];
+  const r = task.lastReport;
+  if (r) {
+    const files = r.filesChanged.length ? r.filesChanged.map((f) => `- ${f}`).join('\n') : '- (none)';
+    const lines = [
+      "## Thor's report", r.summary, `**Files changed:**\n${files}`,
+      `**Tests:** ${r.testsRun} (${r.testsPassed ? 'passed' : 'failed'})`,
+    ];
+    if (r.concerns.length) lines.push(`**Concerns:**\n${r.concerns.map((c) => `- ${c}`).join('\n')}`);
+    parts.push(lines.join('\n\n'));
+  }
+  return `${parts.join('\n\n')}\n\nCloses #${task.issueNumber}`;
+}
+
+export class Orchestrator {
+  private cfg: HeimdallConfig;
+  private store: TaskStore;
+  private budget: Budget;
+  private github: GitHubClient;
+  private workspaces: Workspaces;
+  private runner: AgentRunner;
+  private bus: EventBus;
+  private now: () => Date;
+  private preflight: typeof preflight;
+  private log: (message: string) => void;
+
+  private chains = new Map<string, Promise<unknown>>();
+  private runs = new Map<string, RunHandle>();
+  private defaultBranches = new Map<string, string>();
+  private issueContexts = new Map<string, Issue>();
+  private dispatching = false;
+  private dispatchAgain = false;
+
+  constructor(deps: Deps) {
+    this.cfg = deps.cfg;
+    this.store = deps.store;
+    this.budget = deps.budget;
+    this.github = deps.github;
+    this.workspaces = deps.workspaces;
+    this.runner = deps.runner;
+    this.bus = deps.bus;
+    this.now = deps.now ?? (() => new Date());
+    this.preflight = deps.preflight ?? preflight;
+    this.log = deps.log ?? ((m) => console.error(`[heimdall] ${m}`));
+  }
+
+  // ---- public API ----
+
+  async boot(): Promise<void> {
+    for (const t of this.store.list({ states: [...RUNNING] })) {
+      await this.send(t.id, { type: 'interrupted' }).catch((e) => this.log(`boot: task ${t.id}: ${message(e)}`));
+    }
+    await this.dispatch();
+  }
+
+  async createTask(args: { repo: string; prompt?: string; issueNumber?: number }): Promise<Task> {
+    const id = randomUUID();
+    let source: Task['source'] = { kind: 'prompt' };
+    let prompt = args.prompt;
+    if (args.issueNumber !== undefined) {
+      const issue = await this.github.getIssue(args.repo, args.issueNumber);
+      source = { kind: 'issue', issueNumber: issue.number };
+      this.issueContexts.set(id, issue);
+      prompt ||= issue.body;
+    }
+    if (!prompt) throw new Error('createTask needs a prompt or an issue');
+    const { task, effects } = newTask({ id, repo: args.repo, source, prompt, now: this.iso() });
+    return this.serialize(id, async () => {
+      this.store.save(task, { type: 'created' });
+      this.publishState(task);
+      await this.execute(id, effects);
+      return this.task(id);
+    });
+  }
+
+  send(taskId: string, event: TaskEvent): Promise<Task> {
+    return this.serialize(taskId, () => this.apply(taskId, event));
+  }
+
+  raiseBudget(taskId: string, extraUsd: number): Promise<Task> {
+    this.budget.raiseTask(taskId, extraUsd);
+    return this.send(taskId, { type: 'budget_raised' });
+  }
+
+  async pollPrs(): Promise<void> {
+    for (const t of this.store.list()) {
+      if (t.prNumber === undefined || TERMINAL.includes(t.state)) continue;
+      try {
+        const pr = await this.github.prState(t.repo, t.prNumber);
+        if (pr.state === 'closed') await this.send(t.id, { type: 'pr_closed', merged: pr.merged });
+      } catch (e) {
+        this.log(`pollPrs: task ${t.id} PR #${t.prNumber}: ${message(e)}`);
+      }
+    }
+  }
+
+  activeRun(taskId: string): { runId: string } | undefined {
+    const h = this.runs.get(taskId);
+    return h ? { runId: h.runId } : undefined;
+  }
+
+  // ---- serialization ----
+
+  /** Run `job` after every earlier job for this task. A failed job never blocks later ones. */
+  private serialize<T>(taskId: string, job: () => Promise<T>): Promise<T> {
+    const prev = this.chains.get(taskId) ?? Promise.resolve();
+    const next = prev.then(job);
+    const tail = next.catch(() => {});
+    this.chains.set(taskId, tail);
+    void tail.then(() => { if (this.chains.get(taskId) === tail) this.chains.delete(taskId); });
+    return next;
+  }
+
+  /** Queue a follow-up event behind the current job (never awaited inside a chain, which would deadlock). */
+  private followUp(taskId: string, event: TaskEvent, before?: () => void): void {
+    const job = async () => { before?.(); return this.apply(taskId, event); };
+    this.serialize(taskId, job).catch((e) => this.log(`task ${taskId}: ${event.type}: ${message(e)}`));
+  }
+
+  private async apply(taskId: string, event: TaskEvent): Promise<Task> {
+    const { task, effects } = transition(this.task(taskId), event, () => this.iso());
+    this.store.save(task, event);
+    this.publishState(task);
+    await this.execute(taskId, effects);
+    return this.task(taskId);
+  }
+
+  // ---- effects ----
+
+  private async execute(taskId: string, effects: Effect[]): Promise<void> {
+    for (const effect of effects) {
+      switch (effect.kind) {
+        case 'run_saga': await this.startRun(taskId, 'saga', effect.prompt); break;
+        case 'run_thor': await this.startRun(taskId, 'thor', effect.prompt); break;
+        case 'run_forseti': await this.startRun(taskId, 'forseti', FORSETI_PROMPT); break;
+        case 'record_handoff': await this.recordHandoff(taskId); break;
+        case 'enqueue':
+          this.store.enqueue(taskId, effect.front);
+          this.requestDispatch();
+          break;
+        case 'push_and_open_pr': await this.pushAndOpenPr(taskId); break;
+        case 'post_review': await this.postReview(taskId, effect.verdict); break;
+        case 'abort_run': this.runs.get(taskId)?.abort(); break;
+        case 'discard_cleanup': await this.discardCleanup(taskId); break;
+        case 'release_thor': this.requestDispatch(); break;
+        case 'notify_owner': this.emitHeimdall(taskId, { kind: 'state', payload: { taskId, message: effect.message } }); break;
+      }
+    }
+  }
+
+  private async recordHandoff(taskId: string): Promise<void> {
+    const task = this.task(taskId);
+    const body = renderRefinedTask(task.refined!);
+    if (task.source.kind === 'prompt' && task.issueNumber === undefined) {
+      const issue = await this.github.createIssue(task.repo, task.refined!.title, body);
+      this.patch(taskId, { issueNumber: issue.number });
+    } else {
+      await this.github.comment(task.repo, task.issueNumber!, body);
+    }
+    if (task.prNumber !== undefined) {
+      await this.bestEffort(taskId, 'PR note', () => this.github.comment(task.repo, task.prNumber!, PR_RE_REFINED_NOTE));
+    }
+  }
+
+  private async pushAndOpenPr(taskId: string): Promise<void> {
+    try {
+      const task = this.task(taskId);
+      const branch = task.branch!;
+      const base = await this.defaultBranch(task.repo);
+      if (!(await this.workspaces.hasNewCommits(taskId, base))) {
+        this.followUp(taskId, { type: 'run_failed', error: 'Thor made no commits' });
+        return;
+      }
+      await this.workspaces.push(taskId, branch);
+      const body = prBody(task);
+      const existing = await this.github.findOpenPr(task.repo, branch);
+      let prNumber: number;
+      if (existing !== undefined) {
+        prNumber = existing;
+        await this.github.updatePrBody(task.repo, prNumber, body);
+      } else {
+        prNumber = await this.github.openPr(task.repo, { branch, base, title: task.refined!.title, body });
+      }
+      this.followUp(taskId, { type: 'pr_ready', prNumber });
+    } catch (e) {
+      // The workspace is deliberately kept so the owner can inspect or retry.
+      this.followUp(taskId, { type: 'run_failed', error: message(e) });
+    }
+  }
+
+  private async postReview(taskId: string, v: Verdict): Promise<void> {
+    const task = this.task(taskId);
+    if (task.prNumber === undefined) return;
+    const body = `**Forseti's verdict: ${VERDICT_LABEL[v.verdict]}**\n\n${renderFindings(v)}`;
+    await this.bestEffort(taskId, 'post review', () => this.github.postReview(task.repo, task.prNumber!, body));
+  }
+
+  private async discardCleanup(taskId: string): Promise<void> {
+    const task = this.task(taskId);
+    if (task.prNumber !== undefined) await this.bestEffort(taskId, 'close PR', () => this.github.closePr(task.repo, task.prNumber!));
+    if (task.branch) await this.bestEffort(taskId, 'delete branch', () => this.github.deleteBranch(task.repo, task.branch!));
+    await this.bestEffort(taskId, 'remove workspace', () => this.workspaces.remove(taskId));
+    if (task.issueNumber !== undefined) {
+      await this.bestEffort(taskId, 'label issue', () => this.github.addLabel(task.repo, task.issueNumber!, ABANDONED_LABEL));
+    }
+  }
+
+  // ---- runs ----
+
+  private async startRun(taskId: string, agent: Agent, prompt: string): Promise<void> {
+    let cleanup: (() => Promise<void>) | undefined;
+    try {
+      if (agent === 'thor') {
+        const pf = this.preflight();
+        if (!pf.ok) {
+          this.followUp(taskId, { type: 'run_failed', error: `Sandbox unavailable: install ${pf.missing.join(', ')}` });
+          return;
+        }
+      }
+      const check = this.budget.check(taskId);
+      if (!check.ok) {
+        this.followUp(taskId, { type: 'budget_exceeded' });
+        return;
+      }
+      const stream = this.runStream(taskId, agent);
+      const task = this.task(taskId);
+      const ctx = (cwd: string, t: Task = task): BuildCtx => ({
+        task: t, cfg: this.cfg, cwd, tmpDir: this.workspaces.tmpDir(taskId), maxBudgetUsd: check.maxBudgetUsd,
+        prompt, onBlocked: ({ tool, reason }) => stream.emit({ kind: 'blocked', payload: { tool, reason } }),
+      });
+
+      let spec: RunSpec;
+      if (agent === 'saga') {
+        spec = buildSagaRun({ ...ctx(await this.workspaces.mirrorFor(task.repo)), ...(await this.sagaContext(task)) });
+      } else if (agent === 'thor') {
+        const cwd = await this.thorWorkspace(task);
+        spec = buildThorRun(ctx(cwd, this.task(taskId)));
+      } else {
+        const base = await this.defaultBranch(task.repo);
+        const cwd = await this.workspaces.reviewWorktree(taskId);
+        cleanup = () => this.workspaces.removeReviewWorktree(taskId);
+        const { stdout: diff } = await git(cwd, ['diff', `origin/${base}...HEAD`]);
+        // Every review starts a fresh Forseti session.
+        spec = buildForsetiRun({ ...ctx(cwd, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff });
+      }
+
+      const handle = this.runner.run(spec, stream.emit);
+      stream.started(handle.runId);
+      this.runs.set(taskId, handle);
+      const after = cleanup;
+      cleanup = undefined;
+      void handle.done
+        .then((outcome) => this.finishRun(taskId, agent, handle, outcome, after))
+        .catch((e) => this.log(`task ${taskId}: ${agent} run: ${message(e)}`));
+    } catch (e) {
+      if (cleanup) await cleanup().catch(() => {});
+      this.followUp(taskId, { type: 'run_failed', error: message(e) });
+    }
+  }
+
+  private async finishRun(taskId: string, agent: Agent, handle: RunHandle, outcome: RunOutcome, cleanup?: () => Promise<void>): Promise<void> {
+    if (this.runs.get(taskId) === handle) this.runs.delete(taskId);
+    if (cleanup) await cleanup().catch((e) => this.log(`task ${taskId}: cleanup: ${message(e)}`));
+    this.budget.recordRun({
+      taskId, runId: handle.runId, agent, sessionId: outcome.sessionId ?? handle.runId, totalCostUsd: outcome.totalCostUsd,
+    });
+    switch (outcome.status) {
+      case 'success': {
+        const sessionId = outcome.sessionId;
+        const event: TaskEvent =
+          agent === 'saga' ? { type: 'saga_replied', reply: outcome.structured as SagaReply, sessionId }
+          : agent === 'thor' ? { type: 'thor_finished', report: outcome.structured as ThorReport, sessionId }
+          : { type: 'forseti_verdict', verdict: outcome.structured as Verdict, sessionId };
+        this.followUp(taskId, event);
+        break;
+      }
+      case 'budget':
+        // Keep the session so raising the budget resumes the same conversation.
+        this.followUp(taskId, { type: 'budget_exceeded' }, () => {
+          const t = this.task(taskId);
+          this.store.update({ ...t, sessions: { ...t.sessions, [agent]: outcome.sessionId } });
+        });
+        break;
+      case 'error':
+        this.followUp(taskId, { type: 'run_failed', error: outcome.error });
+        break;
+      case 'aborted':
+        break; // the stop or PR close already transitioned the task
+    }
+  }
+
+  /** Stream sink for one run. Events emitted before the runner hands back its runId are buffered. */
+  private runStream(taskId: string, agent: Agent): { emit: EmitFn; started: (runId: string) => void } {
+    let runId: string | undefined;
+    const pending: EmitEvent[] = [];
+    const record = (ev: EmitEvent) => this.record({ taskId, runId: runId!, agent, ts: this.iso(), kind: ev.kind, payload: ev.payload });
+    return {
+      emit: (ev) => { if (runId === undefined) pending.push(ev); else record(ev); },
+      started: (id) => { runId = id; for (const ev of pending.splice(0)) record(ev); },
+    };
+  }
+
+  private async sagaContext(task: Task): Promise<{ issueContext?: string; openIssueTitles: string[] }> {
+    if (task.sessions.saga) return { openIssueTitles: [] };
+    let issueContext: string | undefined;
+    if (task.source.kind === 'issue') {
+      const issue = this.issueContexts.get(task.id) ?? (await this.github.getIssue(task.repo, task.source.issueNumber));
+      this.issueContexts.delete(task.id);
+      issueContext = `#${issue.number} ${issue.title}\n\n${issue.body}`;
+    }
+    let openIssueTitles: string[] = [];
+    try {
+      openIssueTitles = (await this.github.listOpenIssues(task.repo)).map((i) => `#${i.number} ${i.title}`);
+    } catch (e) {
+      this.log(`task ${task.id}: listOpenIssues: ${message(e)}`);
+    }
+    return { issueContext, openIssueTitles };
+  }
+
+  private async thorWorkspace(task: Task): Promise<string> {
+    let branch = task.branch;
+    if (!branch) {
+      if (task.issueNumber === undefined || !task.refined) throw new Error('Thor needs an issue number and a refined task');
+      branch = branchName(task.issueNumber, task.refined.title);
+      this.patch(task.id, { branch });
+    }
+    return this.workspaces.taskWorkspace(task.id, task.repo, branch, await this.defaultBranch(task.repo));
+  }
+
+  // ---- Thor slot ----
+
+  private requestDispatch(): void {
+    void this.dispatch().catch((e) => this.log(`dispatch: ${message(e)}`));
+  }
+
+  /** Give Thor the next queued task when nobody holds him. Re-entrant calls coalesce into one more pass. */
+  private async dispatch(): Promise<void> {
+    if (this.dispatching) {
+      this.dispatchAgain = true;
+      return;
+    }
+    this.dispatching = true;
+    try {
+      do {
+        this.dispatchAgain = false;
+        const busy = this.store.list().some((t) => holdsThor(t.state, t.pausedFrom));
+        const next = busy ? undefined : this.store.nextQueued();
+        if (next) await this.send(next.id, { type: 'thor_dispatched' });
+      } while (this.dispatchAgain);
+    } finally {
+      this.dispatching = false;
+    }
+  }
+
+  // ---- helpers ----
+
+  private task(id: string): Task {
+    const t = this.store.get(id);
+    if (!t) throw new Error(`unknown task ${id}`);
+    return t;
+  }
+
+  private patch(id: string, changes: Partial<Task>): void {
+    this.store.update({ ...this.task(id), ...changes });
+  }
+
+  private async defaultBranch(repo: string): Promise<string> {
+    let b = this.defaultBranches.get(repo);
+    if (b === undefined) {
+      b = await this.github.defaultBranch(repo);
+      this.defaultBranches.set(repo, b);
+    }
+    return b;
+  }
+
+  private async bestEffort(taskId: string, what: string, fn: () => Promise<void>): Promise<void> {
+    try {
+      await fn();
+    } catch (e) {
+      this.log(`task ${taskId}: ${what}: ${message(e)}`);
+      this.emitHeimdall(taskId, { kind: 'error', payload: { taskId, message: `${what} failed: ${message(e)}` } });
+    }
+  }
+
+  private iso(): string {
+    return this.now().toISOString();
+  }
+
+  private record(ev: Omit<StreamEvent, 'seq'>): void {
+    this.bus.publish(this.store.appendStream(ev));
+  }
+
+  private emitHeimdall(taskId: string, ev: EmitEvent): void {
+    this.record({ taskId, runId: HEIMDALL_RUN, agent: 'heimdall', ts: this.iso(), kind: ev.kind, payload: ev.payload });
+  }
+
+  private publishState(task: Task): void {
+    this.emitHeimdall(task.id, { kind: 'state', payload: { state: task.state, taskId: task.id } });
+  }
+}
