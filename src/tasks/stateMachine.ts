@@ -118,6 +118,10 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       const cleared = { decisionReason: undefined, decisionDetail: undefined };
       if (event.choice === 'discard') return to({ state: 'discarded', ...cleared }, [{ kind: 'discard_cleanup' }]);
       if (event.choice === 'thor') {
+        // Thor can only build a refined task; without one the queue head would jam dispatch.
+        if (!task.refined) {
+          throw new InvalidTransition('Thor needs a refined task: send this task back to Saga or discard it');
+        }
         const changes: Partial<Task> = { state: 'queued', fixRound: 0, ...cleared };
         if (event.notes) changes.ownerNotes = event.notes;
         return to(changes, [{ kind: 'enqueue', front: true }]);

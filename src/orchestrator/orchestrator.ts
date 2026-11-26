@@ -393,10 +393,21 @@ export class Orchestrator {
         this.dispatchAgain = false;
         const busy = this.store.list().some((t) => holdsThor(t.state, t.pausedFrom));
         const next = busy ? undefined : this.store.nextQueued();
-        if (next) await this.send(next.id, { type: 'thor_dispatched' });
+        if (next) await this.dispatchTo(next.id);
       } while (this.dispatchAgain);
     } finally {
       this.dispatching = false;
+    }
+  }
+
+  /** A queue head Thor cannot start leaves the queue as an error, so it never blocks the tasks behind it. */
+  private async dispatchTo(taskId: string): Promise<void> {
+    try {
+      await this.send(taskId, { type: 'thor_dispatched' });
+    } catch (e) {
+      this.log(`dispatch: task ${taskId}: ${message(e)}`);
+      await this.send(taskId, { type: 'run_failed', error: `Could not start Thor: ${message(e)}` })
+        .catch((e2) => this.log(`dispatch: task ${taskId}: run_failed: ${message(e2)}`));
     }
   }
 

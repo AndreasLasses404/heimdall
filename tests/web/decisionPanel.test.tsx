@@ -22,4 +22,13 @@ describe('DecisionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thor' }));
     expect(onDecide).toHaveBeenCalledWith('thor', 'use the retry helper');
   });
+
+  it('thor is disabled when canThor is false', () => {
+    const onDecide = vi.fn();
+    render(<DecisionPanel onDecide={onDecide} canThor={false} />);
+    const thor = screen.getByRole('button', { name: 'Thor' }) as HTMLButtonElement;
+    expect(thor.disabled).toBe(true);
+    fireEvent.click(thor);
+    expect(onDecide).not.toHaveBeenCalled();
+  });
 });

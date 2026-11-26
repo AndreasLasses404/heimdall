@@ -431,6 +431,24 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(task('q').state).toBe('building');
   });
 
+  it('a queued task Thor cannot start fails out of the queue instead of jamming it', async () => {
+    const issue = gh.seedIssue(REPO, { title: 'q', body: 'b' });
+    store.save({
+      id: 'bad', repo: REPO, state: 'queued', queuePosition: -10, source: { kind: 'prompt' }, issueNumber: issue.number,
+      fixRound: 0, sessions: {}, handoffCount: 1, conversation: [],
+      createdAt: '2026-11-26T00:00:00.000Z', updatedAt: '2026-11-26T00:00:00.000Z',
+    }, { type: 'created' });
+    fake.script('thor', ok('thor-1', report), [], { hold: true });
+    const good = await handOff();
+    await until(() => specs('thor').length === 1);
+    expect(specs('thor')[0].taskId).toBe(good);
+    expect(task(good).state).toBe('building');
+    expect(task('bad').state).toBe('awaiting_decision');
+    expect(task('bad').decisionReason).toBe('error');
+    expect(task('bad').decisionDetail).toMatch(/Could not start Thor/);
+    expect(task('bad').queuePosition).toBeUndefined();
+  });
+
   it('pollPrs: merged PR moves approved task to merged; closing PR mid-loop aborts and frees Thor', async () => {
     fake.script('thor', ok('thor-a', report)).script('forseti', ok('f-a', verdict('approve')));
     const a = await handOff();

@@ -2,10 +2,11 @@ import { useState } from 'react';
 
 export type Choice = 'saga' | 'thor' | 'discard';
 
-export function DecisionPanel({ onDecide, reason, detail }: {
+export function DecisionPanel({ onDecide, reason, detail, canThor = true }: {
   onDecide: (choice: Choice, notes?: string) => void;
   reason?: string;
   detail?: string;
+  canThor?: boolean;   // false when the task has no refined task for Thor to build
 }) {
   const [notes, setNotes] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -19,7 +20,7 @@ export function DecisionPanel({ onDecide, reason, detail }: {
       </label>
       <div className="row">
         <button onClick={() => onDecide('saga')}>Saga</button>
-        <button onClick={() => onDecide('thor', notes)}>Thor</button>
+        <button disabled={!canThor} title={canThor ? undefined : 'No refined task yet: send it to Saga first'} onClick={() => onDecide('thor', notes)}>Thor</button>
         {!confirming && <button className="danger" onClick={() => setConfirming(true)}>Discard</button>}
         {confirming && (
           <>

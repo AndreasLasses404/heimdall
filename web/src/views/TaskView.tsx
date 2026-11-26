@@ -34,7 +34,7 @@ export function TaskView({ id }: { id: string }) {
 
   if (!task) return <p>{error || 'Loading...'}</p>;
   const gh = `https://github.com/${task.repo}`;
-  const stopped = RUNNING.includes(task.state);
+  const stoppable = RUNNING.includes(task.state) || task.state === 'queued';
 
   return (
     <div>
@@ -48,7 +48,7 @@ export function TaskView({ id }: { id: string }) {
           {task.prNumber && <a href={`${gh}/pull/${task.prNumber}`} target="_blank" rel="noreferrer">PR #{task.prNumber}</a>}{' '}
           {task.branch && <a href={`${gh}/tree/${task.branch}`} target="_blank" rel="noreferrer">{task.branch}</a>}
         </p>
-        {stopped && <button className="danger" onClick={() => act(api.stop(id))}>Stop</button>}
+        {stoppable && <button className="danger" onClick={() => act(api.stop(id))}>Stop</button>}
       </section>
 
       <section className="panel">
@@ -73,6 +73,7 @@ export function TaskView({ id }: { id: string }) {
         <DecisionPanel
           reason={task.decisionReason}
           detail={task.decisionDetail}
+          canThor={!!task.refined}
           onDecide={(choice, notes) => act(api.decide(id, choice, notes))}
         />
       )}

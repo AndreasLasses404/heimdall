@@ -168,12 +168,17 @@ describe('transition table', () => {
   });
 
   it('awaiting_decision + owner_decision thor → queued', () => {
-    const t = base('awaiting_decision', { decisionReason: 'fix_cap_reached', fixRound: 2 });
+    const t = base('awaiting_decision', { decisionReason: 'fix_cap_reached', fixRound: 2, refined });
     const r = run(t, { type: 'owner_decision', choice: 'thor', notes: 'try again' });
     expect(r.task.state).toBe('queued');
     expect(r.task.fixRound).toBe(0);
     expect(r.task.ownerNotes).toBe('try again');
     expect(r.effects).toEqual([{ kind: 'enqueue', front: true }]);
+  });
+
+  it('awaiting_decision + owner_decision thor without a refined task is rejected', () => {
+    const t = base('awaiting_decision', { decisionReason: 'error' });
+    expect(() => run(t, { type: 'owner_decision', choice: 'thor' })).toThrow(InvalidTransition);
   });
 
   it('awaiting_decision + owner_decision discard → discarded', () => {
@@ -317,7 +322,7 @@ describe('scenarios', () => {
   });
 
   it('back to Thor resets rounds and goes to front', () => {
-    const r = run(base('awaiting_decision', { fixRound: 2, decisionReason: 'fix_cap_reached' }), { type: 'owner_decision', choice: 'thor' });
+    const r = run(base('awaiting_decision', { fixRound: 2, decisionReason: 'fix_cap_reached', refined }), { type: 'owner_decision', choice: 'thor' });
     expect(r.task.fixRound).toBe(0);
     expect(r.effects).toContainEqual({ kind: 'enqueue', front: true });
   });
