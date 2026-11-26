@@ -376,6 +376,41 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(task(id).decisionDetail).toBe('Thor made no commits');
   });
 
+  it('GitHub failure recording the handoff → awaiting_decision(error), Thor never runs', async () => {
+    gh.failNext('createIssue', new Error('502 Bad Gateway'));
+    fake.script('saga', ok('saga-1', reply()));
+    const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+    await inState(t.id, 'refinement_review');
+    await expect(orch.send(t.id, { type: 'handoff' })).resolves.toMatchObject({ id: t.id });
+    await inState(t.id, 'awaiting_decision');
+    expect(task(t.id).decisionReason).toBe('error');
+    expect(task(t.id).decisionDetail).toBe('GitHub: could not record the handoff: 502 Bad Gateway');
+    expect(task(t.id).queuePosition).toBeUndefined();
+    expect(specs('thor')).toHaveLength(0);
+    expect(logs).toEqual([]);
+  });
+
+  it('owner_stop during push keeps the PR number, so discard closes the PR', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((res) => { open = res; });
+    const findOpenPr = gh.findOpenPr.bind(gh);
+    let entered = false;
+    gh.findOpenPr = async (repo, branch) => { entered = true; await gate; return findOpenPr(repo, branch); };
+    fake.script('thor', ok('thor-1', report));
+    const id = await handOff();
+    await until(() => entered);
+
+    const stop = orch.send(id, { type: 'owner_stop' });
+    open();
+    expect((await stop).state).toBe('awaiting_decision');
+    const prNumber = prs()[0].number;
+    expect(task(id).prNumber).toBe(prNumber);
+
+    await orch.send(id, { type: 'owner_decision', choice: 'discard' });
+    expect(callsOf('closePr').map((c) => c.args)).toEqual([[REPO, prNumber]]);
+    expect(prs()[0].state).toBe('closed');
+  });
+
   it('boot marks running tasks interrupted', async () => {
     const issue = gh.seedIssue(REPO, { title: 'q', body: 'b' });
     const base = {

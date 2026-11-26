@@ -217,6 +217,15 @@ describe('transition table', () => {
     expect(kinds(r)).toEqual(['release_thor']);
   });
 
+  it('queued + run_failed → awaiting_decision(error) and leaves the queue', () => {
+    const r = run(base('queued', { queuePosition: 2 }), { type: 'run_failed', error: 'GitHub down' });
+    expect(r.task.state).toBe('awaiting_decision');
+    expect(r.task.decisionReason).toBe('error');
+    expect(r.task.decisionDetail).toBe('GitHub down');
+    expect(r.task.queuePosition).toBeUndefined();
+    expect(kinds(r)).toEqual(['release_thor']);
+  });
+
   it.each(['refining', 'building', 'reviewing'] as const)('%s + interrupted → awaiting_decision(interrupted)', (state) => {
     const r = run(base(state), { type: 'interrupted' });
     expect(r.task.state).toBe('awaiting_decision');

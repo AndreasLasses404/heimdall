@@ -170,7 +170,10 @@ export class Orchestrator {
         case 'run_saga': await this.startRun(taskId, 'saga', effect.prompt); break;
         case 'run_thor': await this.startRun(taskId, 'thor', effect.prompt); break;
         case 'run_forseti': await this.startRun(taskId, 'forseti', FORSETI_PROMPT); break;
-        case 'record_handoff': await this.recordHandoff(taskId); break;
+        case 'record_handoff':
+          // On failure the follow-up run_failed takes the task out of the queue; skip enqueue/dispatch.
+          if (!(await this.recordHandoff(taskId))) return;
+          break;
         case 'enqueue':
           this.store.enqueue(taskId, effect.front);
           this.requestDispatch();
@@ -185,18 +188,24 @@ export class Orchestrator {
     }
   }
 
-  private async recordHandoff(taskId: string): Promise<void> {
+  private async recordHandoff(taskId: string): Promise<boolean> {
     const task = this.task(taskId);
     const body = renderRefinedTask(task.refined!);
-    if (task.source.kind === 'prompt' && task.issueNumber === undefined) {
-      const issue = await this.github.createIssue(task.repo, task.refined!.title, body);
-      this.patch(taskId, { issueNumber: issue.number });
-    } else {
-      await this.github.comment(task.repo, task.issueNumber!, body);
+    try {
+      if (task.source.kind === 'prompt' && task.issueNumber === undefined) {
+        const issue = await this.github.createIssue(task.repo, task.refined!.title, body);
+        this.patch(taskId, { issueNumber: issue.number });
+      } else {
+        await this.github.comment(task.repo, task.issueNumber!, body);
+      }
+    } catch (e) {
+      this.followUp(taskId, { type: 'run_failed', error: `GitHub: could not record the handoff: ${message(e)}` });
+      return false;
     }
     if (task.prNumber !== undefined) {
       await this.bestEffort(taskId, 'PR note', () => this.github.comment(task.repo, task.prNumber!, PR_RE_REFINED_NOTE));
     }
+    return true;
   }
 
   private async pushAndOpenPr(taskId: string): Promise<void> {
@@ -218,6 +227,8 @@ export class Orchestrator {
       } else {
         prNumber = await this.github.openPr(task.repo, { branch, base, title: task.refined!.title, body });
       }
+      // Persist now: if a stop lands before pr_ready, discard and pollPrs still know the PR.
+      this.patch(taskId, { prNumber });
       this.followUp(taskId, { type: 'pr_ready', prNumber });
     } catch (e) {
       // The workspace is deliberately kept so the owner can inspect or retry.

@@ -151,6 +151,8 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       return bad();
 
     case 'run_failed':
+      // queued: a handoff side effect (e.g. recording it on GitHub) failed before Thor started.
+      if (s === 'queued') return decide('error', [{ kind: 'release_thor' }], { decisionDetail: event.error, queuePosition: undefined });
       if (!RUNNING.includes(s)) return bad();
       return decide('error', [{ kind: 'release_thor' }], { decisionDetail: event.error });
 
