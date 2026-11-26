@@ -332,9 +332,16 @@ export class Orchestrator {
   }
 
   private async finishRun(taskId: string, agent: Agent, handle: RunHandle, outcome: RunOutcome, cleanup?: () => Promise<void>): Promise<void> {
-    if (this.runs.get(taskId) === handle) this.runs.delete(taskId);
+    // A run that was replaced (stopped, then a new run started) still costs money, but its
+    // outcome no longer speaks for the task.
+    const current = this.runs.get(taskId) === handle;
+    if (current) this.runs.delete(taskId);
     if (cleanup) await cleanup().catch((e) => this.log(`task ${taskId}: cleanup: ${message(e)}`));
     this.recordCost(taskId, agent, handle.runId, outcome);
+    if (!current) {
+      this.log(`task ${taskId}: ignoring the ${outcome.status} outcome of superseded ${agent} run ${handle.runId}`);
+      return;
+    }
     switch (outcome.status) {
       case 'success': {
         const sessionId = outcome.sessionId;

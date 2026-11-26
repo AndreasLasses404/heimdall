@@ -431,6 +431,41 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     await inState(id, 'approved');
   });
 
+  it('a stale run finishing after its replacement started records its cost but changes nothing else (M4)', async () => {
+    // The first Thor run ignores abort (a result already in flight) and only finishes once its replacement runs.
+    let first = true;
+    const inner = committingRunner(fake);
+    orch = new Orchestrator({
+      cfg: cfg(), store, budget, github: gh, workspaces, bus, preflight: () => preflightResult, log: (msg) => { logs.push(msg); },
+      runner: {
+        run(spec, emit) {
+          const h = inner.run(spec, emit);
+          if (spec.agent === 'thor' && first) { first = false; return { ...h, abort: () => {} }; }
+          return h;
+        },
+      },
+    });
+    fake.script('thor', ok('thor-1', report, 0.3), [], { hold: true });
+    const id = await handOff();
+    await until(() => orch.activeRun(id) !== undefined);
+    const stale = orch.activeRun(id)!.runId;
+    await orch.send(id, { type: 'owner_stop' });
+
+    fake.script('thor', ok('thor-1', report, 0.5), [], { hold: true });
+    await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+    await until(() => specs('thor').length === 2 && orch.activeRun(id)?.runId !== stale);
+    const replacement = orch.activeRun(id)!.runId;
+    const before = store.taskSpend(id);
+
+    fake.release('thor'); // the stale first run finishes now
+    await until(() => store.taskSpend(id) > before);
+    expect(store.taskSpend(id) - before).toBeCloseTo(0.3);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(task(id).state).toBe('building');
+    expect(orch.activeRun(id)?.runId).toBe(replacement);
+    expect(callsOf('openPr')).toHaveLength(0);
+  });
+
   it('push failure → awaiting_decision(error) and workspace kept', async () => {
     const hook = join(bare, 'hooks', 'pre-receive');
     await writeFile(hook, '#!/bin/sh\nexit 1\n');
