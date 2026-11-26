@@ -117,9 +117,14 @@ export class Orchestrator {
     return this.serialize(taskId, () => this.apply(taskId, event));
   }
 
+  /** Raises the task's cap only when the state machine accepts budget_raised (InvalidTransition otherwise). */
   raiseBudget(taskId: string, extraUsd: number): Promise<Task> {
-    this.budget.raiseTask(taskId, extraUsd);
-    return this.send(taskId, { type: 'budget_raised' });
+    return this.serialize(taskId, async () => {
+      const event: TaskEvent = { type: 'budget_raised' };
+      transition(this.task(taskId), event, () => this.iso()); // validate first: throws without raising
+      this.budget.raiseTask(taskId, extraUsd);
+      return this.apply(taskId, event);
+    });
   }
 
   async pollPrs(): Promise<void> {

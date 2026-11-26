@@ -13,6 +13,7 @@ import { git } from '../../src/workspace/git.ts';
 import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../../src/agents/runner.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import type { RefinedTask, SagaReply, Task, ThorReport, Verdict } from '../../src/tasks/types.ts';
+import { InvalidTransition } from '../../src/tasks/types.ts';
 import { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { Deps } from '../../src/orchestrator/orchestrator.ts';
 import { FakeGitHub } from '../fakes/fakeGitHub.ts';
@@ -344,6 +345,15 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(resumed.options.resume).toBe('thor-1');
     expect(resumed.prompt).toBe('Continue where you left off.');
     expect(resumed.options.maxBudgetUsd).toBeCloseTo(2.9);
+  });
+
+  it('raiseBudget on a task that is not paused throws InvalidTransition and raises nothing (M5)', async () => {
+    fake.script('thor', ok('thor-1', report), [], { hold: true });
+    const id = await handOff();
+    await until(() => orch.activeRun(id) !== undefined);
+    await expect(orch.raiseBudget(id, 3)).rejects.toBeInstanceOf(InvalidTransition);
+    expect(store.getTaskExtra(id)).toBe(0);
+    expect(task(id).state).toBe('building');
   });
 
   it('owner_stop aborts the active run', async () => {
