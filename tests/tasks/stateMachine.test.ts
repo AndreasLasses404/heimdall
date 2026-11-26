@@ -221,7 +221,7 @@ describe('transition table', () => {
     const r = run(base(state), { type: 'interrupted' });
     expect(r.task.state).toBe('awaiting_decision');
     expect(r.task.decisionReason).toBe('interrupted');
-    expect(r.effects).toEqual([]);
+    expect(kinds(r)).toEqual(['release_thor']);
   });
 
   it.each([

@@ -156,7 +156,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
 
     case 'interrupted':
       if (!RUNNING.includes(s)) return bad();
-      return decide('interrupted', []);
+      return decide('interrupted', [{ kind: 'release_thor' }]);
 
     case 'pr_closed': {
       if (task.prNumber === undefined || TERMINAL.includes(s)) return bad();
