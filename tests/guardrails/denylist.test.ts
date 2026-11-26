@@ -152,6 +152,20 @@ const blocked: Array<[string, string]> = [
   ['cat /proc/self/env${x}iron', 'secret-paths'],
   ['bash -c "bash -c \\"bash -c \\\\\\"git push\\\\\\"\\""', 'git-push'],
   ['sh -c "sh -c \'sh -c \\"sh -c \\\\\\"sh -c x\\\\\\"\\"\'"', 'dynamic-command'],
+  // review round 3: quoted eval/watch scripts
+  ['eval "git push"', 'git-push'],
+  ["eval 'git push'", 'git-push'],
+  ['eval git push origin main', 'git-push'],
+  ['command eval "git push"', 'git-push'],
+  ['builtin eval "git push"', 'git-push'],
+  ['nice eval "git push"', 'git-push'],
+  ['if true; then eval "git push"; fi', 'git-push'],
+  ['{ eval "git push"; }', 'git-push'],
+  ['! eval "git push"', 'git-push'],
+  ['bash -c "eval \\"git push\\""', 'git-push'],
+  ['watch "git push"', 'git-push'],
+  ['watch -n 1 "git push"', 'git-push'],
+  ['watch -d -n 5 "gh pr list"', 'gh-cli'],
 ];
 
 const allowed: string[] = [
@@ -208,6 +222,8 @@ const allowed: string[] = [
   'cd "$PWD/src" && npm test',
   'git commit -m "it\'s done"',
   'npm test -- --reporter "dot"',
+  'eval "npm test"',
+  'watch -n 2 "git status"',
 ];
 
 describe('checkCommand', () => {

@@ -19,12 +19,13 @@ const MARK = '\u0001';
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'fish']);
 const PRIVILEGE = new Set(['sudo', 'doas', 'su', 'pkexec']);
 // Words that may precede the real command without changing what runs.
-const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'while', 'until', 'do', 'builtin', 'eval', 'nohup']);
+const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'while', 'until', 'do', 'builtin', 'nohup']);
 // Prefixes that take their own options before the command (`exec -a name cmd`).
 const OPTION_PREFIXES = new Set(['command', 'exec', 'time']);
 // Wrappers whose leading options/numbers we skip before the wrapped command.
-const WRAPPERS = new Set(['timeout', 'nice', 'ionice', 'stdbuf', 'xargs', 'setsid', 'chronic', 'unbuffer', 'watch', 'flock']);
+const WRAPPERS = new Set(['timeout', 'nice', 'ionice', 'stdbuf', 'xargs', 'setsid', 'chronic', 'unbuffer', 'flock']);
 const WRAPPER_ARG_FLAGS = new Set(['-n', '-I', '-L', '-P', '-d', '-E', '-s', '-a', '-k', '-c', '-i', '-o', '-e', '-t']);
+const WATCH_ARG_FLAGS = new Set(['-n', '--interval']);
 const ENV_ARG_FLAGS = new Set(['-u', '--unset', '-C', '--chdir']);
 const GIT_ARG_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--exec-path']);
 
@@ -237,6 +238,15 @@ function checkSimple(cmd: string[], depth: number): DenyResult {
   }
   if (name === 'git') return checkGit(args);
   if (name === 'rm') return checkRm(args);
+
+  // `eval "..."` / `watch [opts] "..."`: the shell joins the words with spaces
+  // and runs the result as a script; check it as one.
+  if (name === 'eval') return checkScript(args.join(' '), depth + 1);
+  if (name === 'watch') {
+    let i = 0;
+    while (i < args.length && args[i].startsWith('-')) i += WATCH_ARG_FLAGS.has(args[i]) ? 2 : 1;
+    return checkScript(args.slice(i).join(' '), depth + 1);
+  }
 
   // `bash -c "..."`: the word after -c is a whole script; check it as one.
   if (SHELLS.has(name)) {
