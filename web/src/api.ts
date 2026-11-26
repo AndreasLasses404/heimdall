@@ -7,8 +7,8 @@ export type TaskWithSpend = Task & { spend: number; spendEstimated?: boolean };
 export type Transition = { ts: string; event: string; fromState: string | null; toState: string };
 export type TaskDetail = TaskWithSpend & { transitions: Transition[] };
 export type SpendSummary = { todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number } };
-export type Settings = Pick<HeimdallConfig, 'port' | 'repos' | 'agents' | 'budgets' | 'network'>;
-export type SettingsUpdate = Omit<Settings, 'port'> & { githubToken?: string };
+export type Settings = Pick<HeimdallConfig, 'port' | 'repos' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
+export type SettingsUpdate = Omit<Settings, 'port' | 'restartRequired'> & { githubToken?: string };
 export type { Task, TaskEvent, StreamEvent, Issue };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {

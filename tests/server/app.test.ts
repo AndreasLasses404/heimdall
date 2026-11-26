@@ -106,6 +106,16 @@ describe('http api', () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it('settings PUT reports restartRequired once the GitHub token differs from the running one (I7)', async () => {
+    const body = { repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network };
+    const put = (extra: object = {}) => app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, ...extra } });
+    expect((await put()).json().restartRequired).toBe(false);
+    expect((await put({ githubToken: 'ghp_SECRET' })).json().restartRequired).toBe(false); // same token
+    expect((await put({ githubToken: 'ghp_NEW' })).json().restartRequired).toBe(true);
+    expect((await put()).json().restartRequired).toBe(true); // still pending until restart
+    expect((await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json().restartRequired).toBe(true);
+  });
+
   it('budget rejects 0 and 101', async () => {
     store.insert(mkTask('t1', 'paused_budget'));
     for (const extraUsd of [0, 101]) {

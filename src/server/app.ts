@@ -55,12 +55,18 @@ function parse<T>(schema: z.ZodType<T>, data: unknown): T {
   return r.data;
 }
 
-function publicSettings(cfg: HeimdallConfig) {
-  return { port: cfg.port, repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network };
+// restartRequired: the GitHub client and workspaces were built with the token Heimdall started
+// with; a token saved since then only takes effect after a restart.
+function publicSettings(cfg: HeimdallConfig, runningToken: string) {
+  return {
+    port: cfg.port, repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network,
+    restartRequired: cfg.githubToken !== runningToken,
+  };
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { cfg, orchestrator, store, budget, github, bus } = deps;
+  const runningToken = cfg.githubToken;
   const app = Fastify({ logger: false });
   await app.register(websocket);
 
@@ -170,13 +176,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return spendSummary();
   });
 
-  app.get('/api/settings', async () => publicSettings(cfg));
+  app.get('/api/settings', async () => publicSettings(cfg, runningToken));
   app.put('/api/settings', async (req) => {
     const { githubToken, ...rest } = parse(settingsBody, req.body);
     Object.assign(cfg, rest);
     if (githubToken !== undefined) cfg.githubToken = githubToken;
     deps.saveConfig?.(cfg);
-    return publicSettings(cfg);
+    return publicSettings(cfg, runningToken);
   });
 
   app.get('/ws', { websocket: true }, (socket) => {

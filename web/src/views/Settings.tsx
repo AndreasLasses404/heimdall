@@ -34,7 +34,7 @@ export function Settings() {
       perRepo: Object.fromEntries(Object.entries(perRepo).map(([k, v]) => [k, lines(v)]).filter(([, v]) => v!.length > 0)),
     };
     api.saveSettings({ repos: s.repos, agents: s.agents, budgets: s.budgets, network, ...(token ? { githubToken: token } : {}) })
-      .then((saved) => { setS(saved); setToken(''); setMsg('Saved.'); })
+      .then((saved) => { setS(saved); setToken(''); setMsg(saved.restartRequired ? 'Saved — restart Heimdall to use the new token.' : 'Saved.'); })
       .catch((e: Error) => setMsg(e.message));
   };
 
