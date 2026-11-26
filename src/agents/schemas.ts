@@ -1,0 +1,67 @@
+// JSON Schemas for the agents' structured output. They mirror SagaReply,
+// ThorReport and Verdict in src/tasks/types.ts; keep them in sync.
+
+const str = { type: 'string' } as const;
+const strList = { type: 'array', items: str } as const;
+
+const refinedTaskSchema = {
+  type: 'object',
+  properties: {
+    title: str,
+    goal: str,
+    context: str,
+    acceptanceCriteria: strList,
+    outOfScope: strList,
+    notesForThor: str,
+  },
+  required: ['title', 'goal', 'context', 'acceptanceCriteria', 'outOfScope', 'notesForThor'],
+  additionalProperties: false,
+} as const;
+
+export const sagaReplySchema: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    findings: str,
+    questions: strList,
+    refinedTask: refinedTaskSchema,
+  },
+  required: ['findings', 'questions', 'refinedTask'],
+  additionalProperties: false,
+} as const;
+
+export const thorReportSchema: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    summary: str,
+    filesChanged: strList,
+    testsRun: str,
+    testsPassed: { type: 'boolean' },
+    concerns: strList,
+  },
+  required: ['summary', 'filesChanged', 'testsRun', 'testsPassed', 'concerns'],
+  additionalProperties: false,
+} as const;
+
+const findingSchema = {
+  type: 'object',
+  properties: {
+    severity: { type: 'string', enum: ['blocker', 'major', 'minor'] },
+    file: str,
+    line: { type: 'integer' },
+    explanation: str,
+    suggestion: str,
+  },
+  required: ['severity', 'explanation'],
+  additionalProperties: false,
+} as const;
+
+export const verdictSchema: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['approve', 'fix', 're_refine'] },
+    summary: str,
+    findings: { type: 'array', items: findingSchema },
+  },
+  required: ['verdict', 'summary', 'findings'],
+  additionalProperties: false,
+} as const;

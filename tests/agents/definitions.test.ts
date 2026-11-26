@@ -1,0 +1,235 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { HookCallback, HookJSONOutput, Options, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
+import {
+  buildSagaRun, buildThorRun, buildForsetiRun, sagaReplySchema, thorReportSchema, verdictSchema, type BuildCtx,
+} from '../../src/agents/definitions.ts';
+import type { HeimdallConfig } from '../../src/config/config.ts';
+import type { SagaReply, Task, ThorReport, Verdict, RefinedTask, Finding } from '../../src/tasks/types.ts';
+
+const refined: RefinedTask = {
+  title: 'Add flag', goal: 'Support --verbose', context: 'cli.ts parses args',
+  acceptanceCriteria: ['--verbose prints debug lines'], outOfScope: ['logging rewrite'], notesForThor: 'see cli.ts',
+};
+const report: ThorReport = {
+  summary: 'Added flag', filesChanged: ['src/cli.ts'], testsRun: 'npm test', testsPassed: true, concerns: [],
+};
+
+function makeTask(over: Partial<Task> = {}): Task {
+  return {
+    id: 't1', repo: 'acme/app', state: 'refining', source: { kind: 'issue', issueNumber: 7 }, issueNumber: 7,
+    fixRound: 0, sessions: {}, handoffCount: 0, createdAt: '2026-11-26T00:00:00Z', updatedAt: '2026-11-26T00:00:00Z',
+    ...over,
+  };
+}
+
+const preToolUse = (tool_name: string, tool_input: unknown): PreToolUseHookInput => ({
+  hook_event_name: 'PreToolUse', session_id: 's', transcript_path: '/dev/null', cwd: '/',
+  tool_name, tool_input, tool_use_id: 'tu1',
+});
+const isDeny = (out: HookJSONOutput): boolean =>
+  'hookSpecificOutput' in out && out.hookSpecificOutput?.hookEventName === 'PreToolUse'
+  && out.hookSpecificOutput.permissionDecision === 'deny';
+const callHook = (options: Options, tool: string, input: unknown): Promise<HookJSONOutput> => {
+  const cb = options.hooks?.PreToolUse?.[0]?.hooks[0] as HookCallback;
+  return cb(preToolUse(tool, input), 'tu1', { signal: new AbortController().signal });
+};
+
+describe('agent definitions', () => {
+  let root: string;
+  let cfg: HeimdallConfig;
+  let ctx: BuildCtx;
+  const savedToken = process.env.GITHUB_TOKEN;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'heimdall-defs-'));
+    fs.mkdirSync(path.join(root, 'ws'));
+    fs.mkdirSync(path.join(root, 'tmp'));
+    process.env.GITHUB_TOKEN = 'ghp_secret';
+    cfg = {
+      home: path.join(root, 'home'), port: 4321, githubToken: 'ghp_secret', anthropicApiKey: 'sk-test', repos: ['acme/app'],
+      agents: {
+        saga: { model: 'claude-opus-5-5', effort: 'medium', maxTurns: 30 },
+        thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
+        forseti: { model: 'claude-opus-5-5', effort: 'xhigh', maxTurns: 60 },
+      },
+      budgets: { taskUsd: 5, dailyUsd: 20 },
+      network: { defaultAllowedDomains: ['registry.npmjs.org'], perRepo: { 'acme/app': ['example.org'] } },
+    };
+    ctx = {
+      task: makeTask({ refined }), cfg, cwd: path.join(root, 'ws'), tmpDir: path.join(root, 'tmp'),
+      maxBudgetUsd: 2.5, prompt: 'Please refine this.', onBlocked: vi.fn(),
+    };
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    if (savedToken === undefined) delete process.env.GITHUB_TOKEN; else process.env.GITHUB_TOKEN = savedToken;
+  });
+
+  const all = () => [
+    buildSagaRun({ ...ctx, issueContext: 'Issue #7: Add flag\n\nbody', openIssueTitles: ['#8 Other'] }),
+    buildThorRun(ctx),
+    buildForsetiRun({ ...ctx, diff: 'diff --git a b' }),
+  ];
+
+  it('saga is read-only with no Bash', async () => {
+    const spec = buildSagaRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] });
+    expect(spec.agent).toBe('saga');
+    expect(spec.options.allowedTools).toEqual(['Read', 'Glob', 'Grep']);
+    expect(spec.options.allowedTools).not.toContain('Bash');
+    expect(spec.options.sandbox?.filesystem?.allowWrite).toEqual([ctx.tmpDir]);
+    expect(isDeny(await callHook(spec.options, 'Write', { file_path: path.join(ctx.cwd, 'x') }))).toBe(true);
+    expect(isDeny(await callHook(spec.options, 'Agent', { prompt: 'x' }))).toBe(true);
+    expect(spec.options.cwd).toBe(ctx.cwd);
+    expect(spec.options.effort).toBe('medium');
+    expect(spec.options.maxTurns).toBe(30);
+  });
+
+  it('saga first round prefixes issue context and open issues; later rounds do not', () => {
+    const first = buildSagaRun({ ...ctx, issueContext: 'Issue #7: Add flag', openIssueTitles: ['#8 Other thing'] });
+    expect(first.prompt).toContain('Issue #7: Add flag');
+    expect(first.prompt).toContain('#8 Other thing');
+    expect(first.prompt.endsWith('Please refine this.')).toBe(true);
+    const later = buildSagaRun({
+      ...ctx, task: makeTask({ sessions: { saga: 'sess-s' } }), issueContext: 'Issue #7', openIssueTitles: ['#8 Other thing'],
+    });
+    expect(later.prompt).toBe('Please refine this.');
+  });
+
+  it('thor allows Agent and defines thor-helper', async () => {
+    const spec = buildThorRun(ctx);
+    expect(spec.options.allowedTools).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Agent']);
+    const helper = spec.options.agents?.['thor-helper'];
+    expect(helper?.tools).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash']);
+    expect(helper?.description).toBeTruthy();
+    expect(helper?.prompt).toMatch(/commit/i);
+    expect(spec.options.sandbox?.filesystem?.allowWrite).toEqual([ctx.cwd, ctx.tmpDir]);
+    expect(isDeny(await callHook(spec.options, 'Write', { file_path: path.join(ctx.cwd, 'x.ts') }))).toBe(false);
+    for (let i = 0; i < 3; i++) expect(isDeny(await callHook(spec.options, 'Agent', { prompt: 'x' }))).toBe(false);
+    expect(isDeny(await callHook(spec.options, 'Agent', { prompt: 'x' }))).toBe(true);
+    const sys = spec.options.systemPrompt as string;
+    expect(sys).toMatch(/never push/i);
+    expect(sys).toMatch(/remote/i);
+    expect(sys).toMatch(/3/);
+    expect(spec.prompt).toBe(ctx.prompt);
+  });
+
+  it('forseti sandbox not writable and hooks readOnly', async () => {
+    const spec = buildForsetiRun({ ...ctx, diff: 'diff --git a/x b/x' });
+    expect(spec.options.allowedTools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
+    expect(spec.options.sandbox?.filesystem?.allowWrite).toEqual([ctx.tmpDir]);
+    expect(isDeny(await callHook(spec.options, 'Edit', { file_path: path.join(ctx.cwd, 'x') }))).toBe(true);
+    expect(isDeny(await callHook(spec.options, 'Agent', { prompt: 'x' }))).toBe(true);
+    expect(spec.options.systemPrompt as string).toMatch(/re_refine/);
+  });
+
+  it('forseti prompt carries refined task, thor report and truncated diff', () => {
+    const t = makeTask({ refined, lastReport: report });
+    const small = buildForsetiRun({ ...ctx, task: t, diff: 'diff --git a/x b/x' });
+    expect(small.prompt).toContain(ctx.prompt);
+    expect(small.prompt).toContain('--verbose prints debug lines');
+    expect(small.prompt).toContain('Added flag');
+    expect(small.prompt).toContain('diff --git a/x b/x');
+    expect(small.prompt).not.toContain('[diff truncated at 200 KB]');
+    const big = buildForsetiRun({ ...ctx, task: t, diff: 'x'.repeat(300 * 1024) });
+    expect(big.prompt).toContain('\n\n[diff truncated at 200 KB]');
+    expect(big.prompt).not.toContain('x'.repeat(200 * 1024 + 1));
+    expect(big.prompt).toContain('x'.repeat(200 * 1024));
+  });
+
+  it('all use settingSources [] and dontAsk', () => {
+    for (const spec of all()) {
+      expect(spec.options.settingSources).toEqual([]);
+      expect(spec.options.permissionMode).toBe('dontAsk');
+      expect(spec.options.thinking).toEqual({ type: 'adaptive' });
+      expect(spec.options.model).toBe('claude-opus-5-5');
+      expect(spec.options.cwd).toBe(ctx.cwd);
+      expect(spec.taskId).toBe('t1');
+      expect(typeof spec.options.systemPrompt).toBe('string');
+      expect((spec.options.systemPrompt as string).length).toBeGreaterThan(100);
+      expect(spec.options.outputFormat?.type).toBe('json_schema');
+      expect(spec.options.sandbox?.failIfUnavailable).toBe(true);
+    }
+    const [s, t, f] = all();
+    expect(s!.options.outputFormat?.schema).toBe(sagaReplySchema);
+    expect(t!.options.outputFormat?.schema).toBe(thorReportSchema);
+    expect(f!.options.outputFormat?.schema).toBe(verdictSchema);
+  });
+
+  it('resume set from task.sessions', () => {
+    for (const spec of all()) expect(spec.options.resume).toBeUndefined();
+    ctx.task = makeTask({ refined, sessions: { saga: 's1', thor: 't1s', forseti: 'f1' } });
+    const [s, t, f] = all();
+    expect(s!.options.resume).toBe('s1');
+    expect(t!.options.resume).toBe('t1s');
+    expect(f!.options.resume).toBe('f1');
+  });
+
+  it('maxBudgetUsd passed through', () => {
+    for (const spec of all()) expect(spec.options.maxBudgetUsd).toBe(2.5);
+  });
+
+  it('env has no GITHUB_TOKEN', () => {
+    for (const spec of all()) {
+      expect(spec.options.env).not.toHaveProperty('GITHUB_TOKEN');
+      expect(spec.options.env?.ANTHROPIC_API_KEY).toBe('sk-test');
+    }
+  });
+
+  it('perRepo domains merged', () => {
+    for (const spec of all()) {
+      expect(spec.options.sandbox?.network?.allowedDomains).toEqual(['registry.npmjs.org', 'example.org']);
+    }
+    ctx.task = makeTask({ repo: 'acme/other' });
+    for (const spec of all()) expect(spec.options.sandbox?.network?.allowedDomains).toEqual(['registry.npmjs.org']);
+  });
+});
+
+type Schema = { type?: string; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean; items?: Schema };
+
+function checkObjectSchemas(s: Schema): void {
+  if (s.type === 'object') {
+    expect(s.additionalProperties).toBe(false);
+    for (const p of Object.values(s.properties ?? {})) checkObjectSchemas(p);
+  }
+  if (s.type === 'array' && s.items) checkObjectSchemas(s.items);
+}
+const keysOf = (s: Schema) => Object.keys(s.properties ?? {}).sort();
+
+describe('schemas validate sample objects', () => {
+  const finding: Finding = { severity: 'major', file: 'a.ts', line: 3, explanation: 'bug', suggestion: 'fix it' };
+  const saga: SagaReply = { findings: 'f', questions: ['q'], refinedTask: refined };
+  const verdict: Verdict = { verdict: 'fix', summary: 's', findings: [finding] };
+
+  it('every object schema forbids additional properties', () => {
+    for (const s of [sagaReplySchema, thorReportSchema, verdictSchema]) checkObjectSchemas(s as Schema);
+  });
+
+  it('SagaReply and nested RefinedTask', () => {
+    const s = sagaReplySchema as Schema;
+    expect(keysOf(s)).toEqual(Object.keys(saga).sort());
+    expect([...s.required!].sort()).toEqual(Object.keys(saga).sort());
+    const r = s.properties!.refinedTask!;
+    expect(keysOf(r)).toEqual(Object.keys(refined).sort());
+    expect([...r.required!].sort()).toEqual(Object.keys(refined).sort());
+  });
+
+  it('ThorReport', () => {
+    const s = thorReportSchema as Schema;
+    expect(keysOf(s)).toEqual(Object.keys(report).sort());
+    expect([...s.required!].sort()).toEqual(Object.keys(report).sort());
+    expect(s.properties!.testsPassed!.type).toBe('boolean');
+  });
+
+  it('Verdict and nested Finding', () => {
+    const s = verdictSchema as Schema;
+    expect(keysOf(s)).toEqual(Object.keys(verdict).sort());
+    expect([...s.required!].sort()).toEqual(Object.keys(verdict).sort());
+    const f = s.properties!.findings!.items!;
+    expect(keysOf(f)).toEqual(Object.keys(finding).sort());
+    expect([...f.required!].sort()).toEqual(['explanation', 'severity']);
+  });
+});
