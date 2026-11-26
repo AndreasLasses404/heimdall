@@ -60,6 +60,16 @@ describe('createSdkRunner', () => {
     expect(outcome).toEqual({ status: 'success', sessionId: 's1', totalCostUsd: 1.5, structured: { ok: true } });
   });
 
+  it('success with is_error maps to error using the result text', async () => {
+    const { outcome } = await runWith([init, result({ is_error: true, result: 'API Error: 529' })]);
+    expect(outcome).toMatchObject({ status: 'error', sessionId: 's1', error: 'API Error: 529' });
+  });
+
+  it('success without structured_output maps to error', async () => {
+    const { outcome } = await runWith([init, result({ structured_output: undefined })]);
+    expect(outcome).toMatchObject({ status: 'error', error: 'agent returned no structured output' });
+  });
+
   it('error_max_budget_usd maps to budget', async () => {
     const { outcome } = await runWith([init, result({ subtype: 'error_max_budget_usd', total_cost_usd: 5.1, is_error: true })]);
     expect(outcome).toEqual({ status: 'budget', sessionId: 's1', totalCostUsd: 5.1 });

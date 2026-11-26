@@ -78,7 +78,11 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
               }
             } else if (m.type === 'result') {
               out('result', { subtype: m.subtype, total_cost_usd: m.total_cost_usd, num_turns: m.num_turns });
-              if (m.subtype === 'success') {
+              if (m.subtype === 'success' && m.is_error === true) {
+                final = { status: 'error', sessionId, totalCostUsd, error: String(m.result ?? 'agent reported an error') };
+              } else if (m.subtype === 'success' && m.structured_output === undefined) {
+                final = { status: 'error', sessionId, totalCostUsd, error: 'agent returned no structured output' };
+              } else if (m.subtype === 'success') {
                 final = { status: 'success', sessionId: m.session_id, totalCostUsd, structured: m.structured_output };
               } else if (m.subtype === 'error_max_budget_usd') {
                 final = { status: 'budget', sessionId: m.session_id, totalCostUsd };
