@@ -31,6 +31,23 @@ describe('DecisionPanel', () => {
     expect(onDecide).toHaveBeenCalledWith('saga', 'split the API part out');
   });
 
+  it.each([
+    ['fix_cap_reached', 'Forseti escalated: findings remain after 2 fix rounds'],
+    ['re_refine', 'Forseti escalated: the task needs re-refinement'],
+    ['stopped', 'You stopped this task'],
+    ['error', 'The run failed'],
+    ['interrupted', 'The run was interrupted (Heimdall restarted)'],
+  ] as const)('heading for %s is reason-specific (M2)', (reason, heading) => {
+    render(<DecisionPanel onDecide={vi.fn()} reason={reason} detail="boom" />);
+    const p = screen.getByTestId('decision-reason');
+    expect(p.textContent).toBe(`${heading} - boom`);
+  });
+
+  it('only escalations name Forseti (M2)', () => {
+    render(<DecisionPanel onDecide={vi.fn()} reason="stopped" />);
+    expect(screen.getByTestId('decision-reason').textContent).not.toContain('Forseti');
+  });
+
   it('thor is disabled when canThor is false', () => {
     const onDecide = vi.fn();
     render(<DecisionPanel onDecide={onDecide} canThor={false} />);

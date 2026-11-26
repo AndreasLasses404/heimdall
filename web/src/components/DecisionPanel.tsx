@@ -1,6 +1,17 @@
 import { useState } from 'react';
+import type { Task } from '../api.ts';
 
 export type Choice = 'saga' | 'thor' | 'discard';
+
+const HEADINGS: Record<NonNullable<Task['decisionReason']>, string> = {
+  fix_cap_reached: 'Forseti escalated: findings remain after 2 fix rounds',
+  re_refine: 'Forseti escalated: the task needs re-refinement',
+  stopped: 'You stopped this task',
+  error: 'The run failed',
+  interrupted: 'The run was interrupted (Heimdall restarted)',
+};
+
+const heading = (reason: string): string => (Object.hasOwn(HEADINGS, reason) ? HEADINGS[reason as keyof typeof HEADINGS] : reason);
 
 export function DecisionPanel({ onDecide, reason, detail, canThor = true }: {
   onDecide: (choice: Choice, notes?: string) => void;
@@ -13,7 +24,7 @@ export function DecisionPanel({ onDecide, reason, detail, canThor = true }: {
   return (
     <section className="panel needs-you">
       <h3>Your decision</h3>
-      {reason && <p>Forseti escalated: <strong>{reason}</strong>{detail ? ` - ${detail}` : ''}</p>}
+      {reason && <p data-testid="decision-reason"><strong>{heading(reason)}</strong>{detail ? ` - ${detail}` : ''}</p>}
       <label>
         Notes
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Optional guidance for the next run" />
