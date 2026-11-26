@@ -1,0 +1,127 @@
+import { Octokit } from '@octokit/rest';
+
+export type Issue = { number: number; title: string; body: string; url: string; labels: string[] };
+export type PrState = { state: 'open' | 'closed'; merged: boolean };
+
+export interface GitHubClient {
+  listRepos(): Promise<string[]>;
+  listOpenIssues(repo: string): Promise<Issue[]>;
+  getIssue(repo: string, n: number): Promise<Issue>;
+  createIssue(repo: string, title: string, body: string): Promise<Issue>;
+  comment(repo: string, issueOrPr: number, body: string): Promise<void>;
+  addLabel(repo: string, n: number, label: string): Promise<void>;
+  defaultBranch(repo: string): Promise<string>;
+  findOpenPr(repo: string, branch: string): Promise<number | undefined>;
+  openPr(repo: string, args: { branch: string; base: string; title: string; body: string }): Promise<number>;
+  updatePrBody(repo: string, pr: number, body: string): Promise<void>;
+  postReview(repo: string, pr: number, body: string): Promise<void>;
+  prState(repo: string, pr: number): Promise<PrState>;
+  closePr(repo: string, pr: number): Promise<void>;
+  deleteBranch(repo: string, branch: string): Promise<void>;
+}
+
+export const BRANCH_PREFIX = 'heimdall/';
+
+export function assertHeimdallBranch(branch: string): void {
+  if (!branch.startsWith(BRANCH_PREFIX)) {
+    throw new Error(`refusing to delete branch "${branch}": only ${BRANCH_PREFIX}* branches may be deleted`);
+  }
+}
+
+function split(repo: string): { owner: string; repo: string } {
+  const [owner, name] = repo.split('/');
+  if (!owner || !name) throw new Error(`invalid repo "${repo}", expected "owner/name"`);
+  return { owner, repo: name };
+}
+
+type RawIssue = { number: number; title: string; body?: string | null; html_url: string; labels?: Array<string | { name?: string }> };
+
+function toIssue(i: RawIssue): Issue {
+  return {
+    number: i.number,
+    title: i.title,
+    body: i.body ?? '',
+    url: i.html_url,
+    labels: (i.labels ?? []).map((l) => (typeof l === 'string' ? l : (l.name ?? ''))).filter(Boolean),
+  };
+}
+
+const status = (e: unknown): number | undefined => (e as { status?: number } | null)?.status;
+
+export function createGitHubClient(token: string, opts: { fetch?: typeof fetch } = {}): GitHubClient {
+  const octokit = new Octokit({ auth: token, ...(opts.fetch ? { request: { fetch: opts.fetch } } : {}) });
+
+  const findOpenPr = async (repo: string, branch: string): Promise<number | undefined> => {
+    const r = split(repo);
+    const { data } = await octokit.rest.pulls.list({ ...r, head: `${r.owner}:${branch}`, state: 'open' });
+    return data[0]?.number;
+  };
+
+  return {
+    async listRepos() {
+      const repos = await octokit.paginate(octokit.rest.repos.listForAuthenticatedUser, { per_page: 100 });
+      return repos.map((r) => r.full_name);
+    },
+    async listOpenIssues(repo) {
+      const items = await octokit.paginate(octokit.rest.issues.listForRepo, { ...split(repo), state: 'open', per_page: 100 });
+      return items.filter((i) => !('pull_request' in i && i.pull_request)).map((i) => toIssue(i as RawIssue));
+    },
+    async getIssue(repo, n) {
+      const { data } = await octokit.rest.issues.get({ ...split(repo), issue_number: n });
+      return toIssue(data as RawIssue);
+    },
+    async createIssue(repo, title, body) {
+      const { data } = await octokit.rest.issues.create({ ...split(repo), title, body });
+      return toIssue(data as RawIssue);
+    },
+    async comment(repo, issueOrPr, body) {
+      await octokit.rest.issues.createComment({ ...split(repo), issue_number: issueOrPr, body });
+    },
+    async addLabel(repo, n, label) {
+      const r = split(repo);
+      try {
+        await octokit.rest.issues.getLabel({ ...r, name: label });
+      } catch (e) {
+        if (status(e) !== 404) throw e;
+        await octokit.rest.issues.createLabel({ ...r, name: label, color: '888888' });
+      }
+      await octokit.rest.issues.addLabels({ ...r, issue_number: n, labels: [label] });
+    },
+    async defaultBranch(repo) {
+      const { data } = await octokit.rest.repos.get(split(repo));
+      return data.default_branch;
+    },
+    findOpenPr,
+    async openPr(repo, args) {
+      try {
+        const { data } = await octokit.rest.pulls.create({
+          ...split(repo), head: args.branch, base: args.base, title: args.title, body: args.body,
+        });
+        return data.number;
+      } catch (e) {
+        if (status(e) === 422) {
+          const existing = await findOpenPr(repo, args.branch);
+          if (existing !== undefined) return existing;
+        }
+        throw e;
+      }
+    },
+    async updatePrBody(repo, pr, body) {
+      await octokit.rest.pulls.update({ ...split(repo), pull_number: pr, body });
+    },
+    async postReview(repo, pr, body) {
+      await octokit.rest.pulls.createReview({ ...split(repo), pull_number: pr, body, event: 'COMMENT' });
+    },
+    async prState(repo, pr) {
+      const { data } = await octokit.rest.pulls.get({ ...split(repo), pull_number: pr });
+      return { state: data.state as 'open' | 'closed', merged: Boolean(data.merged) };
+    },
+    async closePr(repo, pr) {
+      await octokit.rest.pulls.update({ ...split(repo), pull_number: pr, state: 'closed' });
+    },
+    async deleteBranch(repo, branch) {
+      assertHeimdallBranch(branch);
+      await octokit.rest.git.deleteRef({ ...split(repo), ref: `heads/${branch}` });
+    },
+  };
+}
