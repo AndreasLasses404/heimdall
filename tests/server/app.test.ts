@@ -132,6 +132,30 @@ describe('http api', () => {
     await expect(app.injectWS('/ws', { headers: { host: 'evil.com' } })).rejects.toThrow();
   });
 
+  it('CrossSiteOrigin_OnWriteOrWebSocket_Rejected403', async () => {
+    store.insert(mkTask('t1', 'queued'));
+    for (const origin of ['http://evil.com', 'http://localhost:9999', 'https://localhost:4321', 'null', 'http://localhost:4321.evil.com']) {
+      const headers = { ...HOST, origin };
+      const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/stop', headers });
+      expect(r.statusCode, origin).toBe(403);
+      expect((await app.inject({ method: 'PUT', url: '/api/settings', headers, payload: {} })).statusCode, origin).toBe(403);
+      await expect(app.injectWS('/ws', { headers }), origin).rejects.toThrow();
+    }
+    expect(sent).toEqual([]);
+    // Reads from a foreign page are blocked by the browser's same-origin policy; GET stays open.
+    expect((await app.inject({ method: 'GET', url: '/api/repos', headers: { ...HOST, origin: 'http://evil.com' } })).statusCode).toBe(200);
+  });
+
+  it('SameOrNoOrigin_OnWriteOrWebSocket_Allowed', async () => {
+    store.insert(mkTask('t1', 'queued'));
+    for (const origin of ['http://localhost:4321', 'http://127.0.0.1:4321', undefined]) {
+      const headers = origin ? { ...HOST, origin } : HOST;
+      expect((await app.inject({ method: 'POST', url: '/api/tasks/t1/stop', headers })).statusCode, String(origin)).toBe(200);
+      const ws = await app.injectWS('/ws', { headers });
+      ws.terminate();
+    }
+  });
+
   it('queue reorder persists order', async () => {
     store.insert(mkTask('a', 'queued', { queuePosition: 1 }));
     store.insert(mkTask('b', 'queued', { queuePosition: 2 }));

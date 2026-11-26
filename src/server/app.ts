@@ -70,6 +70,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (host !== `127.0.0.1:${cfg.port}` && host !== `localhost:${cfg.port}`) {
       return reply.code(403).send({ error: 'forbidden host' });
     }
+    // Cross-site request forgery / WebSocket hijacking guard: a browser always sends Origin
+    // on cross-site writes and WebSocket upgrades. Plain GETs are left to the same-origin policy.
+    const origin = req.headers.origin;
+    const upgrade = req.headers.upgrade?.toLowerCase() === 'websocket';
+    if (origin !== undefined && (req.method !== 'GET' || upgrade)
+      && origin !== `http://localhost:${cfg.port}` && origin !== `http://127.0.0.1:${cfg.port}`) {
+      return reply.code(403).send({ error: 'forbidden origin' });
+    }
   });
 
   app.setErrorHandler((err: unknown, _req, reply) => {
