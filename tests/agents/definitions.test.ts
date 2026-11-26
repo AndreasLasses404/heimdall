@@ -79,6 +79,7 @@ describe('agent definitions', () => {
     const spec = buildSagaRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] });
     expect(spec.agent).toBe('saga');
     expect(spec.options.allowedTools).toEqual(['Read', 'Glob', 'Grep']);
+    expect(spec.options.tools).toEqual(spec.options.allowedTools); // M3: nothing else is even available
     expect(spec.options.allowedTools).not.toContain('Bash');
     expect(spec.options.sandbox?.filesystem?.allowWrite).toEqual([ctx.tmpDir]);
     expect(isDeny(await callHook(spec.options, 'Write', { file_path: path.join(ctx.cwd, 'x') }))).toBe(true);
@@ -102,6 +103,7 @@ describe('agent definitions', () => {
   it('thor allows Agent and defines thor-helper', async () => {
     const spec = buildThorRun(ctx);
     expect(spec.options.allowedTools).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Agent']);
+    expect(spec.options.tools).toEqual(spec.options.allowedTools); // M3: nothing else is even available
     const helper = spec.options.agents?.['thor-helper'];
     expect(helper?.tools).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash']);
     expect(helper?.description).toBeTruthy();
@@ -121,6 +123,7 @@ describe('agent definitions', () => {
     const gitDir = path.join(root, 'task', '.git');
     const spec = buildForsetiRun({ ...ctx, diff: 'diff --git a/x b/x', readPaths: [gitDir] });
     expect(spec.options.allowedTools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
+    expect(spec.options.tools).toEqual(spec.options.allowedTools); // M3: nothing else is even available
     expect(spec.options.sandbox?.filesystem?.allowWrite).toEqual([ctx.cwd, ctx.tmpDir]);
     expect(spec.options.sandbox?.filesystem?.allowRead?.slice(0, 3)).toEqual([ctx.cwd, ctx.tmpDir, gitDir]);
     expect(spec.options.env?.TMPDIR).toBe(ctx.tmpDir);

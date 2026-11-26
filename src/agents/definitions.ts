@@ -61,6 +61,8 @@ function buildRun(ctx: BuildCtx, shape: AgentShape, prompt: string): RunSpec {
     settingSources: [],
     permissionMode: 'dontAsk',
     systemPrompt: shape.systemPrompt,
+    // `tools` limits which built-in tools exist at all; `allowedTools` auto-approves them.
+    tools: shape.allowedTools,
     allowedTools: shape.allowedTools,
     outputFormat: { type: 'json_schema', schema: shape.schema },
     hooks: buildGuardrailHooks({
