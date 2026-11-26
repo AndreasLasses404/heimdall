@@ -93,7 +93,7 @@ const blocked: Array<[string, string]> = [
   ['git $(echo push)', 'dynamic-command'],
   ['git `echo push`', 'dynamic-command'],
   ['p=push; git $p', 'dynamic-command'],
-  ["git $'push'", 'dynamic-command'],
+  ["git $'push'", 'git-push'], // $'..' is a quote: this IS git push
   ["git $'\\x70ush'", 'dynamic-command'],
   ['git -C $(pwd) push', 'dynamic-command'],
   ['git remote $(echo add) evil https://x', 'dynamic-command'],
@@ -130,6 +130,28 @@ const blocked: Array<[string, string]> = [
   ['cat /pr?c/1/environ', 'secret-paths'],
   ["bash -c -- 'git push'", 'git-push'],
   ["sh -c -- 'gh pr list'", 'gh-cli'],
+  // review round 2 bypasses
+  ['exec -a "x y" git push', 'git-push'],
+  ["exec -a 'x y' git push", 'git-push'],
+  ['> "out file" git push', 'git-push'],
+  [">'a b' git push", 'git-push'],
+  ['2> "a b" git push', 'git-push'],
+  ['>|out git push', 'git-push'],
+  ["git -C 'a b' push", 'git-push'],
+  ['git -C "a b" push', 'git-push'],
+  ["env -u 'a b' git push", 'git-push'],
+  ["cat ~/.s$'s'h/id_rsa", 'secret-paths'],
+  ['cat ~/.s$"s"h/id_rsa', 'secret-paths'],
+  ['cat ~/.s${x}sh/id_rsa', 'secret-paths'],
+  ['cat ~/.s$x/id_rsa', 'secret-paths'],
+  ['cat ~/${x}.ssh/id_rsa', 'secret-paths'],
+  ['cat "$HOME/.s${x}sh/id_rsa"', 'secret-paths'],
+  ["cat ~/.s$'\\x73'h/id_rsa", 'secret-paths'],
+  ['cat ~/.s$(echo s)h/id_rsa', 'secret-paths'],
+  ['cat ~/.s`echo s`h/id_rsa', 'secret-paths'],
+  ['cat /proc/self/env${x}iron', 'secret-paths'],
+  ['bash -c "bash -c \\"bash -c \\\\\\"git push\\\\\\"\\""', 'git-push'],
+  ['sh -c "sh -c \'sh -c \\"sh -c \\\\\\"sh -c x\\\\\\"\\"\'"', 'dynamic-command'],
 ];
 
 const allowed: string[] = [
@@ -182,6 +204,10 @@ const allowed: string[] = [
   "IFS=$'\\n' read x",
   'command -v node',
   'cat /proc/cpuinfo',
+  'echo "$HOME" > out.txt',
+  'cd "$PWD/src" && npm test',
+  'git commit -m "it\'s done"',
+  'npm test -- --reporter "dot"',
 ];
 
 describe('checkCommand', () => {

@@ -62,47 +62,93 @@ function segments(command: string): string[] {
     }
   }
   s = out;
-  // `&` in `2>&1` / `&>file` is part of a redirection, not a separator.
-  return s.split(/&&|\|\||(?<![<>])&(?!>)|[;|\n()]/);
+  // `&` in `2>&1` / `&>file` and `|` in `>|file` are part of a redirection,
+  // not separators.
+  return s.split(/&&|\|\||(?<![<>])&(?!>)|(?<!>)\||[;\n()]/);
 }
 
-// Redirections can sit anywhere in a simple command (`>out git push`,
-// `git 2>/dev/null push`, `git push>out`); drop them and their targets.
-function dropRedirects(tokens: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    const at = t.search(/[<>]/);
-    if (at < 0) {
-      out.push(t);
-      continue;
+// Splits one segment into shell words the way bash does: quotes and
+// backslashes group and are removed (`exec -a "x y" git`, `git -C 'a b' push`),
+// `$'..'` / `$".."` are quotes too. Unquoted redirections can sit anywhere in
+// a simple command (`>out git push`, `> "a b" git push`, `git 2>/dev/null push`,
+// `git push>out`); they are dropped together with their target word.
+// `$name` and `${..}` stay in the word as literal text, so callers see `$` and
+// treat the word as dynamic.
+function shellWords(s: string): string[] {
+  const words: string[] = [];
+  let word = '';
+  let started = false; // '' is a word too
+  let dropNext = false;
+  const flush = (): void => {
+    if (started) {
+      if (dropNext) dropNext = false;
+      else words.push(word);
     }
-    let before = t.slice(0, at);
-    if (/^\d+$/.test(before)) before = ''; // file descriptor number
-    const after = t.slice(at).replace(/^[<>&|]+/, '');
-    if (before !== '') out.push(before);
-    if (after === '') i++; // bare operator: the next token is its target
+    word = '';
+    started = false;
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (/\s/.test(c)) {
+      flush();
+    } else if (c === "'" || (c === '$' && s[i + 1] === "'")) {
+      if (c === '$') i++;
+      const ansi = c === '$';
+      started = true;
+      for (i++; i < s.length && s[i] !== "'"; i++) {
+        if (ansi && s[i] === '\\' && i + 1 < s.length) word += s[++i];
+        else word += s[i];
+      }
+    } else if (c === '"' || (c === '$' && s[i + 1] === '"')) {
+      if (c === '$') i++;
+      started = true;
+      for (i++; i < s.length && s[i] !== '"'; i++) {
+        if (s[i] === '\\' && i + 1 < s.length && /["\\$`\n]/.test(s[i + 1])) word += s[++i];
+        else word += s[i];
+      }
+    } else if (c === '\\') {
+      started = true;
+      if (i + 1 < s.length) word += s[++i];
+    } else if (c === '<' || c === '>' || (c === '&' && s[i + 1] === '>')) {
+      if (started && /^\d+$/.test(word)) {
+        word = ''; // file descriptor number: part of the redirection
+        started = false;
+      } else {
+        flush();
+      }
+      while (i + 1 < s.length && /[<>&|]/.test(s[i + 1])) i++;
+      dropNext = true; // the next word (adjacent or after spaces) is the target
+    } else {
+      word += c;
+      started = true;
+    }
   }
-  return out;
+  flush();
+  return words;
 }
 
-function tokenize(segment: string): string[] {
-  const raw = segment.trim().split(/\s+/).filter((t) => t !== '');
-  return dropRedirects(raw).map(unquote).filter((t) => t !== '');
-}
+const tokenize = shellWords;
 
 // A command name we cannot know statically (`$GIT push`, `$(which git) push`).
 const DYNAMIC_COMMAND = /(^|[;&|\n(`{]|\$\(|<\(|>\(|\b(?:then|do|else|command|exec|eval|env|sudo)\s)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*["']?[$`]/;
 // ANSI-C quoting escapes that can spell arbitrary characters (`$'\x70ush'`).
 const ANSI_C_ESCAPE = /\$'[^']*\\(?:x|u|U|c|[0-7])/;
 
+// Nested `bash -c` / `env -S` scripts deeper than this are denied outright.
+const MAX_DEPTH = 4;
+
 export function checkCommand(input: string): DenyResult {
+  return checkScript(input, 0);
+}
+
+function checkScript(input: string, depth: number): DenyResult {
+  if (depth > MAX_DEPTH) return DYNAMIC('deeply nested shell script');
   const command = joinContinuations(input);
   if (SECRET_PATTERNS.some((re) => re.test(command) || re.test(unquote(command))) || mentionsSecretPath(command)) {
     return deny('secret-paths', 'command mentions a credential or secret location');
   }
   const segs = segments(command).map(tokenize).filter((t) => t.length > 0);
-  const commands = segs.map(stripPrefixes);
+  const commands = segs.map((t) => stripPrefixes(t));
   const names = commands.map((c) => (c.length > 0 ? basename(c[0]) : ''));
   // `sudo bash` still runs bash
   const runs = commands.map((c) => basename((PRIVILEGE.has(basename(c[0] ?? '')) ? c.slice(1).find((a) => !a.startsWith('-')) : c[0]) ?? ''));
@@ -112,7 +158,7 @@ export function checkCommand(input: string): DenyResult {
   if (DYNAMIC_COMMAND.test(command)) return DYNAMIC('command name');
   if (ANSI_C_ESCAPE.test(command)) return DYNAMIC("$'...' escape");
   for (const c of commands) {
-    const r = checkSimple(c, 0);
+    const r = checkSimple(c, depth);
     if (r.denied) return r;
   }
   return ALLOW;
@@ -163,10 +209,13 @@ function stripEnvOptions(t: string[]): string[] {
   let i = 0;
   while (i < t.length && (t[i].startsWith('-') || isAssignment(t[i]))) {
     const a = t[i];
-    if (a === '--split-string' || a === '-S') return t.slice(i + 1);
-    if (a.startsWith('--split-string=')) return [a.slice('--split-string='.length), ...t.slice(i + 1)].filter((x) => x !== '');
+    if (a === '--split-string' || a === '-S') return [...shellWords(t[i + 1] ?? ''), ...t.slice(i + 2)];
+    if (a.startsWith('--split-string=')) return [...shellWords(a.slice('--split-string='.length)), ...t.slice(i + 1)];
     const s = /^-[A-Za-z0-9]*S/.exec(a);
-    if (s !== null && !a.startsWith('--')) return [a.slice(s[0].length), ...t.slice(i + 1)].filter((x) => x !== '');
+    if (s !== null && !a.startsWith('--')) {
+      const rest = a.slice(s[0].length);
+      return rest === '' ? [...shellWords(t[i + 1] ?? ''), ...t.slice(i + 2)] : [...shellWords(rest), ...t.slice(i + 1)];
+    }
     i += ENV_ARG_FLAGS.has(a) ? 2 : 1;
   }
   return t.slice(i);
@@ -189,14 +238,13 @@ function checkSimple(cmd: string[], depth: number): DenyResult {
   if (name === 'git') return checkGit(args);
   if (name === 'rm') return checkRm(args);
 
-  // `bash -c "..."`: the quoted string is the command (already split and
-  // unquoted by the caller's tokenizer), so check what follows the -c flag.
-  if (SHELLS.has(name) && depth < 4) {
+  // `bash -c "..."`: the word after -c is a whole script; check it as one.
+  if (SHELLS.has(name)) {
     const c = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a));
     if (c >= 0) {
       let inner = args.slice(c + 1);
       if (inner[0] === '--') inner = inner.slice(1);
-      return checkSimple(stripPrefixes(inner), depth + 1);
+      return inner.length === 0 ? ALLOW : checkScript(inner[0], depth + 1);
     }
   }
   return ALLOW;
@@ -291,7 +339,10 @@ function checkRm(args: string[]): DenyResult {
 // `~/.s''sh`, `~/.ss[h]`, `~/.{ssh,x}` and `/proc/self/env*` all reach the same
 // files as the literal paths. Words are lexed the way the shell sees them:
 // quoted and backslash-escaped characters become escaped (literal) glob
-// characters, so `sed 's/.*//'` is not mistaken for a glob.
+// characters, so `sed 's/.*//'` is not mistaken for a glob. Parameter
+// expansions and substitutions (`${x}`, `$x`, `$(..)`, backticks, escapes in
+// `$'..'`) become EXP, which matches anything, a leading dot included.
+const EXP = '\u0002';
 
 function lexWords(command: string): string[] {
   const words: string[] = [];
@@ -307,15 +358,45 @@ function lexWords(command: string): string[] {
     if (quote === "'") {
       if (c === "'") quote = '';
       else word += lit(c);
+    } else if (c === '$' && /[A-Za-z0-9_{(@*#?$!-]/.test(command[i + 1] ?? '')) {
+      // parameter expansion / command substitution: value unknown, may be empty
+      word += EXP;
+      const n = command[i + 1];
+      if (n === '{') {
+        const close = command.indexOf('}', i + 2);
+        i = close < 0 ? command.length : close;
+      } else if (n === '(') {
+        flush(); // the substitution's own words are lexed as they come
+      } else if (/[A-Za-z_]/.test(n)) {
+        while (/[A-Za-z0-9_]/.test(command[i + 1] ?? '')) i++;
+      } else {
+        i++;
+      }
     } else if (quote === '"') {
       if (c === '"') quote = '';
       else if (c === '\\' && i + 1 < command.length) word += lit(command[++i]);
       else word += lit(c);
     } else if (c === "'" || c === '"') {
       quote = c;
+    } else if (c === '$' && command[i + 1] === "'") {
+      // ANSI-C quoting: any escape could spell any character
+      for (i += 2; i < command.length && command[i] !== "'"; i++) {
+        if (command[i] === '\\') {
+          // `\x73`, `\u0073`, `\163`, `\cA`: swallow the whole escape
+          word += EXP;
+          i++;
+          while (/[0-9A-Fa-f]/.test(command[i + 1] ?? '') && command[i + 1] !== "'") i++;
+        } else word += lit(command[i]);
+      }
+    } else if (c === '$' && command[i + 1] === '"') {
+      quote = '"';
+      i++;
     } else if (c === '\\' && i + 1 < command.length) {
       word += lit(command[++i]);
-    } else if (/[\s;&|()<>=:`]/.test(c)) {
+    } else if (c === '`') {
+      word += EXP;
+      flush();
+    } else if (/[\s;&|()<>=:]/.test(c)) {
       flush();
     } else {
       word += c;
@@ -382,7 +463,7 @@ function globToRegExp(p: string): RegExp {
   for (let i = 0; i < p.length; i++) {
     const c = p[i];
     if (c === '\\' && i + 1 < p.length) re += escapeRe(p[++i]);
-    else if (c === '*') re += '.*';
+    else if (c === '*' || c === EXP) re += '.*';
     else if (c === '?') re += '.';
     else if (c === '[') {
       const close = p.indexOf(']', i + 2);
@@ -401,9 +482,12 @@ function globToRegExp(p: string): RegExp {
 }
 
 // Can path component `comp` (a glob pattern) name `name`? Globs only match a
-// leading dot when the pattern starts with a literal one.
+// leading dot when the pattern starts with a literal one; an expansion can
+// produce one. A component that is nothing but an expansion (`$HOME`) is
+// unknowable and not judged here.
 function canName(comp: string, name: string): boolean {
-  if (name.startsWith('.') && !comp.startsWith('.') && !comp.startsWith('\\.')) return false;
+  if (comp.split(EXP).join('') === '') return false;
+  if (name.startsWith('.') && !comp.startsWith('.') && !comp.startsWith('\\.') && !comp.startsWith(EXP)) return false;
   return globToRegExp(comp).test(name);
 }
 
