@@ -9,15 +9,23 @@ export type DenyResult = { denied: false } | { denied: true; rule: string; reaso
 
 const ALLOW: DenyResult = { denied: false };
 const deny = (rule: string, reason: string): DenyResult => ({ denied: true, rule, reason });
+const DYNAMIC = (what: string): DenyResult =>
+  deny('dynamic-command', `${what} comes from a variable, substitution or expansion and cannot be checked`);
+
+// Stands in for the output of `$(...)`, `<(...)`, `>(...)` and backticks in
+// the enclosing command, so `git $(echo push)` is seen as `git <dynamic>`.
+const MARK = '\u0001';
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'fish']);
 const PRIVILEGE = new Set(['sudo', 'doas', 'su', 'pkexec']);
 // Words that may precede the real command without changing what runs.
-const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'while', 'until', 'do', 'time', 'command', 'exec', 'builtin', 'eval', 'nohup']);
+const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'while', 'until', 'do', 'builtin', 'eval', 'nohup']);
+// Prefixes that take their own options before the command (`exec -a name cmd`).
+const OPTION_PREFIXES = new Set(['command', 'exec', 'time']);
 // Wrappers whose leading options/numbers we skip before the wrapped command.
 const WRAPPERS = new Set(['timeout', 'nice', 'ionice', 'stdbuf', 'xargs', 'setsid', 'chronic', 'unbuffer', 'watch', 'flock']);
 const WRAPPER_ARG_FLAGS = new Set(['-n', '-I', '-L', '-P', '-d', '-E', '-s', '-a', '-k', '-c', '-i', '-o', '-e', '-t']);
-const ENV_ARG_FLAGS = new Set(['-u', '--unset', '-C', '--chdir', '-S', '--split-string']);
+const ENV_ARG_FLAGS = new Set(['-u', '--unset', '-C', '--chdir']);
 const GIT_ARG_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--exec-path']);
 
 const SECRET_PATTERNS: RegExp[] = [
@@ -28,26 +36,70 @@ const SECRET_PATTERNS: RegExp[] = [
   /(^|[^\w.-])\.netrc(?![\w-])/,
   /\/proc\/[^\s/]+\/environ/,
 ];
+const SECRET_DIRS = ['.ssh', '.heimdall', '.aws', '.netrc'];
 
 const isAssignment = (t: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
 const basename = (t: string): string => t.slice(t.lastIndexOf('/') + 1);
 // Shell quoting and backslash escapes do not change which program runs.
 const unquote = (t: string): string => t.replace(/["'\\]/g, '');
+// A word whose value is only known at run time: variables, substitutions,
+// brace expansion and globs.
+const isDynamic = (t: string): boolean => /[$`{}[\]*?]/.test(t) || t.includes(MARK);
+
+// `\<newline>` is a line continuation: the shell joins the lines.
+const joinContinuations = (command: string): string => command.replace(/\\\r?\n/g, ' ');
 
 function segments(command: string): string[] {
-  return command.split(/\$\(|<\(|>\(|`|&&|\|\||[;&|\n()]/);
+  let s = command.replace(/\$\(|<\(|>\(/g, ` ${MARK}\n`);
+  let out = '';
+  let inBacktick = false;
+  for (const ch of s) {
+    if (ch === '`') {
+      out += inBacktick ? '\n' : ` ${MARK}\n`;
+      inBacktick = !inBacktick;
+    } else {
+      out += ch;
+    }
+  }
+  s = out;
+  // `&` in `2>&1` / `&>file` is part of a redirection, not a separator.
+  return s.split(/&&|\|\||(?<![<>])&(?!>)|[;|\n()]/);
+}
+
+// Redirections can sit anywhere in a simple command (`>out git push`,
+// `git 2>/dev/null push`, `git push>out`); drop them and their targets.
+function dropRedirects(tokens: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    const at = t.search(/[<>]/);
+    if (at < 0) {
+      out.push(t);
+      continue;
+    }
+    let before = t.slice(0, at);
+    if (/^\d+$/.test(before)) before = ''; // file descriptor number
+    const after = t.slice(at).replace(/^[<>&|]+/, '');
+    if (before !== '') out.push(before);
+    if (after === '') i++; // bare operator: the next token is its target
+  }
+  return out;
 }
 
 function tokenize(segment: string): string[] {
-  return segment.trim().split(/\s+/).map(unquote).filter((t) => t !== '');
+  const raw = segment.trim().split(/\s+/).filter((t) => t !== '');
+  return dropRedirects(raw).map(unquote).filter((t) => t !== '');
 }
 
 // A command name we cannot know statically (`$GIT push`, `$(which git) push`).
 const DYNAMIC_COMMAND = /(^|[;&|\n(`{]|\$\(|<\(|>\(|\b(?:then|do|else|command|exec|eval|env|sudo)\s)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*["']?[$`]/;
+// ANSI-C quoting escapes that can spell arbitrary characters (`$'\x70ush'`).
+const ANSI_C_ESCAPE = /\$'[^']*\\(?:x|u|U|c|[0-7])/;
 
-export function checkCommand(command: string): DenyResult {
-  for (const re of SECRET_PATTERNS) {
-    if (re.test(command)) return deny('secret-paths', 'command mentions a credential or secret location');
+export function checkCommand(input: string): DenyResult {
+  const command = joinContinuations(input);
+  if (SECRET_PATTERNS.some((re) => re.test(command) || re.test(unquote(command))) || mentionsSecretPath(command)) {
+    return deny('secret-paths', 'command mentions a credential or secret location');
   }
   const segs = segments(command).map(tokenize).filter((t) => t.length > 0);
   const commands = segs.map(stripPrefixes);
@@ -57,9 +109,8 @@ export function checkCommand(command: string): DenyResult {
   if (names.some((n) => n === 'curl' || n === 'wget') && runs.some((n) => SHELLS.has(n) || n === 'source' || n === '.')) {
     return deny('curl-pipe-sh', 'downloading and executing a script is not allowed');
   }
-  if (DYNAMIC_COMMAND.test(command)) {
-    return deny('dynamic-command', 'command name comes from a variable or substitution and cannot be checked');
-  }
+  if (DYNAMIC_COMMAND.test(command)) return DYNAMIC('command name');
+  if (ANSI_C_ESCAPE.test(command)) return DYNAMIC("$'...' escape");
   for (const c of commands) {
     const r = checkSimple(c, 0);
     if (r.denied) return r;
@@ -78,14 +129,19 @@ function stripPrefixes(tokens: string[]): string[] {
       t = t.slice(1);
       continue;
     }
+    if (OPTION_PREFIXES.has(head)) {
+      let i = 1;
+      while (i < t.length && t[i].startsWith('-')) {
+        i += head === 'exec' && /^-[a-z]*a$/.test(t[i]) ? 2 : 1; // exec -a <name>
+      }
+      t = t.slice(i);
+      continue;
+    }
     const name = basename(head);
     if (name === 'env') {
-      let i = 1;
-      while (i < t.length && (t[i].startsWith('-') || isAssignment(t[i]))) {
-        i += ENV_ARG_FLAGS.has(t[i]) ? 2 : 1;
-      }
-      if (i >= t.length) return ['env'];
-      t = t.slice(i);
+      const rest = stripEnvOptions(t.slice(1));
+      if (rest.length === 0) return ['env'];
+      t = rest;
       continue;
     }
     if (WRAPPERS.has(name)) {
@@ -100,8 +156,25 @@ function stripPrefixes(tokens: string[]): string[] {
   }
 }
 
+// Skips env's options and assignments. `-S`/`--split-string` makes env split
+// its argument into the command line, so the split string IS the command:
+// after unquoting it is simply the following tokens.
+function stripEnvOptions(t: string[]): string[] {
+  let i = 0;
+  while (i < t.length && (t[i].startsWith('-') || isAssignment(t[i]))) {
+    const a = t[i];
+    if (a === '--split-string' || a === '-S') return t.slice(i + 1);
+    if (a.startsWith('--split-string=')) return [a.slice('--split-string='.length), ...t.slice(i + 1)].filter((x) => x !== '');
+    const s = /^-[A-Za-z0-9]*S/.exec(a);
+    if (s !== null && !a.startsWith('--')) return [a.slice(s[0].length), ...t.slice(i + 1)].filter((x) => x !== '');
+    i += ENV_ARG_FLAGS.has(a) ? 2 : 1;
+  }
+  return t.slice(i);
+}
+
 function checkSimple(cmd: string[], depth: number): DenyResult {
   if (cmd.length === 0) return ALLOW;
+  if (cmd[0] !== '[' && cmd[0] !== '[[' && isDynamic(cmd[0])) return DYNAMIC('command name');
   const name = basename(cmd[0]);
   const args = cmd.slice(1);
 
@@ -121,7 +194,8 @@ function checkSimple(cmd: string[], depth: number): DenyResult {
   if (SHELLS.has(name) && depth < 4) {
     const c = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a));
     if (c >= 0) {
-      const inner = args.slice(c + 1);
+      let inner = args.slice(c + 1);
+      if (inner[0] === '--') inner = inner.slice(1);
       return checkSimple(stripPrefixes(inner), depth + 1);
     }
   }
@@ -133,8 +207,10 @@ function checkGit(args: string[]): DenyResult {
   const configs: string[] = [];
   while (i < args.length && args[i].startsWith('-')) {
     const a = args[i];
+    if (isDynamic(a)) return DYNAMIC('git option');
     if (a === '-c' && i + 1 < args.length) configs.push(args[i + 1]);
     if (a.startsWith('-c') && a.length > 2) configs.push(a.slice(2));
+    if (GIT_ARG_FLAGS.has(a) && i + 1 < args.length && isDynamic(args[i + 1])) return DYNAMIC('git option');
     i += GIT_ARG_FLAGS.has(a) ? 2 : 1;
   }
   for (const c of configs) {
@@ -144,8 +220,10 @@ function checkGit(args: string[]): DenyResult {
   const sub = args[i];
   const rest = args.slice(i + 1);
   if (sub === undefined) return ALLOW;
+  if (isDynamic(sub)) return DYNAMIC('git subcommand');
 
   if (sub === 'push' || sub === 'send-pack' || sub === 'http-push') return deny('git-push', 'agents may not push; Heimdall pushes');
+  if ((sub === 'remote' || sub === 'branch' || sub === 'config') && rest.some(isDynamic)) return DYNAMIC(`git ${sub} argument`);
   if (sub === 'remote') {
     const action = rest.find((a) => !a.startsWith('-'));
     if (action !== undefined && ['add', 'set-url', 'remove', 'rm', 'rename'].includes(action)) {
@@ -194,8 +272,152 @@ function checkRm(args: string[]): DenyResult {
     }
   }
   if (!recursiveOrForce) return ALLOW;
+  // Plain `*`/`?` globs (`rm -rf dist/*`) stay allowed: without a leading `/`,
+  // `~` or `..` they expand inside the working directory, and bash never
+  // matches `.`/`..` with them unless a component starts with a literal dot
+  // (`.*` on older bash), which is denied.
   const outside = (t: string): boolean =>
-    t.startsWith('/') || t.startsWith('~') || t.startsWith('$') || t.split('/').includes('..');
+    t.startsWith('/') ||
+    t.startsWith('~') ||
+    /[$`{}[\]]/.test(t) ||
+    t.includes(MARK) ||
+    t.split('/').some((c) => c === '..' || (c.startsWith('.') && /[*?]/.test(c)));
   if (targets.some(outside)) return deny('rm-outside', 'recursive/forced rm outside the workspace is not allowed');
   return ALLOW;
+}
+
+// ---- secret paths through quoting, brace expansion and globs ----------------
+//
+// `~/.s''sh`, `~/.ss[h]`, `~/.{ssh,x}` and `/proc/self/env*` all reach the same
+// files as the literal paths. Words are lexed the way the shell sees them:
+// quoted and backslash-escaped characters become escaped (literal) glob
+// characters, so `sed 's/.*//'` is not mistaken for a glob.
+
+function lexWords(command: string): string[] {
+  const words: string[] = [];
+  let word = '';
+  let quote: '' | "'" | '"' = '';
+  const lit = (c: string): string => (/[*?[\]{},\\]/.test(c) ? `\\${c}` : c);
+  const flush = (): void => {
+    if (word !== '') words.push(word);
+    word = '';
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote === "'") {
+      if (c === "'") quote = '';
+      else word += lit(c);
+    } else if (quote === '"') {
+      if (c === '"') quote = '';
+      else if (c === '\\' && i + 1 < command.length) word += lit(command[++i]);
+      else word += lit(c);
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (c === '\\' && i + 1 < command.length) {
+      word += lit(command[++i]);
+    } else if (/[\s;&|()<>=:`]/.test(c)) {
+      flush();
+    } else {
+      word += c;
+    }
+  }
+  flush();
+  return words;
+}
+
+// Expands unescaped `{a,b}` (textually, like bash). Too many results → `.*`,
+// which matches every secret name (fail closed).
+function expandBraces(p: string, budget = { n: 256 }): string[] {
+  let open = -1;
+  let depth = 0;
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '\\') {
+      i++;
+    } else if (c === '{') {
+      if (depth === 0) open = i;
+      depth++;
+    } else if (c === '}' && depth > 0) {
+      depth--;
+      if (depth === 0) {
+        const body = p.slice(open + 1, i);
+        const alts = splitTopLevelCommas(body);
+        if (alts.length < 2) continue;
+        const out: string[] = [];
+        for (const alt of alts) {
+          for (const e of expandBraces(p.slice(0, open) + alt + p.slice(i + 1), budget)) {
+            if (--budget.n < 0) return ['.*'];
+            out.push(e);
+          }
+        }
+        return out;
+      }
+    }
+  }
+  return [p];
+}
+
+function splitTopLevelCommas(s: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') i++;
+    else if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === ',' && depth === 0) {
+      parts.push(s.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(s.slice(start));
+  return parts;
+}
+
+const escapeRe = (c: string): string => c.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+
+function globToRegExp(p: string): RegExp {
+  let re = '';
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '\\' && i + 1 < p.length) re += escapeRe(p[++i]);
+    else if (c === '*') re += '.*';
+    else if (c === '?') re += '.';
+    else if (c === '[') {
+      const close = p.indexOf(']', i + 2);
+      if (close < 0) {
+        re += '\\[';
+        continue;
+      }
+      let body = p.slice(i + 1, close);
+      const negate = body.startsWith('!') || body.startsWith('^');
+      if (negate) body = body.slice(1);
+      re += `[${negate ? '^' : ''}${body.replace(/\\(.)/g, '$1').replace(/[\]\\^]/g, '\\$&')}]`;
+      i = close;
+    } else re += escapeRe(c);
+  }
+  return new RegExp(`^${re}$`);
+}
+
+// Can path component `comp` (a glob pattern) name `name`? Globs only match a
+// leading dot when the pattern starts with a literal one.
+function canName(comp: string, name: string): boolean {
+  if (name.startsWith('.') && !comp.startsWith('.') && !comp.startsWith('\\.')) return false;
+  return globToRegExp(comp).test(name);
+}
+
+function mentionsSecretPath(command: string): boolean {
+  for (const word of lexWords(command)) {
+    for (const expanded of expandBraces(word)) {
+      const comps = expanded.split(/\\?\//);
+      for (let i = 0; i < comps.length; i++) {
+        const c = comps[i];
+        if (SECRET_DIRS.some((d) => canName(c, d))) return true;
+        if (canName(c, '.config') && i + 1 < comps.length && canName(comps[i + 1], 'gh')) return true;
+        if (i === 1 && comps[0] === '' && canName(c, 'proc') && comps.slice(2).some((x) => canName(x, 'environ'))) return true;
+      }
+    }
+  }
+  return false;
 }
