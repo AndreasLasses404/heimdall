@@ -288,8 +288,12 @@ export class Orchestrator {
         const cwd = await this.workspaces.reviewWorktree(taskId);
         cleanup = () => this.workspaces.removeReviewWorktree(taskId);
         const { stdout: diff } = await git(cwd, ['diff', `origin/${base}...HEAD`]);
+        // The worktree's git data lives in the task clone's .git; Forseti's sandboxed git needs to read it.
+        const { stdout: gitDir } = await git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
         // Every review starts a fresh Forseti session.
-        spec = buildForsetiRun({ ...ctx(cwd, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff });
+        spec = buildForsetiRun({
+          ...ctx(cwd, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff, readPaths: [gitDir.trim()],
+        });
       }
 
       const handle = this.runner.run(spec, stream.emit);

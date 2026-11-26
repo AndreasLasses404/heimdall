@@ -2,20 +2,47 @@ import { describe, expect, it } from 'vitest';
 import { agentEnv, buildSandbox, preflight } from '../../src/guardrails/sandbox.ts';
 
 const args = {
-  workspaceRoot: '/ws/repo',
-  tmpDir: '/ws/tmp',
+  workspaceRoot: '/home/u/.heimdall/workspaces/o-r/t1',
+  tmpDir: '/home/u/.heimdall/tmp/t1',
   home: '/home/u',
   heimdallHome: '/home/u/.heimdall',
   allowedDomains: ['api.github.com'],
   writable: true,
+  exists: (p: string) => ['/home/u/.nvm', '/home/u/.cache', '/home/u/.cargo'].includes(p),
+  isFile: () => false,
 };
+const WS = args.workspaceRoot;
+const TMP = args.tmpDir;
 
 describe('buildSandbox', () => {
   it('writable sandbox allows workspace and tmp', () => {
-    expect(buildSandbox(args).filesystem?.allowWrite).toEqual(['/ws/repo', '/ws/tmp']);
+    expect(buildSandbox(args).filesystem?.allowWrite).toEqual([WS, TMP]);
   });
   it('read-only sandbox allows only tmp', () => {
-    expect(buildSandbox({ ...args, writable: false }).filesystem?.allowWrite).toEqual(['/ws/tmp']);
+    expect(buildSandbox({ ...args, writable: false }).filesystem?.allowWrite).toEqual([TMP]);
+  });
+  it('denies reading the whole home and /mnt, keeping explicit credential denies', () => {
+    const deny = buildSandbox(args).filesystem?.denyRead ?? [];
+    expect(deny).toEqual(expect.arrayContaining(['/home/u', '/mnt', '/home/u/.heimdall']));
+    for (const f of ['.npmrc', '.pypirc', '.docker', '.kube', '.gitconfig', '.git-credentials', '.bash_history', '.zsh_history',
+      '.ssh', '.config', '.aws', '.netrc', '.claude', '.cargo/credentials.toml']) {
+      expect(deny).toContain(`/home/u/${f}`);
+    }
+  });
+  it('re-allows reading the workspace, tmp and only the toolchain dirs that exist', () => {
+    const allow = buildSandbox(args).filesystem?.allowRead;
+    expect(allow).toEqual([WS, TMP, '/home/u/.nvm', '/home/u/.cache', '/home/u/.cargo']);
+  });
+  it('extra allowRead paths are added after workspace and tmp', () => {
+    const allow = buildSandbox({ ...args, allowRead: ['/home/u/.heimdall/workspaces/o-r/t1/.git'], exists: () => false }).filesystem?.allowRead;
+    expect(allow).toEqual([WS, TMP, '/home/u/.heimdall/workspaces/o-r/t1/.git']);
+  });
+  it('denies writes to the workspace git hooks and config', () => {
+    expect(buildSandbox(args).filesystem?.denyWrite).toEqual([`${WS}/.git/hooks`, `${WS}/.git/config`]);
+  });
+  it('denies writes to a worktree .git pointer file', () => {
+    const s = buildSandbox({ ...args, isFile: (p) => p === `${WS}/.git` });
+    expect(s.filesystem?.denyWrite).toEqual([`${WS}/.git`]);
   });
   it('denyRead contains ssh and heimdall home', () => {
     const deny = buildSandbox(args).filesystem?.denyRead;

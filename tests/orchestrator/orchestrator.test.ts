@@ -176,6 +176,10 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(specs('saga')[0].options.cwd).toBe(join(home, 'repos', 'acme-app'));
     expect(specs('thor')[0].options.cwd).toBe(workspaceDir(id));
     expect(specs('thor')[0].options.maxBudgetUsd).toBeCloseTo(4.9);
+    // Forseti's sandbox can read the review worktree's git data (the task clone's .git) and write the worktree.
+    const forsetiFs = specs('forseti')[0].options.sandbox!.filesystem!;
+    expect(forsetiFs.allowRead).toContain(join(workspaceDir(id), '.git'));
+    expect(forsetiFs.allowWrite).toContain(`${workspaceDir(id)}-review`);
 
     expect(published.some((e) => e.kind === 'state' && (e.payload as { state?: string }).state === 'approved')).toBe(true);
     expect(store.taskSpend(id)).toBeCloseTo(0.3);

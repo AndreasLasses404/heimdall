@@ -1,8 +1,31 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import type { SandboxSettings } from '@anthropic-ai/claude-agent-sdk';
+
+// Toolchains Bash commonly needs from the home dir; re-allowed for reading when they exist.
+const TOOLCHAIN_DIRS = ['.nvm', '.npm', '.cache', '.cargo', '.rustup', '.local', 'go', '.pyenv', '.bun'];
+// Credential and history files, denied explicitly on top of the blanket home deny.
+const SECRET_HOME_PATHS = [
+  '.ssh', '.config', '.aws', '.netrc', '.claude',
+  '.npmrc', '.pypirc', '.docker', '.kube', '.gitconfig', '.git-credentials', '.bash_history', '.zsh_history',
+  '.cargo/credentials', '.cargo/credentials.toml',
+];
+
+const defaultIsFile = (p: string): boolean => {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
 
 // OS-level (bubblewrap) jail for every agent Bash command. Fails closed:
 // if the sandbox cannot start, the command does not run.
+// Reads: the whole home and /mnt are denied; the workspace, tmp, any extra
+// `allowRead` paths and the existing toolchain dirs are re-allowed.
+// Writes: the workspace (when writable) and tmp, never the git hooks/config
+// that Heimdall's own (unsandboxed) git would honour.
 export function buildSandbox(args: {
   workspaceRoot: string;
   tmpDir: string;
@@ -10,8 +33,16 @@ export function buildSandbox(args: {
   heimdallHome: string;
   allowedDomains: string[];
   writable: boolean;
+  allowRead?: string[];
+  exists?: (path: string) => boolean;
+  isFile?: (path: string) => boolean;
 }): SandboxSettings {
   const { workspaceRoot, tmpDir, home, heimdallHome, allowedDomains, writable } = args;
+  const exists = args.exists ?? existsSync;
+  const isFile = args.isFile ?? defaultIsFile;
+  const dotGit = join(workspaceRoot, '.git');
+  // A worktree's .git is a pointer file: deny rewriting it. A clone's .git is a dir: deny its hooks and config.
+  const denyWrite = isFile(dotGit) ? [dotGit] : [join(dotGit, 'hooks'), join(dotGit, 'config')];
   return {
     enabled: true,
     failIfUnavailable: true,
@@ -19,7 +50,12 @@ export function buildSandbox(args: {
     allowUnsandboxedCommands: false,
     filesystem: {
       allowWrite: writable ? [workspaceRoot, tmpDir] : [tmpDir],
-      denyRead: [home + '/.ssh', home + '/.config', home + '/.aws', heimdallHome, home + '/.netrc', home + '/.claude'],
+      denyWrite,
+      denyRead: [home, '/mnt', heimdallHome, ...SECRET_HOME_PATHS.map((p) => join(home, p))],
+      allowRead: [
+        workspaceRoot, tmpDir, ...(args.allowRead ?? []),
+        ...TOOLCHAIN_DIRS.map((d) => join(home, d)).filter((p) => exists(p)),
+      ],
     },
     network: { allowedDomains, strictAllowlist: true },
     credentials: {

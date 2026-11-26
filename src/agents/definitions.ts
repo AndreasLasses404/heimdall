@@ -17,6 +17,7 @@ export type BuildCtx = {
   tmpDir: string;
   maxBudgetUsd: number;
   prompt: string;
+  readPaths?: string[];   // extra paths the agent's Bash may read (e.g. a worktree's git dir)
   onBlocked: GuardrailOptions['onBlocked'];
 };
 
@@ -34,7 +35,8 @@ type AgentShape = {
   systemPrompt: string;
   schema: Record<string, unknown>;
   allowedTools: string[];
-  readOnly: boolean;
+  readOnly: boolean;          // Write/Edit/MultiEdit/NotebookEdit blocked by the hooks
+  bashWritable: boolean;      // the workspace is writable for sandboxed Bash
   maxSubagents: number;
   agents?: Record<string, AgentDefinition>;
 };
@@ -54,7 +56,8 @@ function buildRun(ctx: BuildCtx, shape: AgentShape, prompt: string): RunSpec {
     thinking: { type: 'adaptive' },
     maxBudgetUsd: ctx.maxBudgetUsd,
     cwd,
-    env: agentEnv(process.env, cfg.anthropicApiKey),
+    // Bash may only write the workspace and tmp, so temp files and caches go to the task's tmp dir.
+    env: { ...agentEnv(process.env, cfg.anthropicApiKey), TMPDIR: ctx.tmpDir },
     settingSources: [],
     permissionMode: 'dontAsk',
     systemPrompt: shape.systemPrompt,
@@ -65,7 +68,7 @@ function buildRun(ctx: BuildCtx, shape: AgentShape, prompt: string): RunSpec {
     }),
     sandbox: buildSandbox({
       workspaceRoot: cwd, tmpDir: ctx.tmpDir, home: homedir(), heimdallHome: cfg.home,
-      allowedDomains, writable: !shape.readOnly,
+      allowedDomains, writable: shape.bashWritable, allowRead: ctx.readPaths,
     }),
     ...(resume ? { resume } : {}),
     ...(shape.agents ? { agents: shape.agents } : {}),
@@ -87,7 +90,7 @@ export function buildSagaRun(ctx: BuildCtx & { issueContext?: string; openIssueT
   }
   return buildRun(ctx, {
     agent: 'saga', systemPrompt: SAGA_PROMPT, schema: sagaReplySchema,
-    allowedTools: ['Read', 'Glob', 'Grep'], readOnly: true, maxSubagents: 0,
+    allowedTools: ['Read', 'Glob', 'Grep'], readOnly: true, bashWritable: false, maxSubagents: 0,
   }, prompt);
 }
 
@@ -95,7 +98,7 @@ export function buildSagaRun(ctx: BuildCtx & { issueContext?: string; openIssueT
 export function buildThorRun(ctx: BuildCtx): RunSpec {
   return buildRun(ctx, {
     agent: 'thor', systemPrompt: THOR_PROMPT, schema: thorReportSchema,
-    allowedTools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Agent'], readOnly: false, maxSubagents: 3,
+    allowedTools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Agent'], readOnly: false, bashWritable: true, maxSubagents: 3,
     agents: {
       'thor-helper': {
         description: "Thor's helper. Takes one self-contained slice of the implementation inside Thor's workspace and reports back.",
@@ -110,7 +113,9 @@ function truncateDiff(diff: string): string {
   return diff.length > MAX_DIFF_CHARS ? diff.slice(0, MAX_DIFF_CHARS) + '\n\n[diff truncated at 200 KB]' : diff;
 }
 
-// cwd = the review worktree of the PR branch.
+// cwd = the disposable review worktree of the PR branch. Its Bash may write there
+// (installs, builds, test output); Write/Edit stay blocked by the readOnly hooks.
+// ctx.readPaths must carry the worktree's git dir (the task clone's .git).
 export function buildForsetiRun(ctx: BuildCtx & { diff: string }): RunSpec {
   const { task } = ctx;
   const prompt = [
@@ -121,6 +126,6 @@ export function buildForsetiRun(ctx: BuildCtx & { diff: string }): RunSpec {
   ].join('\n\n');
   return buildRun(ctx, {
     agent: 'forseti', systemPrompt: FORSETI_PROMPT, schema: verdictSchema,
-    allowedTools: ['Read', 'Glob', 'Grep', 'Bash'], readOnly: true, maxSubagents: 0,
+    allowedTools: ['Read', 'Glob', 'Grep', 'Bash'], readOnly: true, bashWritable: true, maxSubagents: 0,
   }, prompt);
 }

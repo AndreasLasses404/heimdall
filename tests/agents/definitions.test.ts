@@ -117,10 +117,17 @@ describe('agent definitions', () => {
     expect(spec.prompt).toBe(ctx.prompt);
   });
 
-  it('forseti sandbox not writable and hooks readOnly', async () => {
-    const spec = buildForsetiRun({ ...ctx, diff: 'diff --git a/x b/x' });
+  it('forseti Bash may write its disposable review worktree; Write/Edit stay blocked by the readOnly hooks', async () => {
+    const gitDir = path.join(root, 'task', '.git');
+    const spec = buildForsetiRun({ ...ctx, diff: 'diff --git a/x b/x', readPaths: [gitDir] });
     expect(spec.options.allowedTools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
-    expect(spec.options.sandbox?.filesystem?.allowWrite).toEqual([ctx.tmpDir]);
+    expect(spec.options.sandbox?.filesystem?.allowWrite).toEqual([ctx.cwd, ctx.tmpDir]);
+    expect(spec.options.sandbox?.filesystem?.allowRead?.slice(0, 3)).toEqual([ctx.cwd, ctx.tmpDir, gitDir]);
+    expect(spec.options.env?.TMPDIR).toBe(ctx.tmpDir);
+    const sys = spec.options.systemPrompt as string;
+    expect(sys).toMatch(/\$TMPDIR/);
+    expect(sys).toMatch(/not a defect in Thor's work/);
+    expect(isDeny(await callHook(spec.options, 'Write', { file_path: path.join(ctx.cwd, 'x') }))).toBe(true);
     expect(isDeny(await callHook(spec.options, 'Edit', { file_path: path.join(ctx.cwd, 'x') }))).toBe(true);
     expect(isDeny(await callHook(spec.options, 'Agent', { prompt: 'x' }))).toBe(true);
     expect(spec.options.systemPrompt as string).toMatch(/re_refine/);
