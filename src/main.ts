@@ -1,0 +1,78 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { AddressInfo } from 'node:net';
+import { loadConfig, saveConfig } from './config/config.ts';
+import type { HeimdallConfig } from './config/config.ts';
+import { openDb } from './db/db.ts';
+import { TaskStore } from './tasks/taskStore.ts';
+import { Budget } from './budget/budget.ts';
+import { createGitHubClient } from './github/githubClient.ts';
+import type { GitHubClient } from './github/githubClient.ts';
+import { Workspaces } from './workspace/workspaces.ts';
+import { createSdkRunner } from './agents/runner.ts';
+import type { AgentRunner } from './agents/runner.ts';
+import { EventBus } from './events/bus.ts';
+import { Orchestrator } from './orchestrator/orchestrator.ts';
+import { buildApp } from './server/app.ts';
+import { preflight } from './guardrails/sandbox.ts';
+
+export type StartOverrides = {
+  cfg?: HeimdallConfig;
+  github?: GitHubClient;
+  runner?: AgentRunner;
+  preflight?: typeof preflight;
+  pollIntervalMs?: number;
+  log?: (message: string) => void;
+};
+
+export type Heimdall = {
+  app: Awaited<ReturnType<typeof buildApp>>;
+  orchestrator: Orchestrator;
+  url: string;
+  stop(): Promise<void>;
+};
+
+export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
+  const log = overrides.log ?? ((m: string) => console.error(`[heimdall] ${m}`));
+  const cfg = overrides.cfg ?? loadConfig();
+  const db = openDb(join(cfg.home, 'heimdall.db'));
+  const store = new TaskStore(db);
+  const budget = new Budget(store, cfg.budgets);
+  const github = overrides.github ?? createGitHubClient(cfg.githubToken);
+  const workspaces = new Workspaces(cfg.home, cfg.githubToken);
+  const runner = overrides.runner ?? createSdkRunner();
+  const bus = new EventBus();
+  const check = overrides.preflight ?? preflight;
+  const orchestrator = new Orchestrator({ cfg, store, budget, github, workspaces, runner, bus, preflight: check, log });
+
+  const pf = check();
+  if (!pf.ok) log(`warning: sandbox prerequisites missing: ${pf.missing.join(', ')}. Saga works, but Thor is blocked until they are installed.`);
+
+  await orchestrator.boot();
+  const app = await buildApp({ cfg, orchestrator, store, budget, github, bus, saveConfig });
+  await app.listen({ host: '127.0.0.1', port: cfg.port });
+  // With port 0 the bound port differs; the Host guard reads cfg.port, so sync it.
+  cfg.port = (app.server.address() as AddressInfo).port;
+
+  const timer = setInterval(() => {
+    orchestrator.pollPrs().catch((e) => log(`pollPrs: ${e instanceof Error ? e.message : String(e)}`));
+  }, overrides.pollIntervalMs ?? 60_000);
+
+  const url = `http://localhost:${cfg.port}`;
+  log(`Heimdall watching on ${url}`);
+
+  let stopped: Promise<void> | undefined;
+  const stop = () => (stopped ??= (async () => {
+    clearInterval(timer);
+    await app.close();
+    db.close();
+  })());
+  return { app, orchestrator, url, stop };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const handle = await start();
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(sig, () => { handle.stop().finally(() => process.exit(0)); });
+  }
+}
