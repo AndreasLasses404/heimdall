@@ -402,6 +402,35 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(fake.specs.filter((s) => s.agent === 'saga')).toHaveLength(2);
   });
 
+  it("a first Thor run's session id is persisted at init, so an interrupted run resumes it (I8)", async () => {
+    fake.script('thor', ok('thor-early', report), [{ kind: 'state', payload: { sessionId: 'thor-early' } }], { hold: true });
+    const id = await handOff();
+    await until(() => orch.activeRun(id) !== undefined);
+    expect(task(id).sessions.thor).toBe('thor-early');
+    expect(task(id).sessions.saga).toBe('saga-1');
+
+    // Heimdall restarts mid-run: boot marks the task interrupted; the owner sends it back to Thor.
+    await orch.send(id, { type: 'interrupted' });
+    fake.script('thor', ok('thor-early', report), [], { hold: true });
+    await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+    await until(() => specs('thor').length === 2);
+    expect(specs('thor')[1].options.resume).toBe('thor-early');
+  });
+
+  it("Forseti's and sub-agents' init session ids are not persisted (I8)", async () => {
+    fake.script('thor', ok('thor-1', report), [
+      { kind: 'state', payload: { sessionId: 'thor-1' } },
+      { kind: 'state', payload: { sessionId: 'helper-x', subagent: true } },
+    ]);
+    fake.script('forseti', ok('f-1', verdict('approve')), [{ kind: 'state', payload: { sessionId: 'f-early' } }], { hold: true });
+    const id = await handOff();
+    await until(() => specs('forseti').length === 1 && orch.activeRun(id) !== undefined);
+    expect(task(id).sessions.thor).toBe('thor-1');
+    expect(task(id).sessions.forseti).toBeUndefined();
+    fake.release('forseti');
+    await inState(id, 'approved');
+  });
+
   it('push failure → awaiting_decision(error) and workspace kept', async () => {
     const hook = join(bare, 'hooks', 'pre-receive');
     await writeFile(hook, '#!/bin/sh\nexit 1\n');

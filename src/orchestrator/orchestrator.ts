@@ -311,7 +311,11 @@ export class Orchestrator {
         });
       }
 
-      const handle = this.runner.run(spec, stream.emit);
+      const emit: EmitFn = (ev) => {
+        if (ev.kind === 'state') this.persistInitSession(taskId, agent, ev.payload);
+        stream.emit(ev);
+      };
+      const handle = this.runner.run(spec, emit);
       stream.started(handle.runId);
       this.runs.set(taskId, handle);
       const after = cleanup;
@@ -354,6 +358,18 @@ export class Orchestrator {
       case 'aborted':
         break; // the stop or PR close already transitioned the task
     }
+  }
+
+  /**
+   * Save the session id from a run's init event right away (not only when the run finishes), so a
+   * first run cut off by a crash or restart resumes its conversation. Forseti starts fresh every review.
+   */
+  private persistInitSession(taskId: string, agent: Agent, payload: unknown): void {
+    if (agent === 'forseti' || typeof payload !== 'object' || payload === null) return;
+    const { sessionId, subagent } = payload as { sessionId?: unknown; subagent?: unknown };
+    if (typeof sessionId !== 'string' || !sessionId || subagent === true) return;
+    const t = this.task(taskId);
+    if (t.sessions[agent] !== sessionId) this.store.update({ ...t, sessions: { ...t.sessions, [agent]: sessionId } });
   }
 
   private recordCost(taskId: string, agent: Agent, runId: string, outcome: RunOutcome): void {
