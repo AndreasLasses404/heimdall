@@ -57,6 +57,24 @@ describe('buildGuardrailHooks', () => {
     expect(onBlocked).not.toHaveBeenCalled();
   });
 
+  it('WriteTools_IntoDotGit_Denied', async () => {
+    fs.mkdirSync(path.join(root, '.git', 'hooks'), { recursive: true });
+    fs.symlinkSync(path.join(root, '.git'), path.join(root, 'innocent'));
+    const call = build();
+    for (const [tool, input] of [
+      ['Write', { file_path: path.join(root, '.git', 'hooks', 'pre-push'), content: 'x' }],
+      ['Edit', { file_path: '.git/config', old_string: 'a', new_string: 'b' }],
+      ['MultiEdit', { file_path: 'src/../.git/config', edits: [] }],
+      ['NotebookEdit', { notebook_path: '.git/x.ipynb', new_source: '' }],
+      ['Write', { file_path: 'innocent/hooks/post-checkout', content: 'x' }],
+      ['Write', { file_path: '.git', content: 'gitdir: /elsewhere' }],
+    ] as const) {
+      expect(isDeny(await call(tool, input)), `${tool} ${JSON.stringify(input)}`).toBe(true);
+    }
+    expect(await call('Write', { file_path: '.gitignore', content: 'x' })).toEqual({});
+    expect(await call('Write', { file_path: 'src/.git-notes', content: 'x' })).toEqual({});
+  });
+
   it('Write denied when readOnly', async () => {
     const call = build({ readOnly: true });
     const out = await call('Write', { file_path: path.join(root, 'src', 'a.ts'), content: 'x' });

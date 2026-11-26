@@ -9,6 +9,7 @@ export type DenyResult = { denied: false } | { denied: true; rule: string; reaso
 
 const ALLOW: DenyResult = { denied: false };
 const deny = (rule: string, reason: string): DenyResult => ({ denied: true, rule, reason });
+const GIT_DIR_WRITE: DenyResult = { denied: true, rule: 'git-dir-write', reason: 'writing into .git (hooks, config) is not allowed' };
 const DYNAMIC = (what: string): DenyResult =>
   deny('dynamic-command', `${what} comes from a variable, substitution or expansion and cannot be checked`);
 
@@ -39,12 +40,29 @@ const SECRET_PATTERNS: RegExp[] = [
 ];
 const SECRET_DIRS = ['.ssh', '.heimdall', '.aws', '.netrc'];
 
+// Git config that Heimdall's own (unsandboxed, token-carrying) git would act on,
+// or that runs a program. Thor may still set e.g. user.name.
+const DANGEROUS_GIT_KEYS: RegExp[] = [
+  /^core\.(hookspath|fsmonitor|sshcommand|gitproxy|askpass|worktree|editor|pager)$/i,
+  /^diff\.external$/i,
+  /^(diff|merge|filter)\..+\.(textconv|command|driver|clean|smudge|process)$/i,
+  /^include(if\..*)?\.path$/i,
+  /^http\.(.*\.)?(proxy|sslverify|sslcainfo|sslcapath|sslcert|sslkey)$/i,
+  /^uploadpack\./i,
+];
+// Commands whose arguments may name a file they write.
+const FILE_WRITERS = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'chmod', 'truncate', 'dd', 'rsync']);
+
 const isAssignment = (t: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
 const basename = (t: string): string => t.slice(t.lastIndexOf('/') + 1);
 // Shell quoting and backslash escapes do not change which program runs.
 const unquote = (t: string): string => t.replace(/["'\\]/g, '');
 // A word whose value is only known at run time: variables, substitutions,
 // brace expansion and globs.
+// Does a path (as written in the command) have a `.git` component? With `globs`, a
+// glob component that can match `.git` counts too (bash expands redirection targets).
+const namesDotGit = (t: string, globs = false): boolean => unquote(t).replace(/^[a-z]+=/, '').split('/')
+  .some((c) => c === '.git' || (globs && /[*?[]/.test(c) && canName(c, '.git')));
 const isDynamic = (t: string): boolean => /[$`{}[\]*?]/.test(t) || t.includes(MARK);
 
 // `\<newline>` is a line continuation: the shell joins the lines.
@@ -156,6 +174,9 @@ function checkScript(input: string, depth: number): DenyResult {
   if (names.some((n) => n === 'curl' || n === 'wget') && runs.some((n) => SHELLS.has(n) || n === 'source' || n === '.')) {
     return deny('curl-pipe-sh', 'downloading and executing a script is not allowed');
   }
+  for (const m of command.matchAll(/>+\|?\s*([^\s;&|<>()]+)/g)) {
+    if (namesDotGit(m[1], true)) return GIT_DIR_WRITE;
+  }
   if (DYNAMIC_COMMAND.test(command)) return DYNAMIC('command name');
   if (ANSI_C_ESCAPE.test(command)) return DYNAMIC("$'...' escape");
   for (const c of commands) {
@@ -237,6 +258,8 @@ function checkSimple(cmd: string[], depth: number): DenyResult {
     return deny('env-dump', 'dumping the environment is not allowed');
   }
   if (name === 'git') return checkGit(args);
+  if ((FILE_WRITERS.has(name) || (name === 'sed' && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))))
+    && args.some((a) => namesDotGit(a))) return GIT_DIR_WRITE;
   if (name === 'rm') return checkRm(args);
 
   // `eval "..."` / `watch [opts] "..."`: the shell joins the words with spaces
@@ -296,6 +319,7 @@ function checkGit(args: string[]): DenyResult {
     if (refs.some((r) => r !== 'HEAD')) return deny('git-reset-hard', 'hard reset to a ref other than HEAD is not allowed');
   }
   if (sub === 'config') {
+    if (rest.some((a) => a === '-e' || a === '--edit' || a === 'edit')) return deny('git-config-exec', 'editing git config interactively is not allowed');
     for (const a of rest) {
       const r = checkGitConfigKey(a);
       if (r.denied) return r;
@@ -311,6 +335,10 @@ function checkGitConfigKey(s: string): DenyResult {
   }
   if (/^remote\./i.test(s)) return deny('git-remote', 'changing git remotes is not allowed');
   if (/^alias\./i.test(s)) return deny('git-push', 'git aliases could hide a push');
+  const key = s.split('=')[0]!;
+  if (DANGEROUS_GIT_KEYS.some((re) => re.test(key))) {
+    return deny('git-config-exec', 'git config that runs programs or redirects Heimdall\'s git is not allowed');
+  }
   return ALLOW;
 }
 

@@ -1,4 +1,5 @@
 import type { HookCallback, HookJSONOutput, Options } from '@anthropic-ai/claude-agent-sdk';
+import path from 'node:path';
 import { checkCommand } from './denylist.ts';
 import { isInside } from './pathJail.ts';
 
@@ -38,7 +39,10 @@ export function buildGuardrailHooks(opts: GuardrailOptions): Options['hooks'] {
       if (opts.readOnly) return `${tool} is not allowed: this agent is read-only`;
       const p = field(input, WRITE_TOOLS[tool]);
       if (typeof p !== 'string') return `${tool} input has no ${WRITE_TOOLS[tool]} string`;
-      return isInside(opts.workspaceRoot, p) ? null : `${tool} outside the workspace is not allowed: ${p}`;
+      if (!isInside(opts.workspaceRoot, p)) return `${tool} outside the workspace is not allowed: ${p}`;
+      // Heimdall runs git in this workspace with the GitHub token: its hooks and config are off limits.
+      const abs = path.isAbsolute(p) ? p : `${opts.workspaceRoot}${path.sep}${p}`;
+      return isInside(path.join(opts.workspaceRoot, '.git'), abs) ? `${tool} inside .git is not allowed: ${p}` : null;
     }
     if (Object.hasOwn(READ_TOOLS, tool)) {
       const spec = READ_TOOLS[tool];
