@@ -7,9 +7,39 @@ import type { HeimdallConfig } from '../src/config/config.ts';
 import { FakeGitHub } from './fakes/fakeGitHub.ts';
 import { FakeRunner } from './fakes/fakeRunner.ts';
 
+const config = (dir: string): HeimdallConfig => ({
+  home: dir, port: 0, githubToken: 'ghp_x', repos: ['o/r'],
+  agents: {
+    saga: { model: 'm', effort: 'high', maxTurns: 30 },
+    thor: { model: 'm', effort: 'high', maxTurns: 200 },
+    forseti: { model: 'm', effort: 'high', maxTurns: 60 },
+  },
+  budgets: { taskUsd: 5, dailyUsd: 20 },
+  network: { defaultAllowedDomains: [], perRepo: {} },
+});
+
 describe('start', () => {
   let dir: string;
   afterEach(() => { vi.restoreAllMocks(); rmSync(dir, { recursive: true, force: true }); });
+
+  it('a daily cap lowered via PUT /api/settings is enforced by the budget', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+    const cfg = config(dir);
+    const h = await start({ cfg, github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), log: () => {} });
+    try {
+      h.store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 3, ts: new Date().toISOString() });
+      expect(h.budget.check('t1').ok).toBe(true);
+      const host = new URL(h.url).host;
+      const put = await h.app.inject({
+        method: 'PUT', url: '/api/settings', headers: { host },
+        payload: { repos: cfg.repos, agents: cfg.agents, budgets: { taskUsd: 5, dailyUsd: 2 }, network: cfg.network },
+      });
+      expect(put.statusCode).toBe(200);
+      expect(h.budget.check('t1')).toEqual({ ok: false, reason: 'daily_cap' });
+    } finally {
+      await h.stop();
+    }
+  });
 
   it('listens on an ephemeral port, serves the API, and stop() closes the server and clears the interval', async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));

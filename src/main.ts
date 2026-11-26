@@ -28,6 +28,8 @@ export type StartOverrides = {
 export type Heimdall = {
   app: Awaited<ReturnType<typeof buildApp>>;
   orchestrator: Orchestrator;
+  store: TaskStore;
+  budget: Budget;
   url: string;
   stop(): Promise<void>;
 };
@@ -37,7 +39,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const cfg = overrides.cfg ?? loadConfig();
   const db = openDb(join(cfg.home, 'heimdall.db'));
   const store = new TaskStore(db);
-  const budget = new Budget(store, cfg.budgets);
+  const budget = new Budget(store, () => cfg.budgets);
   const github = overrides.github ?? createGitHubClient(cfg.githubToken);
   const workspaces = new Workspaces(cfg.home, cfg.githubToken);
   const runner = overrides.runner ?? createSdkRunner();
@@ -67,7 +69,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
     await app.close();
     db.close();
   })());
-  return { app, orchestrator, url, stop };
+  return { app, orchestrator, store, budget, url, stop };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

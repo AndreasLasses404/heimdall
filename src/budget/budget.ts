@@ -4,14 +4,17 @@ export type BudgetCheck = { ok: true; maxBudgetUsd: number } | { ok: false; reas
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
+export type Caps = { taskUsd: number; dailyUsd: number };
+
 export class Budget {
   private store: TaskStore;
-  private caps: { taskUsd: number; dailyUsd: number };
+  private getCaps: () => Caps;
   private now: () => Date;
 
-  constructor(store: TaskStore, caps: { taskUsd: number; dailyUsd: number }, now: () => Date = () => new Date()) {
+  /** Pass a getter (e.g. `() => cfg.budgets`) so caps changed in Settings are enforced on the next check. */
+  constructor(store: TaskStore, caps: Caps | (() => Caps), now: () => Date = () => new Date()) {
     this.store = store;
-    this.caps = caps;
+    this.getCaps = typeof caps === 'function' ? caps : () => caps;
     this.now = now;
   }
 
@@ -25,8 +28,9 @@ export class Budget {
 
   check(taskId: string): BudgetCheck {
     const now = this.now();
-    const taskLeft = this.caps.taskUsd + this.store.getTaskExtra(taskId) - this.store.taskSpend(taskId);
-    const dayLeft = this.caps.dailyUsd + this.store.getDailyExtra(this.dayKey(now)) - this.store.spendSince(this.startOfDayIso(now));
+    const caps = this.getCaps();
+    const taskLeft = caps.taskUsd + this.store.getTaskExtra(taskId) - this.store.taskSpend(taskId);
+    const dayLeft = caps.dailyUsd + this.store.getDailyExtra(this.dayKey(now)) - this.store.spendSince(this.startOfDayIso(now));
     if (taskLeft <= 0) return { ok: false, reason: 'task_cap' };
     if (dayLeft <= 0) return { ok: false, reason: 'daily_cap' };
     return { ok: true, maxBudgetUsd: Math.min(taskLeft, dayLeft) };

@@ -63,7 +63,7 @@ describe('http api', () => {
       listRepos: async () => ['o/r', 'o/other'],
       listOpenIssues: async () => [{ number: 1, title: 't', body: '', url: 'u', labels: [] }],
     } as unknown as GitHubClient;
-    app = await buildApp({ cfg, orchestrator, store, budget: new Budget(store, cfg.budgets), github, bus, saveConfig: (c) => { saved.push(structuredClone(c)); } });
+    app = await buildApp({ cfg, orchestrator, store, budget: new Budget(store, () => cfg.budgets), github, bus, saveConfig: (c) => { saved.push(structuredClone(c)); } });
   });
   afterEach(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 

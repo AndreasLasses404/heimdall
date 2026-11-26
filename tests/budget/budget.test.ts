@@ -16,6 +16,15 @@ describe('Budget', () => {
     budget = new Budget(store, { taskUsd: 5, dailyUsd: 20 }, () => NOW);
   });
 
+  it('reads caps through a getter, so changed caps apply to the next check', () => {
+    let caps = { taskUsd: 5, dailyUsd: 20 };
+    const live = new Budget(store, () => caps, () => NOW);
+    spend('t1', 3);
+    expect(live.check('t2')).toEqual({ ok: true, maxBudgetUsd: 5 });
+    caps = { taskUsd: 5, dailyUsd: 2 };
+    expect(live.check('t2')).toEqual({ ok: false, reason: 'daily_cap' });
+  });
+
   it('fresh task gets min(task, daily)', () => {
     expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 5 });
   });
