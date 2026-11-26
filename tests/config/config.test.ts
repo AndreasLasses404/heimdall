@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { mkdtempSync, writeFileSync, statSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, statSync, chmodSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig, saveConfig, ConfigError } from '../../src/config/config.ts';
@@ -72,8 +72,12 @@ describe('config', () => {
     ]);
   });
 
-  it('falls back to env ANTHROPIC_API_KEY', () => {
+  it('does not copy ANTHROPIC_API_KEY from env and never saves it', () => {
     writeCfg({ githubToken: 't', repos: [] });
-    expect(loadConfig({ ...env, ANTHROPIC_API_KEY: 'k' }).anthropicApiKey).toBe('k');
+    const e = { ...env, ANTHROPIC_API_KEY: 'envkey' };
+    const c = loadConfig(e);
+    expect(c.anthropicApiKey).toBeUndefined();
+    saveConfig(loadConfig(e));
+    expect(readFileSync(join(home, 'config.json'), 'utf8')).not.toContain('envkey');
   });
 });

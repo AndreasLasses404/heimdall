@@ -9,7 +9,7 @@ export type HeimdallConfig = {
   home: string;
   port: number;
   githubToken: string;
-  anthropicApiKey?: string;
+  anthropicApiKey?: string;   // file only; env fallback resolved at use site
   repos: string[];
   agents: Record<AgentName, AgentSettings>;
   budgets: { taskUsd: number; dailyUsd: number };
@@ -90,7 +90,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig
     home,
     port: f.port ?? d.port,
     githubToken: f.githubToken,
-    anthropicApiKey: f.anthropicApiKey ?? env.ANTHROPIC_API_KEY,
+    anthropicApiKey: f.anthropicApiKey,
     repos: f.repos,
     agents,
     budgets: { ...d.budgets, ...f.budgets },
