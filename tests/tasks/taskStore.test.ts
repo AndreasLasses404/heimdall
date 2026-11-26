@@ -1,0 +1,98 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { openDb } from '../../src/db/db.ts';
+import { TaskStore } from '../../src/tasks/taskStore.ts';
+import type { Task } from '../../src/tasks/types.ts';
+
+const NOW = '2026-01-01T00:00:00.000Z';
+
+function mk(id: string, extra: Partial<Task> = {}): Task {
+  return {
+    id, repo: 'o/r', state: 'refining', source: { kind: 'prompt' }, fixRound: 0,
+    sessions: {}, handoffCount: 0, createdAt: NOW, updatedAt: NOW, ...extra,
+  };
+}
+
+describe('TaskStore', () => {
+  let store: TaskStore;
+  beforeEach(() => { store = new TaskStore(openDb(':memory:')); });
+
+  it('insert/get roundtrip preserves nested fields', () => {
+    const t = mk('a', {
+      source: { kind: 'issue', issueNumber: 7 }, ownerNotes: 'n', sessions: { saga: 's1' },
+      refined: { title: 't', goal: 'g', context: 'c', acceptanceCriteria: ['x', 'y'], outOfScope: [], notesForThor: '' },
+      lastVerdict: { verdict: 'fix', summary: 's', findings: [{ severity: 'major', explanation: 'e', line: 3 }] },
+    });
+    store.insert(t);
+    expect(store.get('a')).toEqual(t);
+    expect(store.get('missing')).toBeUndefined();
+  });
+
+  it('save appends transition with from/to state', () => {
+    const t = mk('a');
+    store.insert(t);
+    store.save(t, { type: 'created' });
+    const next = { ...t, state: 'refinement_review' as const, updatedAt: '2026-01-02T00:00:00.000Z' };
+    store.save(next, { type: 'handoff' });
+    expect(store.get('a')?.state).toBe('refinement_review');
+    const tr = store.transitions('a');
+    expect(tr).toHaveLength(2);
+    expect(tr[0]).toMatchObject({ event: 'created', fromState: null, toState: 'refining' });
+    expect(tr[1]).toMatchObject({ event: 'handoff', fromState: 'refining', toState: 'refinement_review' });
+  });
+
+  it('list filters by state', () => {
+    store.insert(mk('a'));
+    store.insert(mk('b', { state: 'queued' }));
+    store.insert(mk('c', { state: 'merged' }));
+    expect(store.list().map((t) => t.id).sort()).toEqual(['a', 'b', 'c']);
+    expect(store.list({ states: ['queued', 'merged'] }).map((t) => t.id).sort()).toEqual(['b', 'c']);
+    expect(store.list({ states: [] })).toEqual([]);
+  });
+
+  it('appendStream assigns seq 1,2,3 per run and stream(afterSeq) returns only later', () => {
+    const ev = (runId: string) => ({ taskId: 'a', runId, agent: 'thor' as const, ts: NOW, kind: 'text' as const, payload: { n: 1 } });
+    expect([1, 2, 3].map(() => store.appendStream(ev('r1')).seq)).toEqual([1, 2, 3]);
+    expect(store.appendStream(ev('r2')).seq).toBe(1);
+    expect(store.stream('a', { runId: 'r1', afterSeq: 1 }).map((e) => e.seq)).toEqual([2, 3]);
+    expect(store.stream('a', { runId: 'r1' })[0].payload).toEqual({ n: 1 });
+    expect(store.stream('a')).toHaveLength(4);
+  });
+
+  it('taskSpend sums costs per task', () => {
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 1.5, ts: NOW });
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'saga', usd: 0.25, ts: NOW });
+    store.recordCost({ taskId: 'b', runId: 'r', agent: 'thor', usd: 9, ts: NOW });
+    expect(store.taskSpend('a')).toBe(1.75);
+    expect(store.taskSpend('none')).toBe(0);
+  });
+
+  it('spendSince excludes earlier costs', () => {
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 1, ts: '2026-01-01T00:00:00.000Z' });
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 2, ts: '2026-01-03T00:00:00.000Z' });
+    expect(store.spendSince('2026-01-02T00:00:00.000Z')).toBe(2);
+  });
+
+  it('nextQueued is undefined when nothing is queued', () => {
+    store.insert(mk('a'));
+    expect(store.nextQueued()).toBeUndefined();
+  });
+
+  it('enqueue front puts task before existing queue; nextQueued returns it', () => {
+    store.insert(mk('a', { state: 'queued' }));
+    store.insert(mk('b', { state: 'queued' }));
+    store.insert(mk('c', { state: 'queued' }));
+    store.enqueue('a', false);
+    store.enqueue('b', false);
+    expect(store.nextQueued()?.id).toBe('a');
+    store.enqueue('c', true);
+    expect(store.nextQueued()?.id).toBe('c');
+    expect(store.get('c')?.queuePosition).toBeLessThan(store.get('a')!.queuePosition!);
+  });
+
+  it('session cost roundtrip', () => {
+    expect(store.lastSessionCost('s')).toBe(0);
+    store.setSessionCost('s', 1.2);
+    store.setSessionCost('s', 3.4);
+    expect(store.lastSessionCost('s')).toBe(3.4);
+  });
+});

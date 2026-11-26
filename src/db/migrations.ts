@@ -1,0 +1,43 @@
+// Ordered, append-only list. Index + 1 is the schema version.
+export const migrations: string[] = [
+  `
+  CREATE TABLE tasks (
+    id TEXT PRIMARY KEY,
+    json TEXT NOT NULL,
+    state TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_tasks_state ON tasks(state);
+  CREATE TABLE transitions (
+    task_id TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    event TEXT NOT NULL,
+    from_state TEXT,
+    to_state TEXT NOT NULL
+  );
+  CREATE INDEX idx_transitions_task ON transitions(task_id);
+  CREATE TABLE stream_events (
+    task_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    agent TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (task_id, run_id, seq)
+  );
+  CREATE TABLE costs (
+    task_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    usd REAL NOT NULL,
+    ts TEXT NOT NULL
+  );
+  CREATE INDEX idx_costs_task ON costs(task_id);
+  CREATE INDEX idx_costs_ts ON costs(ts);
+  CREATE TABLE session_costs (
+    session_id TEXT PRIMARY KEY,
+    total_usd REAL NOT NULL
+  );
+  `,
+];
