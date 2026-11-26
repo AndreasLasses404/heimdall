@@ -19,7 +19,7 @@ export function DecisionPanel({ onDecide, reason, detail, canThor = true }: {
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Optional guidance for the next run" />
       </label>
       <div className="row">
-        <button onClick={() => onDecide('saga')}>Saga</button>
+        <button onClick={() => onDecide('saga', notes)}>Saga</button>
         <button disabled={!canThor} title={canThor ? undefined : 'No refined task yet: send it to Saga first'} onClick={() => onDecide('thor', notes)}>Thor</button>
         {!confirming && <button className="danger" onClick={() => setConfirming(true)}>Discard</button>}
         {confirming && (

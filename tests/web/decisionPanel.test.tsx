@@ -23,6 +23,14 @@ describe('DecisionPanel', () => {
     expect(onDecide).toHaveBeenCalledWith('thor', 'use the retry helper');
   });
 
+  it('saga passes notes (M1)', () => {
+    const onDecide = vi.fn();
+    render(<DecisionPanel onDecide={onDecide} />);
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'split the API part out' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Saga' }));
+    expect(onDecide).toHaveBeenCalledWith('saga', 'split the API part out');
+  });
+
   it('thor is disabled when canThor is false', () => {
     const onDecide = vi.fn();
     render(<DecisionPanel onDecide={onDecide} canThor={false} />);
