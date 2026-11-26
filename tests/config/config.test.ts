@@ -1,0 +1,79 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { mkdtempSync, writeFileSync, statSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadConfig, saveConfig, ConfigError } from '../../src/config/config.ts';
+
+let home: string;
+let env: NodeJS.ProcessEnv;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'heimdall-'));
+  env = { HEIMDALL_HOME: home };
+});
+
+function writeCfg(obj: unknown, mode = 0o600) {
+  const p = join(home, 'config.json');
+  writeFileSync(p, JSON.stringify(obj), { mode });
+  chmodSync(p, mode);
+}
+
+describe('config', () => {
+  it('loads defaults merged with file', () => {
+    writeCfg({ githubToken: 't', repos: ['a/b'] });
+    const c = loadConfig(env);
+    expect(c.home).toBe(home);
+    expect(c.port).toBe(4321);
+    expect(c.budgets).toEqual({ taskUsd: 5, dailyUsd: 20 });
+    for (const a of ['saga', 'thor', 'forseti'] as const) {
+      expect(c.agents[a].model).toBe('claude-opus-5-5');
+      expect(c.agents[a].effort).toBe('high');
+    }
+    expect(c.agents.saga.maxTurns).toBe(30);
+    expect(c.agents.thor.maxTurns).toBe(200);
+    expect(c.agents.forseti.maxTurns).toBe(60);
+  });
+
+  it('deep-merges partial agent overrides', () => {
+    writeCfg({ githubToken: 't', repos: [], agents: { thor: { effort: 'max' } } });
+    const c = loadConfig(env);
+    expect(c.agents.thor).toEqual({ model: 'claude-opus-5-5', effort: 'max', maxTurns: 200 });
+  });
+
+  it('rejects world-readable config', () => {
+    writeCfg({ githubToken: 't', repos: [] }, 0o644);
+    expect(() => loadConfig(env)).toThrow(ConfigError);
+    expect(() => loadConfig(env)).toThrow(/0600/);
+  });
+
+  it('rejects missing githubToken', () => {
+    writeCfg({ repos: [] });
+    expect(() => loadConfig(env)).toThrow(ConfigError);
+    expect(() => loadConfig(env)).toThrow(/githubToken/);
+  });
+
+  it('rejects home under /mnt/', () => {
+    expect(() => loadConfig({ HEIMDALL_HOME: '/mnt/c/x' })).toThrow(ConfigError);
+    expect(() => loadConfig({ HEIMDALL_HOME: '/mnt/c/x' })).toThrow(/Linux filesystem/);
+  });
+
+  it('saveConfig writes 0600', () => {
+    writeCfg({ githubToken: 't', repos: [] });
+    const c = loadConfig(env);
+    saveConfig(c);
+    expect(statSync(join(home, 'config.json')).mode & 0o777).toBe(0o600);
+    expect(loadConfig(env).githubToken).toBe('t');
+  });
+
+  it('default network allowlist', () => {
+    writeCfg({ githubToken: 't', repos: [] });
+    expect(loadConfig(env).network.defaultAllowedDomains).toEqual([
+      'registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org',
+      'proxy.golang.org', 'crates.io', 'static.crates.io',
+    ]);
+  });
+
+  it('falls back to env ANTHROPIC_API_KEY', () => {
+    writeCfg({ githubToken: 't', repos: [] });
+    expect(loadConfig({ ...env, ANTHROPIC_API_KEY: 'k' }).anthropicApiKey).toBe('k');
+  });
+});
