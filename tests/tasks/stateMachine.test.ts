@@ -1,0 +1,342 @@
+import { describe, it, expect } from 'vitest';
+import { transition, newTask, holdsThor, renderFindings, renderRefinedTask } from '../../src/tasks/stateMachine.ts';
+import { InvalidTransition } from '../../src/tasks/types.ts';
+import type { Task, TaskEvent, TaskState, Verdict, SagaReply, ThorReport, RefinedTask } from '../../src/tasks/types.ts';
+
+const NOW = '2026-01-01T00:00:00.000Z';
+const LATER = '2026-01-02T00:00:00.000Z';
+const now = () => LATER;
+
+const refined: RefinedTask = {
+  title: 'Add widget', goal: 'Make a widget', context: 'ctx',
+  acceptanceCriteria: ['it works'], outOfScope: ['gadgets'], notesForThor: 'be careful',
+};
+const reply: SagaReply = { findings: 'f', questions: [], refinedTask: refined };
+const report: ThorReport = { summary: 's', filesChanged: ['a.ts'], testsRun: 'vitest', testsPassed: true, concerns: [] };
+const verdict = (v: Verdict['verdict']): Verdict => ({
+  verdict: v, summary: 'sum', findings: [{ severity: 'major', file: 'a.ts', line: 3, explanation: 'bad', suggestion: 'fix it' }],
+});
+
+function base(state: TaskState, extra: Partial<Task> = {}): Task {
+  return {
+    id: 't1', repo: 'o/r', state, source: { kind: 'prompt' }, fixRound: 0, handoffCount: 0,
+    sessions: {}, createdAt: NOW, updatedAt: NOW, ...extra,
+  };
+}
+const kinds = (r: { effects: { kind: string }[] }) => r.effects.map((e) => e.kind);
+const run = (t: Task, e: TaskEvent) => transition(t, e, now);
+
+describe('newTask', () => {
+  it('(new) → refining with run_saga(prompt)', () => {
+    const r = newTask({ id: 't1', repo: 'o/r', source: { kind: 'prompt' }, prompt: 'do it', now: NOW });
+    expect(r.task.state).toBe('refining');
+    expect(r.task.fixRound).toBe(0);
+    expect(r.task.handoffCount).toBe(0);
+    expect(r.task.sessions).toEqual({});
+    expect(r.task.createdAt).toBe(NOW);
+    expect(r.task.updatedAt).toBe(NOW);
+    expect(r.effects).toEqual([{ kind: 'run_saga', prompt: 'do it' }]);
+  });
+});
+
+describe('transition table', () => {
+  it('refining + saga_replied → refinement_review', () => {
+    const r = run(base('refining'), { type: 'saga_replied', reply, sessionId: 'S1' });
+    expect(r.task.state).toBe('refinement_review');
+    expect(r.task.refined).toEqual(refined);
+    expect(r.task.sessions.saga).toBe('S1');
+    expect(r.task.updatedAt).toBe(LATER);
+    expect(r.effects).toEqual([]);
+  });
+
+  it('refinement_review + owner_message → refining', () => {
+    const r = run(base('refinement_review'), { type: 'owner_message', text: 'more' });
+    expect(r.task.state).toBe('refining');
+    expect(r.effects).toEqual([{ kind: 'run_saga', prompt: 'more' }]);
+  });
+
+  it('refinement_review + handoff → queued', () => {
+    const r = run(base('refinement_review', { fixRound: 2, handoffCount: 0 }), { type: 'handoff' });
+    expect(r.task.state).toBe('queued');
+    expect(r.task.handoffCount).toBe(1);
+    expect(r.task.fixRound).toBe(0);
+    expect(r.effects).toEqual([{ kind: 'record_handoff' }, { kind: 'enqueue', front: false }]);
+  });
+
+  it('queued + thor_dispatched → building', () => {
+    const r = run(base('queued', { refined, handoffCount: 1, queuePosition: 0 }), { type: 'thor_dispatched' });
+    expect(r.task.state).toBe('building');
+    expect(kinds(r)).toEqual(['run_thor']);
+    const p = (r.effects[0] as { prompt: string }).prompt;
+    expect(p).toContain('Add widget');
+    expect(p).not.toContain('revised');
+  });
+
+  it('queued + thor_dispatched with handoffCount>1 mentions revision and existing branch', () => {
+    const r = run(base('queued', { refined, handoffCount: 2, branch: 'heimdall/1-x' }), { type: 'thor_dispatched' });
+    const p = (r.effects[0] as { prompt: string }).prompt;
+    expect(p).toMatch(/revised/);
+    expect(p).toMatch(/existing branch/);
+  });
+
+  it('queued + thor_dispatched includes owner notes and clears them', () => {
+    const r = run(base('queued', { refined, handoffCount: 1, ownerNotes: 'watch out' }), { type: 'thor_dispatched' });
+    const p = (r.effects[0] as { prompt: string }).prompt;
+    expect(p).toContain('Notes from the owner');
+    expect(p).toContain('watch out');
+    expect(r.task.ownerNotes).toBeUndefined();
+  });
+
+  it('building + thor_finished → reviewing', () => {
+    const r = run(base('building'), { type: 'thor_finished', report, sessionId: 'T1' });
+    expect(r.task.state).toBe('reviewing');
+    expect(r.task.lastReport).toEqual(report);
+    expect(r.task.sessions.thor).toBe('T1');
+    expect(kinds(r)).toEqual(['push_and_open_pr']);
+  });
+
+  it('reviewing + pr_ready → reviewing', () => {
+    const r = run(base('reviewing'), { type: 'pr_ready', prNumber: 9 });
+    expect(r.task.state).toBe('reviewing');
+    expect(r.task.prNumber).toBe(9);
+    expect(r.effects).toEqual([{ kind: 'run_forseti' }]);
+  });
+
+  it('reviewing + forseti_verdict approve → approved', () => {
+    const v = verdict('approve');
+    const r = run(base('reviewing', { prNumber: 9 }), { type: 'forseti_verdict', verdict: v, sessionId: 'F1' });
+    expect(r.task.state).toBe('approved');
+    expect(r.task.lastVerdict).toEqual(v);
+    expect(r.task.sessions.forseti).toBe('F1');
+    expect(kinds(r)).toEqual(['post_review', 'release_thor', 'notify_owner']);
+  });
+
+  it('reviewing + fix at fixRound 0 → building', () => {
+    const v = verdict('fix');
+    const r = run(base('reviewing'), { type: 'forseti_verdict', verdict: v, sessionId: 'F1' });
+    expect(r.task.state).toBe('building');
+    expect(r.task.fixRound).toBe(1);
+    expect(kinds(r)).toEqual(['post_review', 'run_thor']);
+    expect(r.effects[1]).toEqual({ kind: 'run_thor', prompt: renderFindings(v) });
+  });
+
+  it('reviewing + fix at fixRound 2 → awaiting_decision(fix_cap_reached)', () => {
+    const r = run(base('reviewing', { fixRound: 2 }), { type: 'forseti_verdict', verdict: verdict('fix'), sessionId: 'F1' });
+    expect(r.task.state).toBe('awaiting_decision');
+    expect(r.task.decisionReason).toBe('fix_cap_reached');
+    expect(r.task.fixRound).toBe(2);
+    expect(kinds(r)).toEqual(['post_review', 'release_thor', 'notify_owner']);
+  });
+
+  it('reviewing + re_refine → awaiting_decision(re_refine)', () => {
+    const r = run(base('reviewing'), { type: 'forseti_verdict', verdict: verdict('re_refine'), sessionId: 'F1' });
+    expect(r.task.state).toBe('awaiting_decision');
+    expect(r.task.decisionReason).toBe('re_refine');
+    expect(kinds(r)).toEqual(['post_review', 'release_thor', 'notify_owner']);
+  });
+
+  it('awaiting_decision + owner_decision saga → refining', () => {
+    const v = verdict('re_refine');
+    const t = base('awaiting_decision', { decisionReason: 're_refine', lastVerdict: v });
+    const r = run(t, { type: 'owner_decision', choice: 'saga', notes: 'rethink' });
+    expect(r.task.state).toBe('refining');
+    expect(kinds(r)).toEqual(['run_saga']);
+    const p = (r.effects[0] as { prompt: string }).prompt;
+    expect(p).toContain('bad');
+    expect(p).toContain('rethink');
+    expect(p).toMatch(/re-refinement/);
+  });
+
+  it('awaiting_decision + owner_decision thor → queued', () => {
+    const t = base('awaiting_decision', { decisionReason: 'fix_cap_reached', fixRound: 2 });
+    const r = run(t, { type: 'owner_decision', choice: 'thor', notes: 'try again' });
+    expect(r.task.state).toBe('queued');
+    expect(r.task.fixRound).toBe(0);
+    expect(r.task.ownerNotes).toBe('try again');
+    expect(r.effects).toEqual([{ kind: 'enqueue', front: true }]);
+  });
+
+  it('awaiting_decision + owner_decision discard → discarded', () => {
+    const r = run(base('awaiting_decision'), { type: 'owner_decision', choice: 'discard' });
+    expect(r.task.state).toBe('discarded');
+    expect(r.effects).toEqual([{ kind: 'discard_cleanup' }]);
+  });
+
+  it.each(['refining', 'building', 'reviewing'] as const)('%s + budget_exceeded → paused_budget', (state) => {
+    const r = run(base(state), { type: 'budget_exceeded' });
+    expect(r.task.state).toBe('paused_budget');
+    expect(r.task.pausedFrom).toBe(state);
+    expect(r.effects).toEqual([]);
+  });
+
+  it('paused_budget + budget_raised → refining re-emits run_saga', () => {
+    const r = run(base('paused_budget', { pausedFrom: 'refining' }), { type: 'budget_raised' });
+    expect(r.task.state).toBe('refining');
+    expect(r.task.pausedFrom).toBeUndefined();
+    expect(r.effects).toEqual([{ kind: 'run_saga', prompt: 'Continue where you left off.' }]);
+  });
+  it('paused_budget + budget_raised → building re-emits run_thor', () => {
+    const r = run(base('paused_budget', { pausedFrom: 'building' }), { type: 'budget_raised' });
+    expect(r.task.state).toBe('building');
+    expect(r.effects).toEqual([{ kind: 'run_thor', prompt: 'Continue where you left off.' }]);
+  });
+  it('paused_budget + budget_raised → reviewing re-emits run_forseti', () => {
+    const r = run(base('paused_budget', { pausedFrom: 'reviewing' }), { type: 'budget_raised' });
+    expect(r.task.state).toBe('reviewing');
+    expect(kinds(r)).toEqual(['run_forseti']);
+  });
+
+  it('paused_budget + owner_stop → awaiting_decision(stopped)', () => {
+    const r = run(base('paused_budget', { pausedFrom: 'building' }), { type: 'owner_stop' });
+    expect(r.task.state).toBe('awaiting_decision');
+    expect(r.task.decisionReason).toBe('stopped');
+    expect(r.task.pausedFrom).toBeUndefined();
+    expect(kinds(r)).toEqual(['release_thor']);
+  });
+
+  it.each(['refining', 'building', 'reviewing'] as const)('%s + owner_stop → awaiting_decision(stopped)', (state) => {
+    const r = run(base(state), { type: 'owner_stop' });
+    expect(r.task.state).toBe('awaiting_decision');
+    expect(r.task.decisionReason).toBe('stopped');
+    expect(kinds(r)).toEqual(['abort_run', 'release_thor']);
+  });
+
+  it('queued + owner_stop → awaiting_decision(stopped), queuePosition cleared', () => {
+    const r = run(base('queued', { queuePosition: 2 }), { type: 'owner_stop' });
+    expect(r.task.state).toBe('awaiting_decision');
+    expect(r.task.decisionReason).toBe('stopped');
+    expect(r.task.queuePosition).toBeUndefined();
+    expect(r.effects).toEqual([]);
+  });
+
+  it.each(['refining', 'building', 'reviewing'] as const)('%s + run_failed → awaiting_decision(error)', (state) => {
+    const r = run(base(state), { type: 'run_failed', error: 'boom' });
+    expect(r.task.state).toBe('awaiting_decision');
+    expect(r.task.decisionReason).toBe('error');
+    expect(r.task.decisionDetail).toBe('boom');
+    expect(kinds(r)).toEqual(['release_thor']);
+  });
+
+  it.each(['refining', 'building', 'reviewing'] as const)('%s + interrupted → awaiting_decision(interrupted)', (state) => {
+    const r = run(base(state), { type: 'interrupted' });
+    expect(r.task.state).toBe('awaiting_decision');
+    expect(r.task.decisionReason).toBe('interrupted');
+    expect(r.effects).toEqual([]);
+  });
+
+  it.each([
+    ['reviewing', true, 'merged', ['abort_run', 'release_thor']],
+    ['building', false, 'closed', ['abort_run', 'release_thor']],
+    ['approved', true, 'merged', ['release_thor']],
+    ['awaiting_decision', false, 'closed', ['release_thor']],
+  ] as const)('%s + pr_closed(merged=%s) → %s', (state, merged, to, fx) => {
+    const r = run(base(state, { prNumber: 7 }), { type: 'pr_closed', merged });
+    expect(r.task.state).toBe(to);
+    expect(kinds(r)).toEqual([...fx]);
+  });
+
+  it.each(['merged', 'closed', 'discarded'] as const)('pr_closed in %s throws', (state) => {
+    expect(() => run(base(state, { prNumber: 7 }), { type: 'pr_closed', merged: true })).toThrow(InvalidTransition);
+  });
+  it('pr_closed without prNumber throws', () => {
+    expect(() => run(base('reviewing'), { type: 'pr_closed', merged: true })).toThrow(InvalidTransition);
+  });
+});
+
+describe('scenarios', () => {
+  it('full happy path', () => {
+    let r = newTask({ id: 't1', repo: 'o/r', source: { kind: 'prompt' }, prompt: 'p', now: NOW });
+    const steps: TaskEvent[] = [
+      { type: 'saga_replied', reply, sessionId: 'S' },
+      { type: 'handoff' },
+      { type: 'thor_dispatched' },
+      { type: 'thor_finished', report, sessionId: 'T' },
+      { type: 'pr_ready', prNumber: 5 },
+      { type: 'forseti_verdict', verdict: verdict('approve'), sessionId: 'F' },
+    ];
+    for (const e of steps) r = transition(r.task, e, now);
+    expect(r.task.state).toBe('approved');
+    expect(r.task.fixRound).toBe(0);
+  });
+
+  it('two fix rounds then escalate', () => {
+    let t = base('reviewing', { prNumber: 5 });
+    const thorRuns: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      if (t.state === 'building') t = run(t, { type: 'thor_finished', report, sessionId: 'T' }).task;
+      if (i > 0) t = run(t, { type: 'pr_ready', prNumber: 5 }).task;
+      const r = run(t, { type: 'forseti_verdict', verdict: verdict('fix'), sessionId: 'F' });
+      if (r.effects.some((e) => e.kind === 'run_thor')) thorRuns.push(r.task.fixRound);
+      t = r.task;
+      if (i < 2) expect(t.state).toBe('building');
+    }
+    expect(thorRuns).toEqual([1, 2]);
+    expect(t.state).toBe('awaiting_decision');
+    expect(t.decisionReason).toBe('fix_cap_reached');
+  });
+
+  it('back to Saga keeps PR and branch', () => {
+    const t = base('awaiting_decision', { decisionReason: 're_refine', prNumber: 7, branch: 'heimdall/3-x', refined, handoffCount: 1, fixRound: 1 });
+    let r = run(t, { type: 'owner_decision', choice: 'saga' });
+    expect(r.task.state).toBe('refining');
+    expect(r.task.prNumber).toBe(7);
+    expect(r.task.branch).toBe('heimdall/3-x');
+    r = run(r.task, { type: 'saga_replied', reply, sessionId: 'S2' });
+    r = run(r.task, { type: 'handoff' });
+    expect(r.task.handoffCount).toBe(2);
+    expect(r.task.fixRound).toBe(0);
+  });
+
+  it('back to Thor resets rounds and goes to front', () => {
+    const r = run(base('awaiting_decision', { fixRound: 2, decisionReason: 'fix_cap_reached' }), { type: 'owner_decision', choice: 'thor' });
+    expect(r.task.fixRound).toBe(0);
+    expect(r.effects).toContainEqual({ kind: 'enqueue', front: true });
+  });
+
+  it('invalid event throws', () => {
+    expect(() => run(base('building'), { type: 'handoff' })).toThrow(InvalidTransition);
+  });
+
+  it('transition is pure', () => {
+    const t = base('reviewing', { prNumber: 5 });
+    const copy = structuredClone(t);
+    run(t, { type: 'forseti_verdict', verdict: verdict('fix'), sessionId: 'F' });
+    expect(t).toEqual(copy);
+  });
+
+  it('default now produces an ISO timestamp', () => {
+    const r = transition(base('refining'), { type: 'saga_replied', reply, sessionId: 'S' });
+    expect(new Date(r.task.updatedAt).toISOString()).toBe(r.task.updatedAt);
+    expect(r.task.updatedAt).not.toBe(NOW);
+  });
+});
+
+describe('holdsThor', () => {
+  it('is true for building, reviewing, and paused_budget from those', () => {
+    expect(holdsThor('building')).toBe(true);
+    expect(holdsThor('reviewing')).toBe(true);
+    expect(holdsThor('paused_budget', 'building')).toBe(true);
+    expect(holdsThor('paused_budget', 'reviewing')).toBe(true);
+  });
+  it('is false otherwise', () => {
+    expect(holdsThor('paused_budget', 'refining')).toBe(false);
+    expect(holdsThor('paused_budget')).toBe(false);
+    for (const s of ['refining', 'refinement_review', 'queued', 'awaiting_decision', 'approved', 'merged', 'closed', 'discarded'] as const) {
+      expect(holdsThor(s)).toBe(false);
+    }
+  });
+});
+
+describe('renderers', () => {
+  it('renderRefinedTask renders markdown', () => {
+    const s = renderRefinedTask(refined);
+    expect(s).toContain('# Add widget');
+    expect(s).toContain('- it works');
+    expect(s).toContain('gadgets');
+  });
+  it('renderFindings renders location and suggestion', () => {
+    const s = renderFindings(verdict('fix'));
+    expect(s).toContain('a.ts:3');
+    expect(s).toContain('fix it');
+  });
+});
