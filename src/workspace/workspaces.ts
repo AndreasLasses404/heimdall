@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertHeimdallBranch } from '../github/githubClient.ts';
 import { git as defaultGit } from './git.ts';
@@ -147,16 +147,20 @@ export class Workspaces {
     const dir = join(this.home, 'workspaces', dirName(repo), taskId);
     if (await exists(dir)) return dir; // Thor's: Heimdall runs no git in it
     const start = (await this.hasRef(trusted, `refs/heads/${branch}`)) ? `refs/heads/${branch}` : BASE_REF;
+    // Built aside and renamed into place when complete, so a crash mid-build never leaves a half-made workspace.
+    const partial = `${dir}.partial`;
+    await rm(partial, { recursive: true, force: true });
     try {
-      await mkdir(dir, { recursive: true });
-      await this.local(dir, ['init', '-q']);
+      await mkdir(partial, { recursive: true });
+      await this.local(partial, ['init', '-q']);
       // A tokenless origin, so the workspace looks like an ordinary clone.
-      await this.local(dir, ['remote', 'add', 'origin', this.remoteUrl(repo)]);
-      await this.local(dir, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), '+refs/remotes/origin/*:refs/remotes/origin/*']);
-      await this.local(dir, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), start]);
-      await this.local(dir, ['checkout', '-q', '-B', branch, 'FETCH_HEAD']);
+      await this.local(partial, ['remote', 'add', 'origin', this.remoteUrl(repo)]);
+      await this.local(partial, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), '+refs/remotes/origin/*:refs/remotes/origin/*']);
+      await this.local(partial, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), start]);
+      await this.local(partial, ['checkout', '-q', '-B', branch, 'FETCH_HEAD']);
+      await rename(partial, dir);
     } catch (e) {
-      await rm(dir, { recursive: true, force: true });
+      await rm(partial, { recursive: true, force: true });
       throw e;
     }
     return dir;

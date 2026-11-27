@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, readFile, writeFile, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, readFile, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git } from '../../src/workspace/git.ts';
@@ -137,6 +137,22 @@ describe.skipIf(!jailAvailable)('Workspaces', () => {
     await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
       .rejects.toThrow(/^Could not export Thor's work from his workspace: timed out after 0\.5s$/);
     expect(await exists(join(home, 'import', 't1'))).toBe(false);
+  });
+
+  it('a workspace build that dies half-way leaves no workspace; a stale .partial is cleared (m6)', async () => {
+    const dir = join(home, 'workspaces', 'acme-app', 't1');
+    const failing: GitRunner = (cwd, args, opts) => (args[0] === 'checkout' ? Promise.reject(new Error('crash')) : git(cwd, args, opts));
+    const w = new Workspaces(home, 'tok', () => `file://${bare}`, failing);
+    await expect(w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main')).rejects.toThrow('crash');
+    expect(await exists(dir)).toBe(false);
+    // As if Heimdall had crashed mid-build: a leftover .partial must not count, and is replaced.
+    await mkdir(`${dir}.partial`, { recursive: true });
+    await writeFile(join(`${dir}.partial`, 'junk'), 'x');
+    const built = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    expect(built).toBe(dir);
+    expect(await exists(join(dir, 'junk'))).toBe(false);
+    expect(await exists(`${dir}.partial`)).toBe(false);
+    expect((await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim()).toBe('heimdall/1-x');
   });
 
   it('push refuses non-heimdall branch', async () => {
