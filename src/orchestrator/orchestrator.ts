@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { SDKRateLimitInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { HeimdallConfig } from '../config/config.ts';
 import type { TaskStore, StreamEvent } from '../tasks/taskStore.ts';
 import type { Budget } from '../budget/budget.ts';
@@ -20,6 +21,9 @@ export type Deps = {
   runner: AgentRunner; bus: EventBus; now?: () => Date; preflight?: typeof preflight;
   log?: (message: string) => void;
 };
+
+/** The latest claude.ai subscription rate-limit info any run reported, and when Heimdall saw it. */
+export type RateLimitSnapshot = SDKRateLimitInfo & { observedAt: string };
 
 type Agent = RunSpec['agent'];
 type RunHandle = ReturnType<AgentRunner['run']>;
@@ -70,6 +74,7 @@ export class Orchestrator {
   private issueContexts = new Map<string, Issue>();
   private dispatching = false;
   private dispatchAgain = false;
+  private latestRateLimit: RateLimitSnapshot | undefined;
 
   constructor(deps: Deps) {
     this.cfg = deps.cfg;
@@ -147,6 +152,11 @@ export class Orchestrator {
     this.shuttingDown = true;
     for (const h of this.runs.values()) h.abort();
     await Promise.allSettled([...this.finishing]);
+  }
+
+  /** In memory only: a restart forgets it until the next run reports one. */
+  rateLimit(): RateLimitSnapshot | undefined {
+    return this.latestRateLimit;
   }
 
   activeRun(taskId: string): { runId: string } | undefined {
@@ -318,6 +328,7 @@ export class Orchestrator {
 
       const emit: EmitFn = (ev) => {
         if (ev.kind === 'state') this.persistInitSession(taskId, agent, ev.payload);
+        if (ev.kind === 'rate_limit') this.noteRateLimit(ev.payload);
         stream.emit(ev);
       };
       const handle = this.runner.run(spec, emit);
@@ -382,6 +393,12 @@ export class Orchestrator {
     if (typeof sessionId !== 'string' || !sessionId || subagent === true) return;
     const t = this.task(taskId);
     if (t.sessions[agent] !== sessionId) this.store.update({ ...t, sessions: { ...t.sessions, [agent]: sessionId } });
+  }
+
+  private noteRateLimit(payload: unknown): void {
+    if (typeof payload !== 'object' || payload === null) return;
+    const { subagent: _subagent, ...info } = payload as SDKRateLimitInfo & { subagent?: boolean };
+    this.latestRateLimit = { ...info, observedAt: this.iso() };
   }
 
   private recordCost(taskId: string, agent: Agent, runId: string, outcome: RunOutcome): void {

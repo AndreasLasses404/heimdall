@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { Options, SDKMessage, SDKRateLimitInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { StreamEvent } from '../tasks/taskStore.ts';
 import type { TokenUsage } from '../budget/pricing.ts';
 
@@ -70,6 +70,13 @@ class UsageTracker {
   }
 }
 
+/** Readable failure for a run the claude.ai subscription rate limit stopped. resetsAt is epoch seconds. */
+export function usageLimitMessage(resetsAt?: number): string {
+  const when = typeof resetsAt === 'number' && Number.isFinite(resetsAt)
+    ? new Date(resetsAt * 1000).toLocaleString() : 'an unknown time';
+  return `Pro usage limit reached — resets at ${when}`;
+}
+
 function errMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -82,12 +89,17 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
       let sessionId: string | undefined;
       let totalCostUsd = 0;
       let costReported = false;
+      let rateLimit: SDKRateLimitInfo | undefined; // latest subscription rate-limit info of this run
       const tracker = new UsageTracker(typeof spec.options.model === 'string' ? spec.options.model : 'unknown');
       // Without a reported cost (no result, or a crash result with zeroed cost) the caller prices the tokens seen.
       const unpriced = (): { usage?: TokenUsage[] } => {
         const usage = tracker.usage();
         return !costReported && usage.length > 0 ? { usage } : {};
       };
+
+      // An error while the subscription limit is rejecting requests is that limit, whatever the SDK's own wording.
+      const explain = (o: RunOutcome): RunOutcome =>
+        o.status === 'error' && rateLimit?.status === 'rejected' ? { ...o, error: usageLimitMessage(rateLimit.resetsAt) } : o;
 
       const done = (async (): Promise<RunOutcome> => {
         let final: RunOutcome | undefined;
@@ -109,6 +121,9 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
 
             if (m.type === 'system' && m.subtype === 'init') {
               out('state', { sessionId: m.session_id });
+            } else if (m.type === 'rate_limit_event' && m.rate_limit_info && typeof m.rate_limit_info === 'object') {
+              rateLimit = m.rate_limit_info as SDKRateLimitInfo;
+              out('rate_limit', { ...rateLimit });
             } else if (m.type === 'stream_event') {
               const ev = m.event;
               if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
@@ -150,7 +165,7 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
           if (controller.signal.aborted) return { status: 'aborted', sessionId, totalCostUsd, ...unpriced() };
           return { status: 'error', sessionId, totalCostUsd, error: errMessage(e), ...unpriced() };
         }
-      })();
+      })().then(explain);
 
       return { runId, done, abort: () => controller.abort() };
     },

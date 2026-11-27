@@ -15,6 +15,7 @@ Nobody merges except you. Heimdall never force-pushes and never pushes a default
 - `sudo apt install bubblewrap socat` (agent Bash runs in a sandbox that fails closed; without these Thor is blocked, Saga still works).
 - Clone this repo on the **Linux filesystem** (e.g. `~/projects/heimdall`), not under `/mnt/c`. File access across `/mnt/c` is very slow, so move the checkout there (`git clone` or `mv` it). Heimdall's state (`~/.heimdall`) refuses to live under `/mnt/`.
 - `npm install`
+- Claude Code installed and logged in with your Claude account: run `claude` once in the WSL shell and complete the login. Agents use that login by default (see [Authentication](#authentication)).
 
 ## GitHub token
 
@@ -37,7 +38,7 @@ Create `~/.heimdall/config.json` and lock it down. Heimdall refuses to start if 
 {
   "port": 4321,
   "githubToken": "github_pat_...",
-  "anthropicApiKey": "sk-ant-...",
+  "auth": "subscription",
   "repos": ["you/throwaway-repo"],
   "agents": {
     "saga":    { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 30 },
@@ -54,7 +55,32 @@ mkdir -p ~/.heimdall && chmod 700 ~/.heimdall
 chmod 600 ~/.heimdall/config.json
 ```
 
-Only `githubToken` and `repos` are required. `anthropicApiKey` may instead come from the `ANTHROPIC_API_KEY` environment variable. `HEIMDALL_HOME` overrides `~/.heimdall`.
+Only `githubToken` and `repos` are required. `auth` defaults to `"subscription"`, which needs no API key. `HEIMDALL_HOME` overrides `~/.heimdall`.
+
+## Authentication
+
+### Subscription (default, no API key needed)
+
+With `"auth": "subscription"` the agents are Claude Code sessions that sign in with **your Claude Code login** (your Pro/Max plan), the same as running `claude` yourself. Heimdall never passes an API key to them: `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are stripped from the agents' environment even if they are set in your shell, and `anthropicApiKey` in the config file is ignored.
+
+- Log in once: run `claude` in the WSL shell and complete the login. The login is stored in `~/.claude/.credentials.json`.
+- At start, Heimdall checks that this file exists (a local file check; no model call, no network). If it is missing, Heimdall logs a warning telling you to run `claude` once and log in, but still starts; agent runs fail until you log in.
+- The agents' Bash sandbox still denies reading `~/.claude`, so commands the agents run cannot read your login. Only the Claude Code process itself (outside that sandbox) uses it.
+
+### API key
+
+To bill the agents to an Anthropic API account instead:
+
+1. Create a key in the [Claude Console](https://console.anthropic.com/) (Settings → API keys) and set up billing (add credits or a payment method) for that organization.
+2. Set `"auth": "apiKey"` and either `"anthropicApiKey": "sk-ant-..."` in `config.json` or `ANTHROPIC_API_KEY` in the environment you start Heimdall from.
+
+Heimdall refuses to start in `apiKey` mode when neither is set. The mode can also be switched on the Settings page; switching to `apiKey` there is refused unless a key is available. The key itself is never shown by the API or the UI.
+
+### Pro usage limits
+
+On a subscription the agents share your plan's usage allowance (a rolling 5-hour window plus weekly limits) with your own Claude use. Heimdall shows the latest usage the agents reported under **Pro usage** on Home (also in `GET /api/spend` as `rateLimit`; kept in memory, so it is empty after a restart until the next run). When a run hits the limit, its task moves to `awaiting_decision` with `Pro usage limit reached — resets at …`; pick Saga or Thor once the limit has reset to continue.
+
+Opus uses the allowance fastest. To stretch it, set Forseti to Sonnet (`"forseti": { "model": "sonnet" }`, or on the Settings page). Thor's helper sub-agents run on Thor's model, so setting Thor to Sonnet covers them too.
 
 ### Per-agent model and effort
 
@@ -71,6 +97,8 @@ Heimdall logs `Heimdall watching on http://localhost:4321`. It binds `127.0.0.1`
 Heimdall only runs while supervised: it is a foreground process you start and watch, not a daemon. Stopping it (Ctrl+C) interrupts running agents; on the next start, in-flight tasks are marked interrupted and can be resumed.
 
 ## Budgets and caps
+
+Amounts come from the SDK's `total_cost_usd`, an estimate at API list prices. In subscription mode you are not billed per token, so the UI labels every amount as **≈ API-equivalent**; the caps work unchanged and act as a usage brake.
 
 - **Per-task cap** (`budgets.taskUsd`, default $5): total spend across all agent runs of a task. Each run is given only the remaining budget as its limit. When reached, the task moves to `paused_budget`; raise the cap for that task from the UI and it resumes.
 - **Daily cap** (`budgets.dailyUsd`, default $20): total spend across all tasks per local day. No new run starts once it is reached.

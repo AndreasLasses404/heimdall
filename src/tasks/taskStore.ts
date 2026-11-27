@@ -3,7 +3,7 @@ import type { Task, TaskEvent, TaskState } from './types.ts';
 
 export type StreamEvent = {
   taskId: string; runId: string; agent: 'saga' | 'thor' | 'forseti' | 'heimdall'; seq: number; ts: string;
-  kind: 'text' | 'text_delta' | 'thinking' | 'tool_use' | 'tool_result' | 'subagent' | 'blocked' | 'result' | 'error' | 'state';
+  kind: 'text' | 'text_delta' | 'thinking' | 'tool_use' | 'tool_result' | 'subagent' | 'blocked' | 'result' | 'error' | 'state' | 'rate_limit';
   payload: unknown;
 };
 

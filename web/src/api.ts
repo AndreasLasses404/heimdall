@@ -1,15 +1,19 @@
 import type { Task, TaskEvent } from '../../src/tasks/types.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import type { Issue } from '../../src/github/githubClient.ts';
-import type { HeimdallConfig } from '../../src/config/config.ts';
+import type { AuthMode, HeimdallConfig } from '../../src/config/config.ts';
+import type { RateLimitSnapshot } from '../../src/orchestrator/orchestrator.ts';
 
 export type TaskWithSpend = Task & { spend: number; spendEstimated?: boolean };
 export type Transition = { ts: string; event: string; fromState: string | null; toState: string };
 export type TaskDetail = TaskWithSpend & { transitions: Transition[] };
-export type SpendSummary = { todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number } };
-export type Settings = Pick<HeimdallConfig, 'port' | 'repos' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
+export type SpendSummary = {
+  todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number };
+  auth: AuthMode; rateLimit: RateLimitSnapshot | null;
+};
+export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'repos' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
 export type SettingsUpdate = Omit<Settings, 'port' | 'restartRequired'> & { githubToken?: string };
-export type { Task, TaskEvent, StreamEvent, Issue };
+export type { Task, TaskEvent, StreamEvent, Issue, AuthMode, RateLimitSnapshot };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {

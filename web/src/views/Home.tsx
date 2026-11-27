@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import type { SpendSummary, TaskWithSpend } from '../api.ts';
 import { useEventStream } from '../ws.ts';
-import { CostBadge, usd } from '../components/CostBadge.tsx';
+import { API_EQUIVALENT_HINT, CostBadge, money } from '../components/CostBadge.tsx';
+import { RateLimitPanel } from '../components/RateLimit.tsx';
 
 const NEEDS_YOU = new Set(['awaiting_decision', 'paused_budget', 'refinement_review']);
 const label = (t: TaskWithSpend) => t.refined?.title ?? (t.issueNumber ? `${t.repo}#${t.issueNumber}` : t.repo);
@@ -31,6 +32,7 @@ export function Home() {
   const current = tasks.filter((t) => ['building', 'reviewing', 'refining'].includes(t.state));
   const queue = tasks.filter((t) => t.state === 'queued').sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
   const needsYou = tasks.filter((t) => NEEDS_YOU.has(t.state));
+  const apiEquivalent = spend?.auth === 'subscription';
 
   const move = (i: number, d: number) => {
     const ids = queue.map((t) => t.id);
@@ -45,16 +47,19 @@ export function Home() {
       {error && <p className="error">{error}</p>}
       {spend && (
         <section className="panel">
-          <h3>Spend</h3>
-          <p>Today {usd(spend.todayUsd)} / {usd(spend.caps.dailyUsd)} &middot; Month {usd(spend.monthUsd)}</p>
+          <h3 title={apiEquivalent ? API_EQUIVALENT_HINT : undefined}>{apiEquivalent ? 'Spend (≈ API-equivalent)' : 'Spend'}</h3>
+          <p>
+            Today {money(spend.todayUsd, apiEquivalent)} / {money(spend.caps.dailyUsd, apiEquivalent)} &middot; Month {money(spend.monthUsd, apiEquivalent)}
+          </p>
         </section>
       )}
+      {spend?.rateLimit && <RateLimitPanel limit={spend.rateLimit} />}
       <section className="panel">
         <h3>Running</h3>
         {current.length === 0 && <p className="muted">Nothing running.</p>}
         {current.map((t) => (
           <div key={t.id} className="item">
-            <a href={`#/task/${t.id}`}>{label(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} />
+            <a href={`#/task/${t.id}`}>{label(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} apiEquivalent={apiEquivalent} />
             <div className="last-line">{lastLine[t.id] ?? ''}</div>
           </div>
         ))}
@@ -84,7 +89,7 @@ export function Home() {
         <h3>All tasks</h3>
         {tasks.map((t) => (
           <div key={t.id} className="item">
-            <a href={`#/task/${t.id}`}>{label(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} />
+            <a href={`#/task/${t.id}`}>{label(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} apiEquivalent={apiEquivalent} />
           </div>
         ))}
       </section>

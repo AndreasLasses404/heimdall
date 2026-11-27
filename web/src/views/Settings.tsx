@@ -33,7 +33,7 @@ export function Settings() {
       defaultAllowedDomains: lines(domains),
       perRepo: Object.fromEntries(Object.entries(perRepo).map(([k, v]) => [k, lines(v)]).filter(([, v]) => v!.length > 0)),
     };
-    api.saveSettings({ repos: s.repos, agents: s.agents, budgets: s.budgets, network, ...(token ? { githubToken: token } : {}) })
+    api.saveSettings({ auth: s.auth, repos: s.repos, agents: s.agents, budgets: s.budgets, network, ...(token ? { githubToken: token } : {}) })
       .then((saved) => { setS(saved); setToken(''); setMsg(saved.restartRequired ? 'Saved — restart Heimdall to use the new token.' : 'Saved.'); })
       .catch((e: Error) => setMsg(e.message));
   };
@@ -42,6 +42,12 @@ export function Settings() {
     <div>
       <section className="panel">
         <h2>Settings</h2>
+        <label>Agent authentication
+          <select value={s.auth} onChange={(e) => setS({ ...s, auth: e.target.value as S['auth'] })}>
+            <option value="subscription">Claude subscription (your Claude Code login)</option>
+            <option value="apiKey">API key (ANTHROPIC_API_KEY or anthropicApiKey in config.json)</option>
+          </select>
+        </label>
         <label>GitHub token (write-only)
           <input type="password" autoComplete="off" value={token} placeholder="leave blank to keep current" onChange={(e) => setToken(e.target.value)} />
         </label>

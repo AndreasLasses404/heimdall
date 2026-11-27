@@ -79,7 +79,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   });
 
   const cfg = (): HeimdallConfig => ({
-    home, port: 4321, githubToken: 'tok', repos: [REPO],
+    home, port: 4321, githubToken: 'tok', auth: 'subscription', repos: [REPO],
     agents: {
       saga: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 30 },
       thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
@@ -638,5 +638,40 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(published.some((e) => e.kind === 'blocked' && e.seq === blocked.seq && e.runId === runId)).toBe(true);
     fake.release('saga');
     await inState(t.id, 'refinement_review');
+  });
+  describe('subscription rate limits', () => {
+    const NOW = new Date('2026-11-27T10:00:00Z');
+
+    it('rateLimit() is undefined until a run reports one', () => {
+      expect(orch.rateLimit()).toBeUndefined();
+    });
+
+    it('keeps the latest rate-limit snapshot from any run, without the sub-agent flag', async () => {
+      orch = new Orchestrator({
+        cfg: cfg(), store, budget, github: gh, workspaces, runner: fake, bus, now: () => NOW,
+        preflight: () => preflightResult, log: (msg) => { logs.push(msg); },
+      });
+      fake.script('saga', ok('saga-1', reply()), [
+        { kind: 'rate_limit', payload: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4 } },
+        { kind: 'rate_limit', payload: { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.85, resetsAt: 1795000000, subagent: true } },
+      ]);
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'refinement_review');
+      expect(orch.rateLimit()).toEqual({
+        status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.85, resetsAt: 1795000000, observedAt: NOW.toISOString(),
+      });
+      expect(store.stream(t.id).filter((e) => e.kind === 'rate_limit')).toHaveLength(2);
+    });
+
+    it('a run failing on the Pro usage limit lands in awaiting_decision(error) with the readable message', async () => {
+      const error = 'Pro usage limit reached — resets at 27/11/2026, 15:00:00';
+      fake.script('saga', { status: 'error', sessionId: 'saga-1', totalCostUsd: 0, error }, [
+        { kind: 'rate_limit', payload: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1795000000 } },
+      ]);
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'awaiting_decision');
+      expect(task(t.id)).toMatchObject({ decisionReason: 'error', decisionDetail: error });
+      expect(orch.rateLimit()?.status).toBe('rejected');
+    });
   });
 });

@@ -34,14 +34,16 @@ describe('http api', () => {
   let sent: Array<{ id: string; event: TaskEvent }>;
   let saved: HeimdallConfig[];
   let failWith: Error | undefined;
+  let rateLimit: Record<string, unknown> | undefined;
+  let env: NodeJS.ProcessEnv;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-app-'));
     store = new TaskStore(openDb(join(dir, 'h.db')));
     bus = new EventBus();
-    sent = []; saved = []; failWith = undefined;
+    sent = []; saved = []; failWith = undefined; rateLimit = undefined; env = {};
     cfg = {
-      home: dir, port: 4321, githubToken: 'ghp_SECRET', anthropicApiKey: 'sk-SECRET', repos: ['o/r'],
+      home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription', anthropicApiKey: 'sk-SECRET', repos: ['o/r'],
       agents: {
         saga: { model: 'm', effort: 'high', maxTurns: 30 },
         thor: { model: 'm', effort: 'high', maxTurns: 200 },
@@ -58,12 +60,13 @@ describe('http api', () => {
         return store.get(id)!;
       },
       raiseBudget: async (id: string) => store.get(id)!,
+      rateLimit: () => rateLimit,
     } as unknown as Orchestrator;
     const github = {
       listRepos: async () => ['o/r', 'o/other'],
       listOpenIssues: async () => [{ number: 1, title: 't', body: '', url: 'u', labels: [] }],
     } as unknown as GitHubClient;
-    app = await buildApp({ cfg, orchestrator, store, budget: new Budget(store, () => cfg.budgets), github, bus, saveConfig: (c) => { saved.push(structuredClone(c)); } });
+    app = await buildApp({ cfg, orchestrator, store, budget: new Budget(store, () => cfg.budgets), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
   });
   afterEach(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -114,6 +117,52 @@ describe('http api', () => {
     expect((await put({ githubToken: 'ghp_NEW' })).json().restartRequired).toBe(true);
     expect((await put()).json().restartRequired).toBe(true); // still pending until restart
     expect((await app.inject({ method: 'GET', url: '/api/settings', headers: HOST })).json().restartRequired).toBe(true);
+  });
+
+  describe('auth mode', () => {
+    const body = () => ({ repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network });
+    const put = (extra: object) => app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body(), ...extra } });
+
+    it('settings GET exposes auth but never the API key', async () => {
+      const r = await app.inject({ method: 'GET', url: '/api/settings', headers: HOST });
+      expect(r.json().auth).toBe('subscription');
+      expect(r.json()).not.toHaveProperty('anthropicApiKey');
+      expect(r.body).not.toContain('sk-SECRET');
+    });
+
+    it('settings PUT switches auth and saves it; omitting auth keeps the current mode', async () => {
+      const r = await put({ auth: 'apiKey' });
+      expect(r.statusCode).toBe(200);
+      expect(r.json().auth).toBe('apiKey');
+      expect(r.body).not.toContain('sk-SECRET');
+      expect(cfg.auth).toBe('apiKey');
+      expect(saved.at(-1)?.auth).toBe('apiKey');
+      expect((await put({})).json().auth).toBe('apiKey');
+      expect((await put({ auth: 'subscription' })).json().auth).toBe('subscription');
+    });
+
+    it('settings PUT refuses apiKey mode when neither the file nor the env has a key', async () => {
+      delete cfg.anthropicApiKey;
+      const r = await put({ auth: 'apiKey' });
+      expect(r.statusCode).toBe(400);
+      expect(r.json().error).toMatch(/auth "apiKey" needs an API key/);
+      expect(cfg.auth).toBe('subscription');
+      expect(saved).toHaveLength(0);
+      env.ANTHROPIC_API_KEY = 'sk-env';
+      expect((await put({ auth: 'apiKey' })).statusCode).toBe(200);
+    });
+
+    it('settings PUT rejects an unknown auth mode', async () => {
+      expect((await put({ auth: 'oauth' })).statusCode).toBe(400);
+    });
+
+    it('GET /api/spend reports the auth mode and the latest rate-limit snapshot', async () => {
+      const first = (await app.inject({ method: 'GET', url: '/api/spend', headers: HOST })).json();
+      expect(first).toMatchObject({ auth: 'subscription', rateLimit: null });
+      rateLimit = { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.9, resetsAt: 1795000000, observedAt: 'x' };
+      const second = (await app.inject({ method: 'GET', url: '/api/spend', headers: HOST })).json();
+      expect(second.rateLimit).toEqual(rateLimit);
+    });
   });
 
   it('budget rejects 0 and 101', async () => {

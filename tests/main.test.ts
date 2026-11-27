@@ -9,7 +9,7 @@ import { FakeRunner } from './fakes/fakeRunner.ts';
 import { Orchestrator } from '../src/orchestrator/orchestrator.ts';
 
 const config = (dir: string): HeimdallConfig => ({
-  home: dir, port: 0, githubToken: 'ghp_x', repos: ['o/r'],
+  home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription', repos: ['o/r'],
   agents: {
     saga: { model: 'm', effort: 'high', maxTurns: 30 },
     thor: { model: 'm', effort: 'high', maxTurns: 200 },
@@ -26,7 +26,7 @@ describe('start', () => {
   it('a daily cap lowered via PUT /api/settings is enforced by the budget', async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
     const cfg = config(dir);
-    const h = await start({ cfg, github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), log: () => {} });
+    const h = await start({ cfg, github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: () => {} });
     try {
       h.store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 3, ts: new Date().toISOString() });
       expect(h.budget.check('t1').ok).toBe(true);
@@ -44,7 +44,7 @@ describe('start', () => {
 
   it('stop() aborts active agent runs before closing the server and the db (I6)', async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
-    const h = await start({ cfg: config(dir), github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), log: () => {} });
+    const h = await start({ cfg: config(dir), github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: () => {} });
     const order: string[] = [];
     const abortAll = vi.spyOn(Orchestrator.prototype, 'abortAll').mockImplementation(async () => { order.push('abortAll'); });
     const close = h.app.close.bind(h.app);
@@ -57,7 +57,7 @@ describe('start', () => {
   it('listens on an ephemeral port, serves the API, and stop() closes the server and clears the interval', async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
     const cfg: HeimdallConfig = {
-      home: dir, port: 0, githubToken: 'ghp_x', repos: ['o/r'],
+      home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription', repos: ['o/r'],
       agents: {
         saga: { model: 'm', effort: 'high', maxTurns: 30 },
         thor: { model: 'm', effort: 'high', maxTurns: 200 },
@@ -70,7 +70,7 @@ describe('start', () => {
     const clear = vi.spyOn(globalThis, 'clearInterval');
     const h = await start({
       cfg, github: new FakeGitHub(), runner: new FakeRunner(), pollIntervalMs: 60_000,
-      preflight: () => ({ ok: false, missing: ['socat'] }), log: (m) => warnings.push(m),
+      preflight: () => ({ ok: false, missing: ['socat'] }), claudeLogin: () => true, log: (m) => warnings.push(m),
     });
     expect(h.url).toMatch(/^http:\/\/localhost:\d+$/);
     const port = Number(new URL(h.url).port);
@@ -82,5 +82,34 @@ describe('start', () => {
     await h.stop();
     expect(clear).toHaveBeenCalled();
     await expect(fetch(`http://127.0.0.1:${port}/api/spend`)).rejects.toThrow();
+  });
+  describe('Claude Code login check (subscription mode)', () => {
+    const boot = async (cfg: HeimdallConfig, claudeLogin: () => boolean) => {
+      const warnings: string[] = [];
+      const h = await start({
+        cfg, github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin, log: (m) => warnings.push(m),
+      });
+      await h.stop();
+      return warnings.join('\n');
+    };
+
+    it('warns clearly but still starts when no login is detected', async () => {
+      dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+      const log = await boot(config(dir), () => false);
+      expect(log).toContain('run `claude` once and log in');
+      expect(log).toContain('Heimdall watching on');
+    });
+
+    it('stays quiet when a login is present', async () => {
+      dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+      expect(await boot(config(dir), () => true)).not.toContain('log in');
+    });
+
+    it('apiKey mode skips the login check', async () => {
+      dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+      const check = vi.fn(() => false);
+      expect(await boot({ ...config(dir), auth: 'apiKey', anthropicApiKey: 'k' }, check)).not.toContain('log in');
+      expect(check).not.toHaveBeenCalled();
+    });
   });
 });

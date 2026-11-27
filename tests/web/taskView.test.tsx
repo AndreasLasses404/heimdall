@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import type { TaskDetail } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({
-  task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(),
+  task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(),
 }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
@@ -23,6 +23,7 @@ describe('TaskView', () => {
     api.stream.mockResolvedValue([]);
     api.stop.mockResolvedValue({});
     api.decide.mockResolvedValue({});
+    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'apiKey', rateLimit: null });
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -38,5 +39,19 @@ describe('TaskView', () => {
     render(<TaskView id="t1" />);
     const thor = await screen.findByRole('button', { name: 'Thor' });
     expect((thor as HTMLButtonElement).disabled).toBe(true);
+  });
+  it('labels spend and the budget panel as API-equivalent in subscription mode', async () => {
+    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimit: null });
+    api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5 }));
+    render(<TaskView id="t1" />);
+    expect(await screen.findByText('≈$5.00 API-equivalent')).toBeTruthy();
+    expect(screen.getByText(/caps count ≈ API-equivalent dollars/)).toBeTruthy();
+  });
+
+  it('shows plain dollars in API-key mode', async () => {
+    api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5 }));
+    render(<TaskView id="t1" />);
+    expect(await screen.findByText('$5.00')).toBeTruthy();
+    expect(screen.queryByText(/API-equivalent/)).toBeNull();
   });
 });

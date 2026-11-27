@@ -49,7 +49,7 @@ describe('agent definitions', () => {
     fs.mkdirSync(path.join(root, 'tmp'));
     process.env.GITHUB_TOKEN = 'ghp_secret';
     cfg = {
-      home: path.join(root, 'home'), port: 4321, githubToken: 'ghp_secret', anthropicApiKey: 'sk-test', repos: ['acme/app'],
+      home: path.join(root, 'home'), port: 4321, githubToken: 'ghp_secret', auth: 'apiKey', anthropicApiKey: 'sk-test', repos: ['acme/app'],
       agents: {
         saga: { model: 'claude-opus-5-5', effort: 'medium', maxTurns: 30 },
         thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
@@ -186,6 +186,24 @@ describe('agent definitions', () => {
     for (const spec of all()) {
       expect(spec.options.env).not.toHaveProperty('GITHUB_TOKEN');
       expect(spec.options.env?.ANTHROPIC_API_KEY).toBe('sk-test');
+    }
+  });
+
+  it('subscription mode: no API key for the SDK, HOME kept, sandbox still denies ~/.claude', () => {
+    const saved = { key: process.env.ANTHROPIC_API_KEY, token: process.env.ANTHROPIC_AUTH_TOKEN };
+    process.env.ANTHROPIC_API_KEY = 'sk-env';
+    process.env.ANTHROPIC_AUTH_TOKEN = 'tok-env';
+    try {
+      cfg.auth = 'subscription';
+      for (const spec of all()) {
+        expect(spec.options.env).not.toHaveProperty('ANTHROPIC_API_KEY');
+        expect(spec.options.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN');
+        expect(spec.options.env?.HOME).toBe(process.env.HOME);
+        expect(spec.options.sandbox?.filesystem?.denyRead).toContain(path.join(os.homedir(), '.claude'));
+      }
+    } finally {
+      if (saved.key === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved.key;
+      if (saved.token === undefined) delete process.env.ANTHROPIC_AUTH_TOKEN; else process.env.ANTHROPIC_AUTH_TOKEN = saved.token;
     }
   });
 

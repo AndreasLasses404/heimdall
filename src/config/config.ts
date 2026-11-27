@@ -4,11 +4,15 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 
 export type AgentName = 'saga' | 'thor' | 'forseti';
+export const AUTH_MODES = ['subscription', 'apiKey'] as const;
+export type AuthMode = (typeof AUTH_MODES)[number];
 export type AgentSettings = { model: string; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; maxTurns: number };
 export type HeimdallConfig = {
   home: string;
   port: number;
   githubToken: string;
+  // 'subscription': agents use the owner's Claude Code login. 'apiKey': they use anthropicApiKey or ANTHROPIC_API_KEY.
+  auth: AuthMode;
   anthropicApiKey?: string;   // file only; env fallback resolved at use site
   repos: string[];
   agents: Record<AgentName, AgentSettings>;
@@ -24,6 +28,7 @@ const agent = z.object({ model: z.string(), effort, maxTurns: z.number().int().p
 const fileSchema = z.object({
   port: z.number().int().min(1).max(65535).optional(),
   githubToken: z.string().min(1),
+  auth: z.enum(AUTH_MODES).optional(),
   anthropicApiKey: z.string().optional(),
   repos: z.array(z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'must be "owner/name"')),
   agents: z.object({ saga: agent, thor: agent, forseti: agent }).partial().optional(),
@@ -39,6 +44,7 @@ const MODEL = 'claude-opus-5-5';
 function defaults() {
   return {
     port: 4321,
+    auth: 'subscription' as AuthMode,
     agents: {
       saga: { model: MODEL, effort: 'high', maxTurns: 30 },
       thor: { model: MODEL, effort: 'high', maxTurns: 200 },
@@ -63,6 +69,14 @@ export function heimdallHome(env: NodeJS.ProcessEnv = process.env): string {
   return home;
 }
 
+/** apiKey mode needs a key from the config file or the process env; subscription mode needs none. */
+export function apiKeyMissing(cfg: Pick<HeimdallConfig, 'auth' | 'anthropicApiKey'>, env: NodeJS.ProcessEnv): boolean {
+  return cfg.auth === 'apiKey' && !cfg.anthropicApiKey && !env.ANTHROPIC_API_KEY;
+}
+
+export const API_KEY_MISSING =
+  'auth "apiKey" needs an API key: set anthropicApiKey in config.json or ANTHROPIC_API_KEY in the environment, or use auth "subscription"';
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig {
   const home = heimdallHome(env);
   const file = join(home, 'config.json');
@@ -86,10 +100,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig
   const d = defaults();
   const agents = {} as Record<AgentName, AgentSettings>;
   for (const n of ['saga', 'thor', 'forseti'] as const) agents[n] = { ...d.agents[n], ...f.agents?.[n] };
+  const auth = f.auth ?? d.auth;
+  if (apiKeyMissing({ auth, anthropicApiKey: f.anthropicApiKey }, env)) throw new ConfigError(`Invalid config: ${API_KEY_MISSING}`);
   return {
     home,
     port: f.port ?? d.port,
     githubToken: f.githubToken,
+    auth,
     anthropicApiKey: f.anthropicApiKey,
     repos: f.repos,
     agents,

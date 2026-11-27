@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { API_KEY_MISSING, AUTH_MODES, apiKeyMissing } from '../config/config.ts';
 import type { HeimdallConfig } from '../config/config.ts';
 import type { Orchestrator } from '../orchestrator/orchestrator.ts';
 import type { TaskStore } from '../tasks/taskStore.ts';
@@ -22,6 +23,7 @@ export type AppDeps = {
   github: GitHubClient;
   bus: EventBus;
   saveConfig?: (cfg: HeimdallConfig) => void;
+  env?: NodeJS.ProcessEnv; // where apiKey mode may find ANTHROPIC_API_KEY (default process.env)
 };
 
 class NotFound extends Error {}
@@ -39,6 +41,7 @@ const createBody = z.object({
 }).strict().refine((b) => b.prompt !== undefined || b.issueNumber !== undefined, 'prompt or issueNumber is required');
 
 const settingsBody = z.object({
+  auth: z.enum(AUTH_MODES).optional(), // omitted: keep the current mode
   repos: z.array(repoName),
   agents: z.object({ saga: agent, thor: agent, forseti: agent }).strict(),
   budgets: z.object({ taskUsd: z.number().positive(), dailyUsd: z.number().positive() }).strict(),
@@ -59,7 +62,7 @@ function parse<T>(schema: z.ZodType<T>, data: unknown): T {
 // with; a token saved since then only takes effect after a restart.
 function publicSettings(cfg: HeimdallConfig, runningToken: string) {
   return {
-    port: cfg.port, repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network,
+    port: cfg.port, auth: cfg.auth, repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network,
     restartRequired: cfg.githubToken !== runningToken,
   };
 }
@@ -105,7 +108,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     need(id);
     return orchestrator.send(id, event);
   };
-  const spendSummary = () => ({ ...budget.summary(), caps: { ...cfg.budgets } });
+  // In subscription mode the amounts are API list-price equivalents, not a bill; the dashboard labels them so.
+  const spendSummary = () => ({
+    ...budget.summary(), caps: { ...cfg.budgets }, auth: cfg.auth, rateLimit: orchestrator.rateLimit() ?? null,
+  });
 
   app.get('/api/repos', async () => cfg.repos);
   app.get('/api/github/repos', async () => github.listRepos());
@@ -178,8 +184,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get('/api/settings', async () => publicSettings(cfg, runningToken));
   app.put('/api/settings', async (req) => {
-    const { githubToken, ...rest } = parse(settingsBody, req.body);
-    Object.assign(cfg, rest);
+    const { githubToken, auth = cfg.auth, ...rest } = parse(settingsBody, req.body);
+    if (apiKeyMissing({ auth, anthropicApiKey: cfg.anthropicApiKey }, deps.env ?? process.env)) throw new BadRequest(API_KEY_MISSING);
+    Object.assign(cfg, rest, { auth });
     if (githubToken !== undefined) cfg.githubToken = githubToken;
     deps.saveConfig?.(cfg);
     return publicSettings(cfg, runningToken);

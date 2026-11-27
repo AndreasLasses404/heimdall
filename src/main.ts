@@ -15,12 +15,14 @@ import { EventBus } from './events/bus.ts';
 import { Orchestrator } from './orchestrator/orchestrator.ts';
 import { buildApp } from './server/app.ts';
 import { preflight } from './guardrails/sandbox.ts';
+import { claudeLoginPresent } from './agents/claudeLogin.ts';
 
 export type StartOverrides = {
   cfg?: HeimdallConfig;
   github?: GitHubClient;
   runner?: AgentRunner;
   preflight?: typeof preflight;
+  claudeLogin?: () => boolean;
   pollIntervalMs?: number;
   log?: (message: string) => void;
 };
@@ -49,6 +51,9 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
 
   const pf = check();
   if (!pf.ok) log(`warning: sandbox prerequisites missing: ${pf.missing.join(', ')}. Saga works, but Thor is blocked until they are installed.`);
+  if (cfg.auth === 'subscription' && !(overrides.claudeLogin ?? claudeLoginPresent)()) {
+    log('warning: no Claude Code login found (~/.claude/.credentials.json). Agents authenticate with your Claude subscription: run `claude` once and log in, then start a task.');
+  }
 
   await orchestrator.boot();
   const app = await buildApp({ cfg, orchestrator, store, budget, github, bus, saveConfig });

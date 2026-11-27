@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SandboxSettings } from '@anthropic-ai/claude-agent-sdk';
+import type { HeimdallConfig } from '../config/config.ts';
 
 // Toolchains Bash commonly needs from the home dir; re-allowed for reading when they exist.
 const TOOLCHAIN_DIRS = ['.nvm', '.npm', '.cache', '.cargo', '.rustup', '.local', 'go', '.pyenv', '.bun'];
@@ -83,13 +84,21 @@ export function preflight(run: (cmd: string) => { ok: boolean } = defaultRun): {
 
 const ENV_KEYS = ['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR', 'USER', 'SHELL'] as const;
 
-// Allowlist env for the SDK process. The API key is needed by the SDK itself;
-// the sandbox's credentials config denies it to Bash.
-export function agentEnv(base: NodeJS.ProcessEnv, anthropicApiKey?: string): Record<string, string | undefined> {
+// Allowlist env for the SDK process (the Claude Code process itself is not inside the
+// Bash sandbox). HOME stays so the SDK finds the owner's Claude Code login.
+// Subscription mode never passes an API key, so the SDK uses that login; the allowlist
+// already drops ANTHROPIC_AUTH_TOKEN and any other credential var.
+// apiKey mode: the key is needed by the SDK itself; the sandbox's credentials config denies it to Bash.
+export function agentEnv(
+  base: NodeJS.ProcessEnv,
+  auth: Pick<HeimdallConfig, 'auth' | 'anthropicApiKey'>,
+): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {};
   for (const k of ENV_KEYS) if (base[k] !== undefined) env[k] = base[k];
-  const key = anthropicApiKey ?? base.ANTHROPIC_API_KEY;
-  if (key !== undefined) env.ANTHROPIC_API_KEY = key;
+  if (auth.auth === 'apiKey') {
+    const key = auth.anthropicApiKey ?? base.ANTHROPIC_API_KEY;
+    if (key !== undefined) env.ANTHROPIC_API_KEY = key;
+  }
   env.CLAUDE_AGENT_SDK_CLIENT_APP = 'heimdall/0.1';
   return env;
 }

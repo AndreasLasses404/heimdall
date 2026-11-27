@@ -57,7 +57,7 @@ function buildRun(ctx: BuildCtx, shape: AgentShape, prompt: string): RunSpec {
     maxBudgetUsd: ctx.maxBudgetUsd,
     cwd,
     // Bash may only write the workspace and tmp, so temp files and caches go to the task's tmp dir.
-    env: { ...agentEnv(process.env, cfg.anthropicApiKey), TMPDIR: ctx.tmpDir },
+    env: { ...agentEnv(process.env, cfg), TMPDIR: ctx.tmpDir },
     settingSources: [],
     permissionMode: 'dontAsk',
     systemPrompt: shape.systemPrompt,

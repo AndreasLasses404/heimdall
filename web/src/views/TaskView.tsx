@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.ts';
-import type { TaskDetail, StreamEvent } from '../api.ts';
+import type { AuthMode, TaskDetail, StreamEvent } from '../api.ts';
 import { mergeEvents, useEventStream } from '../ws.ts';
 import { CostBadge } from '../components/CostBadge.tsx';
 import { StreamPane } from '../components/StreamPane.tsx';
@@ -16,10 +16,14 @@ export function TaskView({ id }: { id: string }) {
   const [reply, setReply] = useState('');
   const [raise, setRaise] = useState('5');
   const [error, setError] = useState('');
+  const [auth, setAuth] = useState<AuthMode>();
 
   const load = useCallback(() => {
     api.task(id).then((t) => { setTask(t); setError(''); }).catch((e: Error) => setError(e.message));
   }, [id]);
+  useEffect(() => {
+    api.spend().then((s) => setAuth(s.auth)).catch((e: Error) => setError(e.message));
+  }, []);
   useEffect(() => {
     load();
     api.stream(id).then((e) => setEvents((cur) => mergeEvents(cur, e))).catch((e: Error) => setError(e.message));
@@ -35,6 +39,7 @@ export function TaskView({ id }: { id: string }) {
   if (!task) return <p>{error || 'Loading...'}</p>;
   const gh = `https://github.com/${task.repo}`;
   const stoppable = RUNNING.includes(task.state) || task.state === 'queued';
+  const apiEquivalent = auth === 'subscription';
 
   return (
     <div>
@@ -43,7 +48,7 @@ export function TaskView({ id }: { id: string }) {
         <h2>{task.refined?.title ?? task.repo}</h2>
         <p>
           <a href={gh} target="_blank" rel="noreferrer">{task.repo}</a>{' '}
-          <span className="badge">{task.state}</span> <CostBadge spend={task.spend} estimated={task.spendEstimated} />{' '}
+          <span className="badge">{task.state}</span> <CostBadge spend={task.spend} estimated={task.spendEstimated} apiEquivalent={apiEquivalent} />{' '}
           {task.issueNumber && <a href={`${gh}/issues/${task.issueNumber}`} target="_blank" rel="noreferrer">issue #{task.issueNumber}</a>}{' '}
           {task.prNumber && <a href={`${gh}/pull/${task.prNumber}`} target="_blank" rel="noreferrer">PR #{task.prNumber}</a>}{' '}
           {task.branch && <a href={`${gh}/tree/${task.branch}`} target="_blank" rel="noreferrer">{task.branch}</a>}
@@ -81,6 +86,7 @@ export function TaskView({ id }: { id: string }) {
       {task.state === 'paused_budget' && (
         <section className="panel needs-you">
           <h3>Budget paused</h3>
+          {apiEquivalent && <p className="muted">On your subscription the caps count ≈ API-equivalent dollars: a usage brake, not a bill.</p>}
           <label>Raise by $ <input type="number" min="1" step="1" value={raise} onChange={(e) => setRaise(e.target.value)} /></label>
           <div className="row">
             <button className="primary" disabled={!(Number(raise) > 0)} onClick={() => act(api.raiseBudget(id, Number(raise)))}>Raise</button>

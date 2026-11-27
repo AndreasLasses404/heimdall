@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mkdtempSync, writeFileSync, statSync, chmodSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig, saveConfig, ConfigError } from '../../src/config/config.ts';
+import { loadConfig, saveConfig, ConfigError, apiKeyMissing } from '../../src/config/config.ts';
 
 let home: string;
 let env: NodeJS.ProcessEnv;
@@ -79,5 +79,52 @@ describe('config', () => {
     expect(c.anthropicApiKey).toBeUndefined();
     saveConfig(loadConfig(e));
     expect(readFileSync(join(home, 'config.json'), 'utf8')).not.toContain('envkey');
+  });
+  describe('auth', () => {
+    it('defaults to subscription and needs no API key', () => {
+      writeCfg({ githubToken: 't', repos: [] });
+      const c = loadConfig(env);
+      expect(c.auth).toBe('subscription');
+      expect(c.anthropicApiKey).toBeUndefined();
+    });
+
+    it('apiKey mode loads with a key in the file', () => {
+      writeCfg({ githubToken: 't', repos: [], auth: 'apiKey', anthropicApiKey: 'sk-file' });
+      const c = loadConfig(env);
+      expect(c.auth).toBe('apiKey');
+      expect(c.anthropicApiKey).toBe('sk-file');
+    });
+
+    it('apiKey mode loads with ANTHROPIC_API_KEY in the env, without copying it', () => {
+      writeCfg({ githubToken: 't', repos: [], auth: 'apiKey' });
+      const c = loadConfig({ ...env, ANTHROPIC_API_KEY: 'envkey' });
+      expect(c.auth).toBe('apiKey');
+      expect(c.anthropicApiKey).toBeUndefined();
+    });
+
+    it('apiKey mode without any key is a clear ConfigError', () => {
+      writeCfg({ githubToken: 't', repos: [], auth: 'apiKey' });
+      expect(() => loadConfig(env)).toThrow(ConfigError);
+      expect(() => loadConfig(env)).toThrow(/auth "apiKey" needs an API key.*anthropicApiKey.*ANTHROPIC_API_KEY/);
+    });
+
+    it('rejects an unknown auth mode', () => {
+      writeCfg({ githubToken: 't', repos: [], auth: 'oauth' });
+      expect(() => loadConfig(env)).toThrow(/auth/);
+    });
+
+    it('saveConfig keeps the auth mode', () => {
+      writeCfg({ githubToken: 't', repos: [], auth: 'apiKey', anthropicApiKey: 'k' });
+      saveConfig(loadConfig(env));
+      expect(loadConfig(env).auth).toBe('apiKey');
+    });
+
+    it('apiKeyMissing is true only for apiKey mode without a file or env key', () => {
+      expect(apiKeyMissing({ auth: 'subscription' }, {})).toBe(false);
+      expect(apiKeyMissing({ auth: 'apiKey' }, {})).toBe(true);
+      expect(apiKeyMissing({ auth: 'apiKey', anthropicApiKey: 'k' }, {})).toBe(false);
+      expect(apiKeyMissing({ auth: 'apiKey' }, { ANTHROPIC_API_KEY: 'k' })).toBe(false);
+      expect(apiKeyMissing({ auth: 'apiKey' }, { ANTHROPIC_API_KEY: '' })).toBe(true);
+    });
   });
 });

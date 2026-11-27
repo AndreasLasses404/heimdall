@@ -177,4 +177,55 @@ describe('createSdkRunner', () => {
       expect(ok.outcome).not.toHaveProperty('usage');
     });
   });
+  describe('subscription rate limits', () => {
+    const RESETS = 1795000000; // epoch seconds
+    const limit = (info: object, parent: string | null = null) => ({
+      type: 'rate_limit_event', parent_tool_use_id: parent, session_id: 's1', uuid: 'u', rate_limit_info: info,
+    });
+    const resetText = new Date(RESETS * 1000).toLocaleString();
+
+    it('emits a rate_limit event carrying the SDK rate-limit info', async () => {
+      const info = { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.82, resetsAt: RESETS };
+      const { events, outcome } = await runWith([init, limit(info), result()]);
+      expect(events.map((e) => e.kind)).toEqual(['state', 'rate_limit', 'result']);
+      expect(events[1].payload).toEqual(info);
+      expect(outcome.status).toBe('success');
+    });
+
+    it('flags a sub-agent rate_limit event', async () => {
+      const { events } = await runWith([limit({ status: 'allowed' }, 'p1')]);
+      expect(events[0]).toEqual({ kind: 'rate_limit', payload: { status: 'allowed', subagent: true } });
+    });
+
+    it('an error result after a rejected limit becomes a readable Pro usage-limit message', async () => {
+      const { outcome } = await runWith([
+        init, limit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESETS }),
+        result({ is_error: true, result: 'Claude AI usage limit reached' }),
+      ]);
+      expect(outcome).toMatchObject({ status: 'error', error: `Pro usage limit reached — resets at ${resetText}` });
+    });
+
+    it('a crash or a missing result after a rejected limit gets the same message', async () => {
+      const rejected = limit({ status: 'rejected', resetsAt: RESETS });
+      const thrown = createSdkRunner(fakeQuery(async function* () { yield init; yield rejected; throw new Error('exit 1'); }));
+      expect(await thrown.run(spec, () => {}).done).toMatchObject({ error: `Pro usage limit reached — resets at ${resetText}` });
+      const { outcome } = await runWith([init, rejected]);
+      expect(outcome).toMatchObject({ status: 'error', error: `Pro usage limit reached — resets at ${resetText}` });
+    });
+
+    it('says the reset time is unknown when the SDK gives none', async () => {
+      const { outcome } = await runWith([init, limit({ status: 'rejected' }), result({ subtype: 'error_during_execution', is_error: true })]);
+      expect(outcome).toMatchObject({ error: 'Pro usage limit reached — resets at an unknown time' });
+    });
+
+    it('a non-rejected limit leaves the error as it was', async () => {
+      const { outcome } = await runWith([init, limit({ status: 'allowed_warning', resetsAt: RESETS }), result({ is_error: true, result: 'API Error: 529' })]);
+      expect(outcome).toMatchObject({ status: 'error', error: 'API Error: 529' });
+    });
+
+    it('a rejected limit followed by success stays a success', async () => {
+      const { outcome } = await runWith([init, limit({ status: 'rejected', resetsAt: RESETS }), limit({ status: 'allowed' }), result()]);
+      expect(outcome.status).toBe('success');
+    });
+  });
 });

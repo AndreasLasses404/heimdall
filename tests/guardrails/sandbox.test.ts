@@ -61,14 +61,29 @@ describe('buildSandbox', () => {
 });
 
 describe('agentEnv', () => {
+  const apiKey = (anthropicApiKey?: string) => ({ auth: 'apiKey' as const, anthropicApiKey });
+  const subscription = { auth: 'subscription' as const };
+
   it('drops GITHUB_TOKEN and arbitrary vars', () => {
-    const env = agentEnv({ PATH: '/bin', HOME: '/h', GITHUB_TOKEN: 'x', FOO: 'y' }, 'k');
+    const env = agentEnv({ PATH: '/bin', HOME: '/h', GITHUB_TOKEN: 'x', FOO: 'y' }, apiKey('k'));
     expect(env).toEqual({ PATH: '/bin', HOME: '/h', ANTHROPIC_API_KEY: 'k', CLAUDE_AGENT_SDK_CLIENT_APP: 'heimdall/0.1' });
   });
-  it('falls back to base ANTHROPIC_API_KEY, and omits it when neither is set', () => {
-    expect(agentEnv({ ANTHROPIC_API_KEY: 'base' }).ANTHROPIC_API_KEY).toBe('base');
-    expect(agentEnv({ ANTHROPIC_API_KEY: 'base' }, 'arg').ANTHROPIC_API_KEY).toBe('arg');
-    expect('ANTHROPIC_API_KEY' in agentEnv({})).toBe(false);
+  it('apiKey mode falls back to base ANTHROPIC_API_KEY, and omits it when neither is set', () => {
+    expect(agentEnv({ ANTHROPIC_API_KEY: 'base' }, apiKey()).ANTHROPIC_API_KEY).toBe('base');
+    expect(agentEnv({ ANTHROPIC_API_KEY: 'base' }, apiKey('arg')).ANTHROPIC_API_KEY).toBe('arg');
+    expect('ANTHROPIC_API_KEY' in agentEnv({}, apiKey())).toBe(false);
+  });
+  it('subscription mode never passes an API key or auth token, even when the file or process env has one', () => {
+    const base = { PATH: '/bin', HOME: '/h', ANTHROPIC_API_KEY: 'sk-env', ANTHROPIC_AUTH_TOKEN: 'tok' };
+    const env = agentEnv(base, { ...subscription, anthropicApiKey: 'sk-file' });
+    expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
+    expect(env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN');
+    expect(Object.values(env)).not.toContain('sk-file');
+  });
+  it('subscription mode keeps HOME so the SDK finds the Claude Code login', () => {
+    expect(agentEnv({ HOME: '/home/u', PATH: '/bin' }, subscription)).toEqual({
+      HOME: '/home/u', PATH: '/bin', CLAUDE_AGENT_SDK_CLIENT_APP: 'heimdall/0.1',
+    });
   });
 });
 

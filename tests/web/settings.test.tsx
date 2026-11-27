@@ -8,7 +8,7 @@ vi.mock('../../web/src/api.ts', () => ({ api }));
 const { Settings } = await import('../../web/src/views/Settings.tsx');
 
 const cfg: S = {
-  port: 4321, repos: ['o/r'],
+  port: 4321, auth: 'subscription', repos: ['o/r'],
   agents: {
     saga: { model: 'm', effort: 'high', maxTurns: 30 },
     thor: { model: 'm', effort: 'high', maxTurns: 200 },
@@ -39,5 +39,16 @@ describe('Settings', () => {
     render(<Settings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Saved.')).toBeTruthy();
+  });
+  it('shows the auth mode and saves a switch to API key', async () => {
+    api.saveSettings.mockResolvedValue({ ...cfg, auth: 'apiKey', restartRequired: false });
+    render(<Settings />);
+    const select = await screen.findByLabelText(/Agent authentication/);
+    expect((select as HTMLSelectElement).value).toBe('subscription');
+    fireEvent.change(select, { target: { value: 'apiKey' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ auth: 'apiKey' }));
+    expect(api.saveSettings.mock.calls[0]![0]).not.toHaveProperty('anthropicApiKey');
   });
 });
