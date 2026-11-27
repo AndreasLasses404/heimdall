@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { git } from '../../src/workspace/git.ts';
 import type { GitRunner } from '../../src/workspace/git.ts';
 import { Workspaces, branchName } from '../../src/workspace/workspaces.ts';
-import { jailAvailable } from '../fakes/jail.ts';
+import type { WorkspacesOptions } from '../../src/workspace/workspaces.ts';
+import { jailAvailable, unjailedExportBundle } from '../fakes/jail.ts';
+import { exportBundle } from '../../src/workspace/jail.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
 
@@ -20,13 +22,15 @@ describe('branchName', () => {
   });
 });
 
-// Importing Thor's work runs git inside bwrap: without it these tests skip (with a warning from ../fakes/jail.ts).
-describe.skipIf(!jailAvailable)('Workspaces', () => {
+describe('Workspaces', () => {
   let root: string;
   let home: string;
   let bare: string;
   let ws: Workspaces;
   const exists = (p: string) => stat(p).then(() => true, () => false);
+  // The import flow with the unjailed test exporter unless a test asks for the real jail (see ../fakes/jail.ts).
+  const mk = (run: GitRunner = git, opts: WorkspacesOptions = {}, token = 'tok') =>
+    new Workspaces(home, token, () => `file://${bare}`, run, { exportBundle: unjailedExportBundle, ...opts });
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'heimdall-ws-'));
@@ -39,7 +43,7 @@ describe.skipIf(!jailAvailable)('Workspaces', () => {
     await git(seed, ['add', '.']);
     await git(seed, [...ID, 'commit', '-m', 'init']);
     await git(seed, ['push', bare, 'main']);
-    ws = new Workspaces(home, 'tok-secret', () => `file://${bare}`);
+    ws = mk(git, {}, 'tok-secret');
   });
 
   afterEach(async () => {
@@ -68,7 +72,7 @@ describe.skipIf(!jailAvailable)('Workspaces', () => {
 
   it('taskWorkspace returns an existing workspace untouched: Heimdall runs no git in it', async () => {
     const calls: string[] = [];
-    const w = new Workspaces(home, 'tok', () => `file://${bare}`, (cwd, args, opts) => { calls.push(cwd); return git(cwd, args, opts); });
+    const w = mk((cwd, args, opts) => { calls.push(cwd); return git(cwd, args, opts); });
     const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
     calls.length = 0;
@@ -119,30 +123,10 @@ describe.skipIf(!jailAvailable)('Workspaces', () => {
     expect(await head(again)).toBe(accepted);
   });
 
-  it('importThorWork refuses a bundle over the size cap and leaves nothing behind (R12)', async () => {
-    const w = new Workspaces(home, 'tok', () => `file://${bare}`, git, { exportLimits: { maxBytes: 64, timeoutMs: 60_000 } });
-    const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
-    await commit(dir, 'work');
-    await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
-      .rejects.toThrow(/^Could not export Thor's work from his workspace: the bundle is larger than the 64-byte import limit$/);
-    expect(await exists(join(home, 'import', 't1'))).toBe(false);
-    expect(await exists(join(trustedOf(), '.git', 'refs', 'heads', 'heimdall', '1-x'))).toBe(false);
-  });
-
-  it('importThorWork times out on a workspace that hangs git (a FIFO at .git/HEAD) (m4)', async () => {
-    const w = new Workspaces(home, 'tok', () => `file://${bare}`, git, { exportLimits: { maxBytes: 1 << 30, timeoutMs: 500 } });
-    const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
-    await rm(join(dir, '.git', 'HEAD'));
-    execFileSync('mkfifo', [join(dir, '.git', 'HEAD')]);
-    await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
-      .rejects.toThrow(/^Could not export Thor's work from his workspace: timed out after 0\.5s$/);
-    expect(await exists(join(home, 'import', 't1'))).toBe(false);
-  });
-
   it('a workspace build that dies half-way leaves no workspace; a stale .partial is cleared (m6)', async () => {
     const dir = join(home, 'workspaces', 'acme-app', 't1');
     const failing: GitRunner = (cwd, args, opts) => (args[0] === 'checkout' ? Promise.reject(new Error('crash')) : git(cwd, args, opts));
-    const w = new Workspaces(home, 'tok', () => `file://${bare}`, failing);
+    const w = mk(failing);
     await expect(w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main')).rejects.toThrow('crash');
     expect(await exists(dir)).toBe(false);
     // As if Heimdall had crashed mid-build: a leftover .partial must not count, and is replaced.
@@ -153,6 +137,28 @@ describe.skipIf(!jailAvailable)('Workspaces', () => {
     expect(await exists(join(dir, 'junk'))).toBe(false);
     expect(await exists(`${dir}.partial`)).toBe(false);
     expect((await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim()).toBe('heimdall/1-x');
+  });
+
+  describe.skipIf(!jailAvailable)('with the real jailed exporter', () => {
+    it('importThorWork refuses a bundle over the size cap and leaves nothing behind (R12)', async () => {
+      const w = mk(git, { exportBundle, exportLimits: { maxBytes: 64, timeoutMs: 60_000 } });
+      const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await commit(dir, 'work');
+      await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
+        .rejects.toThrow(/^Could not export Thor's work from his workspace: the bundle is larger than the 64-byte import limit$/);
+      expect(await exists(join(home, 'import', 't1'))).toBe(false);
+      expect(await exists(join(trustedOf(), '.git', 'refs', 'heads', 'heimdall', '1-x'))).toBe(false);
+    });
+
+    it('importThorWork times out on a workspace that hangs git (a FIFO at .git/HEAD) (m4)', async () => {
+      const w = mk(git, { exportBundle, exportLimits: { maxBytes: 1 << 30, timeoutMs: 500 } });
+      const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await rm(join(dir, '.git', 'HEAD'));
+      execFileSync('mkfifo', [join(dir, '.git', 'HEAD')]);
+      await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
+        .rejects.toThrow(/^Could not export Thor's work from his workspace: timed out after 0\.5s$/);
+      expect(await exists(join(home, 'import', 't1'))).toBe(false);
+    });
   });
 
   it('push refuses non-heimdall branch', async () => {
@@ -166,7 +172,7 @@ describe.skipIf(!jailAvailable)('Workspaces', () => {
       calls.push({ cwd, args, token: opts?.token });
       return git(cwd, args, opts);
     };
-    const w = new Workspaces(home, 'tok', () => `file://${bare}`, spy);
+    const w = mk(spy);
     const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
     await w.importThorWork('t1', 'heimdall/1-x', 'main');

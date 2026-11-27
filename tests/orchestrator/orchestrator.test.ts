@@ -11,6 +11,7 @@ import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import { Budget } from '../../src/budget/budget.ts';
 import { EventBus } from '../../src/events/bus.ts';
 import { Workspaces } from '../../src/workspace/workspaces.ts';
+import type { WorkspacesOptions } from '../../src/workspace/workspaces.ts';
 import { git } from '../../src/workspace/git.ts';
 import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../../src/agents/runner.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
@@ -20,7 +21,9 @@ import { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { Deps } from '../../src/orchestrator/orchestrator.ts';
 import { FakeGitHub } from '../fakes/fakeGitHub.ts';
 import { FakeRunner } from '../fakes/fakeRunner.ts';
-import { jailAvailable } from '../fakes/jail.ts';
+import { jailAvailable, unjailedExportBundle } from '../fakes/jail.ts';
+import { exportBundle } from '../../src/workspace/jail.ts';
+import type { ExportLimits } from '../../src/workspace/jail.ts';
 
 const REPO = 'acme/app';
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
@@ -48,8 +51,7 @@ const callHook = (options: Options, tool: string, input: unknown): Promise<HookJ
   }, 'tu1', { signal: new AbortController().signal });
 };
 
-// Importing Thor's work runs git inside bwrap: without it these tests skip (with a warning from ../fakes/jail.ts).
-describe.skipIf(!jailAvailable)('Orchestrator', { timeout: 60_000 }, () => {
+describe('Orchestrator', { timeout: 60_000 }, () => {
   let root: string;
   let home: string;
   let bare: string;
@@ -106,6 +108,16 @@ describe.skipIf(!jailAvailable)('Orchestrator', { timeout: 60_000 }, () => {
     network: { defaultAllowedDomains: [], perRepo: {} },
   });
 
+  // Records every git call. Tests about the import flow use the unjailed fake exporter; the security tests use the jail.
+  const makeWorkspaces = (opts: WorkspacesOptions) => new Workspaces(home, 'tok', () => `file://${bare}`, (cwd, args, o) => {
+    gitCalls.push({ cwd, args, token: o?.token !== undefined });
+    return git(cwd, args, o);
+  }, opts);
+  const useJail = (limits?: ExportLimits) => {
+    workspaces = makeWorkspaces({ exportBundle, ...(limits ? { exportLimits: limits } : {}) });
+    orch = make();
+  };
+
   const make = (over: Partial<Pick<Deps, 'runner' | 'now'>> = {}): Orchestrator => {
     // Bound per test: a late closure from an earlier test must not write into this test's logs.
     const sink = logs;
@@ -132,10 +144,7 @@ describe.skipIf(!jailAvailable)('Orchestrator', { timeout: 60_000 }, () => {
     gh = new FakeGitHub();
     fake = new FakeRunner();
     gitCalls = [];
-    workspaces = new Workspaces(home, 'tok', () => `file://${bare}`, (cwd, args, opts) => {
-      gitCalls.push({ cwd, args, token: opts?.token !== undefined });
-      return git(cwd, args, opts);
-    });
+    workspaces = makeWorkspaces({ exportBundle: unjailedExportBundle });
     bus = new EventBus();
     published = [];
     bus.subscribe((ev) => { published.push(ev); });
@@ -550,7 +559,8 @@ describe.skipIf(!jailAvailable)('Orchestrator', { timeout: 60_000 }, () => {
     expect(task(id).decisionDetail).toBe('Thor made no commits');
   });
 
-  describe('R11: Heimdall never runs token-carrying git in a repo Thor can write', () => {
+  describe.skipIf(!jailAvailable)('R11: Heimdall never runs token-carrying git in a repo Thor can write', () => {
+    beforeEach(() => useJail());
     let marker: string;
     // A program Heimdall's git would run if it honoured Thor's planted config.
     const evilScript = async (dir: string, name: string, passthrough: boolean) => {
@@ -649,7 +659,8 @@ describe.skipIf(!jailAvailable)('Orchestrator', { timeout: 60_000 }, () => {
     });
   });
 
-  describe('R12: Thor\'s repo is exported only from inside a jail that cannot see other repos', () => {
+  describe.skipIf(!jailAvailable)('R12: Thor\'s repo is exported only from inside a jail that cannot see other repos', () => {
+    beforeEach(() => useJail());
     let foreign: string;
     let secretBlob: string;
     let secretCommit: string;
@@ -702,8 +713,7 @@ describe.skipIf(!jailAvailable)('Orchestrator', { timeout: 60_000 }, () => {
     }
 
     it('a workspace that hangs git (FIFO at .git/HEAD) times out the export and fails the run readably (m4)', async () => {
-      workspaces = new Workspaces(home, 'tok', () => `file://${bare}`, git, { exportLimits: { maxBytes: 1 << 30, timeoutMs: 500 } });
-      orch = make();
+      useJail({ maxBytes: 1 << 30, timeoutMs: 500 });
       thorWork = async (ws) => {
         await commitWork(ws);
         await rm(join(ws, '.git', 'HEAD'));
