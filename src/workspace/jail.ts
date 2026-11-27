@@ -51,7 +51,10 @@ const sizeLabel = (bytes: number): string => (bytes >= MB ? `${Math.round(bytes 
 
 export type BundleExporter = (repo: string, outFile: string, limits: ExportLimits) => Promise<void>;
 
-/** Write a bundle of `repo`'s HEAD to `outFile`, made by git inside the jail. Rejects with a readable reason. */
+/**
+ * Write a bundle of `repo`'s HEAD to `outFile`, made by git inside the jail. Rejects with a readable reason;
+ * settles only once both the jailed process and the output file are done (a write error kills the jail).
+ */
 export const exportBundle: BundleExporter = (repo, outFile, limits) => new Promise((resolve, reject) => {
   const child = spawn('bwrap', jailArgs(repo, ['git', '-C', repo, 'bundle', 'create', '-q', '-', 'HEAD']), {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -60,13 +63,30 @@ export const exportBundle: BundleExporter = (repo, outFile, limits) => new Promi
   let bytes = 0;
   let stderr = '';
   let failure: string | undefined;
+  let exitCode: number | null | undefined;
+  let outDone = false;
   const fail = (why: string) => {
     if (failure === undefined) failure = why;
     child.kill('SIGKILL');
   };
+  const settle = () => {
+    if (exitCode === undefined || !outDone) return;
+    if (failure === undefined && exitCode !== 0) {
+      failure = stderr.trim().split('\n').filter(Boolean).slice(-3).join('; ') || `exit code ${exitCode}`;
+    }
+    if (failure === undefined) resolve();
+    else reject(new Error(failure));
+  };
   const timer = setTimeout(() => fail(`timed out after ${limits.timeoutMs / 1000}s`), limits.timeoutMs);
 
+  out.on('error', (e) => {
+    fail(`could not write the bundle: ${e.message}`);
+    outDone = true;
+    settle();
+  });
+  out.on('finish', () => { outDone = true; settle(); });
   child.stdout.on('data', (chunk: Buffer) => {
+    if (failure !== undefined) return;
     bytes += chunk.length;
     if (bytes > limits.maxBytes) {
       fail(`the bundle is larger than the ${sizeLabel(limits.maxBytes)} import limit`);
@@ -81,12 +101,8 @@ export const exportBundle: BundleExporter = (repo, outFile, limits) => new Promi
   child.on('error', (e) => fail(e.message));
   child.on('close', (code) => {
     clearTimeout(timer);
-    out.end(() => {
-      if (failure === undefined && code !== 0) {
-        failure = stderr.trim().split('\n').filter(Boolean).slice(-3).join('; ') || `exit code ${code}`;
-      }
-      if (failure === undefined) resolve();
-      else reject(new Error(failure));
-    });
+    exitCode = code;
+    if (!out.destroyed && !out.writableEnded) out.end();
+    settle();
   });
 });
