@@ -32,6 +32,8 @@ Recommended: enable branch protection on each repo's default branch (require a P
 
 The token never enters an agent's environment or any repo an agent can write. Per task, Heimdall keeps its own clone under `~/.heimdall/trusted/<task>`, which no agent can write; it imports Thor's commits from his workspace into it, and pushes, diffs and builds Forseti's review worktree only from there.
 
+Known limitation: Heimdall's git runs with a minimal environment (`PATH`, `HOME`, `LANG`), so proxy and CA variables (`HTTPS_PROXY`, `SSL_CERT_FILE`, …) are not passed to it.
+
 ## Configuration
 
 Create `~/.heimdall/config.json` and lock it down. Heimdall refuses to start if the mode is not `0600`.
@@ -80,7 +82,7 @@ Heimdall refuses to start in `apiKey` mode when neither is set. The mode can als
 
 ### Pro usage limits
 
-On a subscription the agents share your plan's usage allowance (a rolling 5-hour window plus weekly limits) with your own Claude use. Heimdall shows the latest usage the agents reported under **Pro usage** on Home (also in `GET /api/spend` as `rateLimit`; kept in memory, so it is empty after a restart until the next run). When a run hits the limit, its task moves to `awaiting_decision` with `Pro usage limit reached — resets at …`; pick Saga or Thor once the limit has reset to continue.
+On a subscription the agents share your plan's usage allowance (a rolling 5-hour window plus weekly limits) with your own Claude use. Heimdall shows the latest usage the agents reported under **Pro usage** on Home per window, the most severe first (also in `GET /api/spend` as `rateLimits`; kept in memory, so it is empty after a restart until the next run). When a run hits the limit, its task moves to `awaiting_decision` with `Pro usage limit reached — resets at …`; pick Saga or Thor once the limit has reset to continue.
 
 Opus uses the allowance fastest. To stretch it, set Forseti to Sonnet (`"forseti": { "model": "sonnet" }`, or on the Settings page). Thor's helper sub-agents run on Thor's model, so setting Thor to Sonnet covers them too.
 

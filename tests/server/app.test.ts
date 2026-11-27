@@ -34,14 +34,14 @@ describe('http api', () => {
   let sent: Array<{ id: string; event: TaskEvent }>;
   let saved: HeimdallConfig[];
   let failWith: Error | undefined;
-  let rateLimit: Record<string, unknown> | undefined;
+  let rateLimits: Array<Record<string, unknown>>;
   let env: NodeJS.ProcessEnv;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-app-'));
     store = new TaskStore(openDb(join(dir, 'h.db')));
     bus = new EventBus();
-    sent = []; saved = []; failWith = undefined; rateLimit = undefined; env = {};
+    sent = []; saved = []; failWith = undefined; rateLimits = []; env = {};
     cfg = {
       home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription', anthropicApiKey: 'sk-SECRET', repos: ['o/r'],
       agents: {
@@ -60,7 +60,7 @@ describe('http api', () => {
         return store.get(id)!;
       },
       raiseBudget: async (id: string) => store.get(id)!,
-      rateLimit: () => rateLimit,
+      rateLimits: () => rateLimits,
     } as unknown as Orchestrator;
     const github = {
       listRepos: async () => ['o/r', 'o/other'],
@@ -156,12 +156,15 @@ describe('http api', () => {
       expect((await put({ auth: 'oauth' })).statusCode).toBe(400);
     });
 
-    it('GET /api/spend reports the auth mode and the latest rate-limit snapshot', async () => {
+    it('GET /api/spend reports the auth mode and every window\'s latest rate-limit snapshot', async () => {
       const first = (await app.inject({ method: 'GET', url: '/api/spend', headers: HOST })).json();
-      expect(first).toMatchObject({ auth: 'subscription', rateLimit: null });
-      rateLimit = { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.9, resetsAt: 1795000000, observedAt: 'x' };
+      expect(first).toMatchObject({ auth: 'subscription', rateLimits: [] });
+      rateLimits = [
+        { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1795000000, observedAt: 'x' },
+        { status: 'allowed', rateLimitType: 'seven_day', utilization: 0.2, observedAt: 'y' },
+      ];
       const second = (await app.inject({ method: 'GET', url: '/api/spend', headers: HOST })).json();
-      expect(second.rateLimit).toEqual(rateLimit);
+      expect(second.rateLimits).toEqual(rateLimits);
     });
   });
 

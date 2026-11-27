@@ -13,7 +13,7 @@ const { Home } = await import('../../web/src/views/Home.tsx');
 
 const RESETS = 1795000000;
 const spend = (over: Partial<SpendSummary> = {}): SpendSummary => ({
-  todayUsd: 1.25, monthUsd: 3.5, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimit: null, ...over,
+  todayUsd: 1.25, monthUsd: 3.5, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimits: [], ...over,
 });
 
 describe('Home', () => {
@@ -39,7 +39,7 @@ describe('Home', () => {
   it('shows the latest Pro usage snapshot', async () => {
     api.tasks.mockResolvedValue([]);
     api.spend.mockResolvedValue(spend({
-      rateLimit: { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.82, resetsAt: RESETS, observedAt: '2026-11-27T10:00:00Z' },
+      rateLimits: [{ status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.82, resetsAt: RESETS, observedAt: '2026-11-27T10:00:00Z' }],
     }));
     render(<Home />);
     expect(await screen.findByText('Pro usage')).toBeTruthy();
@@ -52,7 +52,7 @@ describe('Home', () => {
 
   it('says the limit is reached when rejected, and hides the panel without a snapshot', async () => {
     api.tasks.mockResolvedValue([]);
-    api.spend.mockResolvedValue(spend({ rateLimit: { status: 'rejected', observedAt: 'x' } }));
+    api.spend.mockResolvedValue(spend({ rateLimits: [{ status: 'rejected', observedAt: 'x' }] }));
     render(<Home />);
     expect((await screen.findByTestId('rate-limit')).textContent).toContain('Usage limit reached');
     cleanup();
@@ -60,5 +60,38 @@ describe('Home', () => {
     render(<Home />);
     await screen.findByText('Spend (≈ API-equivalent)');
     expect(screen.queryByText('Pro usage')).toBeNull();
+  });
+
+  it('shows every window, the most severe first: a rejected five_hour stays visible beside an allowed seven_day (S-m5)', async () => {
+    api.tasks.mockResolvedValue([]);
+    api.spend.mockResolvedValue(spend({
+      rateLimits: [
+        { status: 'allowed', rateLimitType: 'seven_day', utilization: 0.2, observedAt: 'y' },
+        { status: 'allowed_warning', rateLimitType: 'seven_day_opus', utilization: 0.9, observedAt: 'z' },
+        { status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESETS, observedAt: 'x' },
+      ],
+    }));
+    render(<Home />);
+    const rows = (await screen.findAllByTestId('rate-limit')).map((r) => r.textContent!);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatch(/^Usage limit reached · 5-hour window/);
+    expect(rows[1]).toMatch(/^Nearing the limit · 7-day Opus window/);
+    expect(rows[2]).toMatch(/^Within the limit · 7-day window/);
+  });
+
+  it('reads utilization above 1 as already a percentage and clamps it to 0–100 (S-m7)', async () => {
+    api.tasks.mockResolvedValue([]);
+    api.spend.mockResolvedValue(spend({
+      rateLimits: [
+        { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 82, observedAt: 'a' },
+        { status: 'rejected', rateLimitType: 'seven_day', utilization: 140, observedAt: 'b' },
+        { status: 'allowed', rateLimitType: 'overage', utilization: -0.5, observedAt: 'c' },
+      ],
+    }));
+    render(<Home />);
+    const rows = (await screen.findAllByTestId('rate-limit')).map((r) => r.textContent!);
+    expect(rows[0]).toContain('100% used');
+    expect(rows[1]).toContain('82% used');
+    expect(rows[2]).toContain('0% used');
   });
 });

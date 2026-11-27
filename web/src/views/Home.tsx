@@ -53,7 +53,7 @@ export function Home() {
           </p>
         </section>
       )}
-      {spend?.rateLimit && <RateLimitPanel limit={spend.rateLimit} />}
+      {spend && spend.rateLimits.length > 0 && <RateLimitPanel limits={spend.rateLimits} />}
       <section className="panel">
         <h3>Running</h3>
         {current.length === 0 && <p className="muted">Nothing running.</p>}

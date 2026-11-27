@@ -23,7 +23,7 @@ describe('TaskView', () => {
     api.stream.mockResolvedValue([]);
     api.stop.mockResolvedValue({});
     api.decide.mockResolvedValue({});
-    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'apiKey', rateLimit: null });
+    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'apiKey', rateLimits: [] });
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -41,7 +41,7 @@ describe('TaskView', () => {
     expect((thor as HTMLButtonElement).disabled).toBe(true);
   });
   it('labels spend and the budget panel as API-equivalent in subscription mode', async () => {
-    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimit: null });
+    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimits: [] });
     api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5 }));
     render(<TaskView id="t1" />);
     expect(await screen.findByText('≈$5.00 API-equivalent')).toBeTruthy();

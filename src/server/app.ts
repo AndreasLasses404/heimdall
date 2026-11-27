@@ -110,7 +110,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   };
   // In subscription mode the amounts are API list-price equivalents, not a bill; the dashboard labels them so.
   const spendSummary = () => ({
-    ...budget.summary(), caps: { ...cfg.budgets }, auth: cfg.auth, rateLimit: orchestrator.rateLimit() ?? null,
+    ...budget.summary(), caps: { ...cfg.budgets }, auth: cfg.auth, rateLimits: orchestrator.rateLimits(),
   });
 
   app.get('/api/repos', async () => cfg.repos);

@@ -57,12 +57,12 @@ const isAssignment = (t: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
 const basename = (t: string): string => t.slice(t.lastIndexOf('/') + 1);
 // Shell quoting and backslash escapes do not change which program runs.
 const unquote = (t: string): string => t.replace(/["'\\]/g, '');
-// A word whose value is only known at run time: variables, substitutions,
-// brace expansion and globs.
 // Does a path (as written in the command) have a `.git` component? With `globs`, a
 // glob component that can match `.git` counts too (bash expands redirection targets).
 const namesDotGit = (t: string, globs = false): boolean => unquote(t).replace(/^[a-z]+=/, '').split('/')
   .some((c) => c === '.git' || (globs && /[*?[]/.test(c) && canName(c, '.git')));
+// A word whose value is only known at run time: variables, substitutions,
+// brace expansion and globs.
 const isDynamic = (t: string): boolean => /[$`{}[\]*?]/.test(t) || t.includes(MARK);
 
 // `\<newline>` is a line continuation: the shell joins the lines.

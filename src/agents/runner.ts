@@ -97,9 +97,10 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
         return !costReported && usage.length > 0 ? { usage } : {};
       };
 
-      // An error while the subscription limit is rejecting requests is that limit, whatever the SDK's own wording.
+      // An error while the subscription limit is rejecting requests is that limit; the SDK's own wording follows it.
       const explain = (o: RunOutcome): RunOutcome =>
-        o.status === 'error' && rateLimit?.status === 'rejected' ? { ...o, error: usageLimitMessage(rateLimit.resetsAt) } : o;
+        o.status === 'error' && rateLimit?.status === 'rejected'
+          ? { ...o, error: `${usageLimitMessage(rateLimit.resetsAt)} (${o.error})` } : o;
 
       const done = (async (): Promise<RunOutcome> => {
         let final: RunOutcome | undefined;

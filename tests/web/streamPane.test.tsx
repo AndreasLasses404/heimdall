@@ -19,6 +19,16 @@ describe('StreamPane', () => {
     expect(blocks[0]!.textContent).toBe('Hello world');
   });
 
+  it('an unrendered event (rate_limit) between text deltas does not split the text block (S-m6)', () => {
+    render(<StreamPane events={[
+      ev('text_delta', { text: 'Hel' }), ev('rate_limit', { status: 'allowed', rateLimitType: 'five_hour' }), ev('text_delta', { text: 'lo' }),
+      ev('text', { text: 'Hello' }),
+    ]} />);
+    const blocks = screen.getAllByTestId('text-block');
+    expect(blocks.map((b) => b.textContent)).toEqual(['Hello']);
+    expect(screen.getAllByTestId('event')).toHaveLength(1);
+  });
+
   it('marks an estimated run cost with ≈', () => {
     render(<StreamPane events={[ev('result', { subtype: 'estimated', total_cost_usd: 0.6, estimated: true })]} />);
     expect(screen.getByText(/≈\$0\.60/)).toBeTruthy();

@@ -202,20 +202,23 @@ describe('createSdkRunner', () => {
         init, limit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESETS }),
         result({ is_error: true, result: 'Claude AI usage limit reached' }),
       ]);
-      expect(outcome).toMatchObject({ status: 'error', error: `Pro usage limit reached — resets at ${resetText}` });
+      expect(outcome).toMatchObject({ status: 'error', error: `Pro usage limit reached — resets at ${resetText} (Claude AI usage limit reached)` });
     });
 
     it('a crash or a missing result after a rejected limit gets the same message', async () => {
       const rejected = limit({ status: 'rejected', resetsAt: RESETS });
       const thrown = createSdkRunner(fakeQuery(async function* () { yield init; yield rejected; throw new Error('exit 1'); }));
-      expect(await thrown.run(spec, () => {}).done).toMatchObject({ error: `Pro usage limit reached — resets at ${resetText}` });
+      const crashed = await thrown.run(spec, () => {}).done;
+      expect(crashed).toMatchObject({ error: `Pro usage limit reached — resets at ${resetText} (exit 1)` });
       const { outcome } = await runWith([init, rejected]);
-      expect(outcome).toMatchObject({ status: 'error', error: `Pro usage limit reached — resets at ${resetText}` });
+      expect(outcome).toMatchObject({ status: 'error' });
+      // The SDK's own error is kept after the readable message.
+      expect(outcome.status === 'error' && outcome.error).toMatch(new RegExp(`^Pro usage limit reached — resets at ${resetText.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} \\(.+\\)$`));
     });
 
     it('says the reset time is unknown when the SDK gives none', async () => {
       const { outcome } = await runWith([init, limit({ status: 'rejected' }), result({ subtype: 'error_during_execution', is_error: true })]);
-      expect(outcome).toMatchObject({ error: 'Pro usage limit reached — resets at an unknown time' });
+      expect(outcome.status === 'error' && outcome.error).toMatch(/^Pro usage limit reached — resets at an unknown time \(.+\)$/);
     });
 
     it('a non-rejected limit leaves the error as it was', async () => {

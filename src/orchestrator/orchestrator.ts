@@ -21,7 +21,7 @@ export type Deps = {
   log?: (message: string) => void;
 };
 
-/** The latest claude.ai subscription rate-limit info any run reported, and when Heimdall saw it. */
+/** The latest claude.ai subscription rate-limit info any run reported for one window, and when Heimdall saw it. */
 export type RateLimitSnapshot = SDKRateLimitInfo & { observedAt: string };
 
 type Agent = RunSpec['agent'];
@@ -73,7 +73,8 @@ export class Orchestrator {
   private issueContexts = new Map<string, Issue>();
   private dispatching = false;
   private dispatchAgain = false;
-  private latestRateLimit: RateLimitSnapshot | undefined;
+  // Latest snapshot per rate-limit window, so an allowed seven_day never hides a rejected five_hour.
+  private rateLimitsByWindow = new Map<string, RateLimitSnapshot>();
 
   constructor(deps: Deps) {
     this.cfg = deps.cfg;
@@ -153,9 +154,9 @@ export class Orchestrator {
     await Promise.allSettled([...this.finishing]);
   }
 
-  /** In memory only: a restart forgets it until the next run reports one. */
-  rateLimit(): RateLimitSnapshot | undefined {
-    return this.latestRateLimit;
+  /** The latest snapshot of every window seen. In memory only: a restart forgets them until runs report again. */
+  rateLimits(): RateLimitSnapshot[] {
+    return [...this.rateLimitsByWindow.values()];
   }
 
   activeRun(taskId: string): { runId: string } | undefined {
@@ -403,7 +404,7 @@ export class Orchestrator {
   private noteRateLimit(payload: unknown): void {
     if (typeof payload !== 'object' || payload === null) return;
     const { subagent: _subagent, ...info } = payload as SDKRateLimitInfo & { subagent?: boolean };
-    this.latestRateLimit = { ...info, observedAt: this.iso() };
+    this.rateLimitsByWindow.set(info.rateLimitType ?? 'unknown', { ...info, observedAt: this.iso() });
   }
 
   private recordCost(taskId: string, agent: Agent, runId: string, outcome: RunOutcome): void {

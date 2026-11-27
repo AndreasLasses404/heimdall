@@ -790,11 +790,11 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   describe('subscription rate limits', () => {
     const NOW = new Date('2026-11-27T10:00:00Z');
 
-    it('rateLimit() is undefined until a run reports one', () => {
-      expect(orch.rateLimit()).toBeUndefined();
+    it('rateLimits() is empty until a run reports one', () => {
+      expect(orch.rateLimits()).toEqual([]);
     });
 
-    it('keeps the latest rate-limit snapshot from any run, without the sub-agent flag', async () => {
+    it('keeps the latest rate-limit snapshot of a window from any run, without the sub-agent flag', async () => {
       orch = make({ now: () => NOW });
       fake.script('saga', ok('saga-1', reply()), [
         { kind: 'rate_limit', payload: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4 } },
@@ -802,9 +802,9 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       ]);
       const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
       await inState(t.id, 'refinement_review');
-      expect(orch.rateLimit()).toEqual({
+      expect(orch.rateLimits()).toEqual([{
         status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.85, resetsAt: 1795000000, observedAt: NOW.toISOString(),
-      });
+      }]);
       expect(store.stream(t.id).filter((e) => e.kind === 'rate_limit')).toHaveLength(2);
     });
 
@@ -816,7 +816,17 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
       await inState(t.id, 'awaiting_decision');
       expect(task(t.id)).toMatchObject({ decisionReason: 'error', decisionDetail: error });
-      expect(orch.rateLimit()?.status).toBe('rejected');
+      expect(orch.rateLimits().map((l) => l.status)).toEqual(['rejected']);
+    });
+
+    it('keeps the latest snapshot per window: an allowed seven_day after a rejected five_hour keeps the rejection (S-m5)', async () => {
+      fake.script('saga', ok('saga-1', reply()), [
+        { kind: 'rate_limit', payload: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1795000000 } },
+        { kind: 'rate_limit', payload: { status: 'allowed', rateLimitType: 'seven_day', utilization: 0.2 } },
+      ]);
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'refinement_review');
+      expect(orch.rateLimits().map((l) => [l.rateLimitType, l.status])).toEqual([['five_hour', 'rejected'], ['seven_day', 'allowed']]);
     });
   });
 });

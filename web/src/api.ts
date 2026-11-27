@@ -9,7 +9,7 @@ export type Transition = { ts: string; event: string; fromState: string | null; 
 export type TaskDetail = TaskWithSpend & { transitions: Transition[] };
 export type SpendSummary = {
   todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number };
-  auth: AuthMode; rateLimit: RateLimitSnapshot | null;
+  auth: AuthMode; rateLimits: RateLimitSnapshot[];
 };
 export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'repos' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
 export type SettingsUpdate = Omit<Settings, 'port' | 'restartRequired'> & { githubToken?: string };

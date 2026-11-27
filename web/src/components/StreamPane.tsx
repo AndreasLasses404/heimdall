@@ -4,6 +4,9 @@ import type { StreamEvent } from '../../../src/tasks/taskStore.ts';
 
 type Item = { key: string; sub: boolean; node: ReactNode };
 
+// Kinds toItems renders (besides text_delta). Anything else (e.g. rate_limit) is skipped without ending a text block.
+const RENDERED = new Set<StreamEvent['kind']>(['text', 'thinking', 'tool_use', 'tool_result', 'blocked', 'error', 'result', 'state']);
+
 const payloadOf = (e: StreamEvent) => (e.payload ?? {}) as Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined ? '' : JSON.stringify(v));
 
@@ -32,6 +35,7 @@ function toItems(events: StreamEvent[]): Item[] {
       else { flush(); delta = { key, sub, text: str(p.text) }; }
       continue;
     }
+    if (!RENDERED.has(e.kind)) continue;
     flush();
     if (e.kind === 'text') {
       const text = str(p.text);
