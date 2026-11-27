@@ -11,7 +11,7 @@ export const jailAvailable: boolean = !forcedOff && spawnSync('bwrap', ['--unsha
 }).status === 0;
 
 export const JAIL_SKIP_MESSAGE = 'SKIPPED: bwrap with user namespaces is unavailable here (or HEIMDALL_TEST_NO_JAIL=1); the jail-dependent tests do not run';
-if (!jailAvailable) console.warn(JAIL_SKIP_MESSAGE);
+if (!jailAvailable) process.stderr.write(`\n${JAIL_SKIP_MESSAGE}\n`);
 
 /**
  * Test-only stand-in for the jailed exporter: plain, UNJAILED `git bundle create`. For tests about the import
