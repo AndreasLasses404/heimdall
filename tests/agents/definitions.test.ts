@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -186,6 +187,37 @@ describe('agent definitions', () => {
     for (const spec of all()) {
       expect(spec.options.env).not.toHaveProperty('GITHUB_TOKEN');
       expect(spec.options.env?.ANTHROPIC_API_KEY).toBe('sk-test');
+    }
+  });
+
+  it("Thor's Bash can commit without ~/.gitconfig or a writable .git/config: identity comes from the env (I-NEW1)", () => {
+    const env = buildThorRun(ctx).options.env!;
+    expect(env).toMatchObject({
+      GIT_AUTHOR_NAME: 'Heimdall Thor', GIT_AUTHOR_EMAIL: 'thor@heimdall.local',
+      GIT_COMMITTER_NAME: 'Heimdall Thor', GIT_COMMITTER_EMAIL: 'thor@heimdall.local',
+    });
+    // As inside the sandbox: no global or system git config, nothing set in the repo.
+    const repo = path.join(root, 'ws');
+    const run = (...args: string[]) => execFileSync('git', args, {
+      cwd: repo, stdio: 'pipe', encoding: 'utf8',
+      env: { ...env, HOME: path.join(root, 'tmp'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+    });
+    run('init', '-q');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
+    run('add', '.');
+    run('commit', '-qm', 'work');
+    expect(run('log', '-1', '--format=%an <%ae> / %cn <%ce>').trim())
+      .toBe('Heimdall Thor <thor@heimdall.local> / Heimdall Thor <thor@heimdall.local>');
+  });
+
+  it('apiKey mode: an empty anthropicApiKey in the file falls back to ANTHROPIC_API_KEY (S-m2)', () => {
+    const saved = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = 'sk-env';
+    try {
+      ctx = { ...ctx, cfg: { ...cfg, anthropicApiKey: '' } };
+      for (const spec of all()) expect(spec.options.env?.ANTHROPIC_API_KEY).toBe('sk-env');
+    } finally {
+      if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved;
     }
   });
 

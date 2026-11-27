@@ -84,11 +84,16 @@ export function preflight(run: (cmd: string) => { ok: boolean } = defaultRun): {
 
 const ENV_KEYS = ['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR', 'USER', 'SHELL'] as const;
 
+// The sandbox denies ~/.gitconfig and keeps .git/config read-only, so agents' git commits need an identity from the env.
+const GIT_NAME = 'Heimdall Thor';
+const GIT_EMAIL = 'thor@heimdall.local';
+
 // Allowlist env for the SDK process (the Claude Code process itself is not inside the
 // Bash sandbox). HOME stays so the SDK finds the owner's Claude Code login.
 // Subscription mode never passes an API key, so the SDK uses that login; the allowlist
 // already drops ANTHROPIC_AUTH_TOKEN and any other credential var.
 // apiKey mode: the key is needed by the SDK itself; the sandbox's credentials config denies it to Bash.
+// An empty anthropicApiKey counts as unset, as in apiKeyMissing.
 export function agentEnv(
   base: NodeJS.ProcessEnv,
   auth: Pick<HeimdallConfig, 'auth' | 'anthropicApiKey'>,
@@ -96,9 +101,11 @@ export function agentEnv(
   const env: Record<string, string | undefined> = {};
   for (const k of ENV_KEYS) if (base[k] !== undefined) env[k] = base[k];
   if (auth.auth === 'apiKey') {
-    const key = auth.anthropicApiKey ?? base.ANTHROPIC_API_KEY;
-    if (key !== undefined) env.ANTHROPIC_API_KEY = key;
+    const key = auth.anthropicApiKey || base.ANTHROPIC_API_KEY;
+    if (key) env.ANTHROPIC_API_KEY = key;
   }
+  env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = GIT_NAME;
+  env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = GIT_EMAIL;
   env.CLAUDE_AGENT_SDK_CLIENT_APP = 'heimdall/0.1';
   return env;
 }
