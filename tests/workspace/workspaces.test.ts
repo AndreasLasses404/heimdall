@@ -96,9 +96,14 @@ describe('Workspaces', () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'first');
     await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    const accepted = await head(trustedOf(), 'refs/heads/heimdall/1-x');
     await git(dir, ['reset', '-q', '--hard', 'origin/main']);
     await commit(dir, 'rewritten');
     await expect(ws.importThorWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(/^Thor's work rewrites heimdall\/1-x: /);
+    // The rejected HEAD is never what Heimdall pushes, diffs or reviews.
+    expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(accepted);
+    expect(await ws.reviewDiff('t1')).toContain('+first');
+    expect(await ws.reviewDiff('t1')).not.toContain('rewritten');
   });
 
   it('a new workspace for a branch with accepted work starts from that work', async () => {

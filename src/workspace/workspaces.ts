@@ -13,8 +13,10 @@ export type ReviewWorktree = { path: string; gitDir: string };
 
 const defaultRemoteUrl: RemoteUrl = (repo) => `https://github.com/${repo}.git`;
 
-// Refs in the trusted clone. BASE_REF is the base the task's work must build on; THOR_REF is Thor's latest imported HEAD.
+// Refs in the trusted clone. BASE_REF is the base the task's work must build on; INCOMING_REF is Thor's HEAD
+// as fetched, before it is checked; THOR_REF is his latest accepted HEAD.
 const BASE_REF = 'refs/heimdall/base';
+const INCOMING_REF = 'refs/heimdall/incoming';
 const THOR_REF = 'refs/heimdall/thor';
 // Local fetches between Heimdall's own repos and Thor's workspace.
 const FILE_PROTOCOL = ['-c', 'protocol.file.allow=always'];
@@ -171,16 +173,17 @@ export class Workspaces {
     const trusted = await this.requireTrusted(taskId);
     const ws = await this.findTaskDir(taskId);
     if (!ws) throw new Error(`no workspace for task "${taskId}"`);
-    await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(ws), `+HEAD:${THOR_REF}`]);
-    const head = (await this.local(trusted, ['rev-parse', '--short', THOR_REF])).stdout.trim();
-    if (!(await this.isAncestor(trusted, BASE_REF, THOR_REF))) {
+    await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(ws), `+HEAD:${INCOMING_REF}`]);
+    const head = (await this.local(trusted, ['rev-parse', '--short', INCOMING_REF])).stdout.trim();
+    if (!(await this.isAncestor(trusted, BASE_REF, INCOMING_REF))) {
       throw new Error(`Thor's work does not build on ${base}: his HEAD ${head} does not descend from the task's base commit`);
     }
     const accepted = `refs/heads/${branch}`;
-    if ((await this.hasRef(trusted, accepted)) && !(await this.isAncestor(trusted, accepted, THOR_REF))) {
+    if ((await this.hasRef(trusted, accepted)) && !(await this.isAncestor(trusted, accepted, INCOMING_REF))) {
       throw new Error(`Thor's work rewrites ${branch}: his HEAD ${head} does not descend from the branch's earlier commits`);
     }
-    await this.local(trusted, ['update-ref', accepted, THOR_REF]);
+    await this.local(trusted, ['update-ref', accepted, INCOMING_REF]);
+    await this.local(trusted, ['update-ref', THOR_REF, INCOMING_REF]);
   }
 
   /** Does Thor's imported work have commits beyond the task's base? */
