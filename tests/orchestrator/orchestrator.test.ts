@@ -68,6 +68,8 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   let thorWork: ((cwd: string) => Promise<void>) | undefined;
   // gitCalls.length when the latest Thor run started.
   let thorStartedAt = 0;
+  // Work still running, so a test (and afterEach) can wait for it instead of racing it.
+  let pendingWork: Set<Promise<unknown>>;
   let commitN = 0;
   const commitWork = async (cwd: string, files: Record<string, string> = {}) => {
     const name = `work-${++commitN}.txt`;
@@ -76,6 +78,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     await git(cwd, ['add', '.']);
     await git(cwd, [...ID, 'commit', '-m', name]);
   };
+  const drainWork = () => Promise.allSettled([...pendingWork]);
   const committingRunner = (inner: AgentRunner): AgentRunner => ({
     run(spec: RunSpec, emit: EmitFn) {
       const h = inner.run(spec, emit);
@@ -84,6 +87,8 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       const doWork = thorWork;
       if (!doWork) return h;
       const work = doWork(spec.options.cwd!);
+      pendingWork.add(work);
+      void work.finally(() => pendingWork.delete(work)).catch(() => {});
       return { runId: h.runId, abort: h.abort, done: work.then(() => h.done) };
     },
   });
@@ -100,9 +105,11 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   });
 
   const make = (over: Partial<Pick<Deps, 'runner' | 'now'>> = {}): Orchestrator => {
+    // Bound per test: a late closure from an earlier test must not write into this test's logs.
+    const sink = logs;
     const deps: Deps = {
       cfg: cfg(), store, budget, github: gh, workspaces, runner: committingRunner(over.runner ?? fake), bus,
-      preflight: () => preflightResult, log: (msg) => { logs.push(msg); }, ...(over.now ? { now: over.now } : {}),
+      preflight: () => preflightResult, log: (msg) => { sink.push(msg); }, ...(over.now ? { now: over.now } : {}),
     };
     return new Orchestrator(deps);
   };
@@ -132,12 +139,15 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     bus.subscribe((ev) => { published.push(ev); });
     logs = [];
     thorWork = (cwd) => commitWork(cwd);
+    pendingWork = new Set();
     preflightResult = { ok: true };
     orch = make();
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await orch.abortAll();
+    await drainWork();
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
 
   const task = (id: string): Task => store.get(id)!;
@@ -467,6 +477,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     await orch.send(id, { type: 'owner_decision', choice: 'thor' });
     await until(() => specs('thor').length === 2);
     expect(specs('thor')[1].options.resume).toBe('thor-early');
+    fake.release('thor'); // the first run was never aborted (boot-only "interrupted"); let it end with the test
   });
 
   it("Forseti's and sub-agents' init session ids are not persisted (I8)", async () => {
@@ -677,12 +688,14 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     store.save({ ...base, id: 'q', state: 'queued', refined, issueNumber: issue.number }, { type: 'created' });
     fake.script('thor', ok('thor-q', report), [], { hold: true });
 
-    await make().boot();
+    orch = make();
+    await orch.boot();
     for (const t of running) {
       expect(task(t.id).state).toBe('awaiting_decision');
       expect(task(t.id).decisionReason).toBe('interrupted');
     }
     await until(() => specs('thor').length === 1);
+    await drainWork(); // Thor's commit must not outlive the test
     expect(task('q').state).toBe('building');
   });
 
@@ -696,6 +709,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     fake.script('thor', ok('thor-1', report), [], { hold: true });
     const good = await handOff();
     await until(() => specs('thor').length === 1);
+    await drainWork(); // Thor's commit must not outlive the test
     expect(specs('thor')[0].taskId).toBe(good);
     expect(task(good).state).toBe('building');
     expect(task('bad').state).toBe('awaiting_decision');
