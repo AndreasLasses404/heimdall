@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, renameSync } from 'node:fs';
+import { cpSync, existsSync, renameSync, symlinkSync } from 'node:fs';
 import { appendFile, mkdtemp, rm, writeFile, stat, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -20,6 +20,7 @@ import { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { Deps } from '../../src/orchestrator/orchestrator.ts';
 import { FakeGitHub } from '../fakes/fakeGitHub.ts';
 import { FakeRunner } from '../fakes/fakeRunner.ts';
+import { jailAvailable } from '../fakes/jail.ts';
 
 const REPO = 'acme/app';
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
@@ -47,7 +48,8 @@ const callHook = (options: Options, tool: string, input: unknown): Promise<HookJ
   }, 'tu1', { signal: new AbortController().signal });
 };
 
-describe('Orchestrator', { timeout: 60_000 }, () => {
+// Importing Thor's work runs git inside bwrap: without it these tests skip (with a warning from ../fakes/jail.ts).
+describe.skipIf(!jailAvailable)('Orchestrator', { timeout: 60_000 }, () => {
   let root: string;
   let home: string;
   let bare: string;
@@ -604,7 +606,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(existsSync(marker)).toBe(true);
     };
 
-    it('a planted .git/commondir pointing at an evil config in tmp is never honoured', async () => {
+    it('a planted .git/commondir pointing at an evil config in tmp is never honoured: the export fails closed', async () => {
       thorWork = async (ws) => {
         await commitWork(ws, { '.gitattributes': '* filter=evil\n' });
         const evil = join(thorTmp(ws), 'evil-common');
@@ -612,8 +614,13 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
         await appendFile(join(evil, 'config'), await evilConfig(thorTmp(ws)));
         await writeFile(join(ws, '.git', 'commondir'), `${evil}\n`);
       };
-      const id = await approveRun();
-      await assertPushedFromTrusted(id);
+      fake.script('thor', ok('thor-1', report));
+      const id = await handOff();
+      await inState(id, 'awaiting_decision');
+      expect(task(id).decisionDetail).toMatch(/^Could not export Thor's work from his workspace: /);
+      expect(existsSync(marker)).toBe(false);
+      expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
+      expect(tokenCallsOutsideTrusted()).toEqual([]);
     });
 
     it('a renamed .git replaced by one with an evil config is never honoured', async () => {
@@ -639,6 +646,89 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(task(id).decisionDetail).toMatch(/^Thor's work does not build on main: /);
       expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
       expect(callsOf('openPr')).toHaveLength(0);
+    });
+  });
+
+  describe('R12: Thor\'s repo is exported only from inside a jail that cannot see other repos', () => {
+    let foreign: string;
+    let secretBlob: string;
+    let secretCommit: string;
+    beforeEach(async () => {
+      // Another repo on disk Thor cannot read; he knows (or guesses) hashes in it.
+      foreign = join(root, 'foreign');
+      await git(root, ['init', '-q', '-b', 'main', foreign]);
+      await writeFile(join(foreign, 'secret.txt'), 'top secret\n');
+      await git(foreign, ['add', '.']);
+      await git(foreign, [...ID, 'commit', '-qm', 'foreign secret']);
+      secretBlob = (await git(foreign, ['rev-parse', 'HEAD:secret.txt'])).stdout.trim();
+      secretCommit = (await git(foreign, ['rev-parse', 'HEAD'])).stdout.trim();
+    });
+    const has = (dir: string, oid: string) => git(dir, ['cat-file', '-e', oid]).then(() => true, () => false);
+
+    const attacks: Array<[string, (ws: string) => Promise<void>, () => string]> = [
+      ['objects/info/alternates → a foreign repo, with a foreign blob in his tree', async (ws) => {
+        await writeFile(join(ws, '.git', 'objects', 'info', 'alternates'), `${join(foreign, '.git', 'objects')}\n`);
+        await git(ws, ['update-index', '--add', '--cacheinfo', `100644,${secretBlob},stolen.txt`]);
+        await git(ws, [...ID, 'commit', '-qm', 'steal']);
+      }, () => secretBlob],
+      ['.git as a gitfile → a foreign repo', async (ws) => {
+        await rm(join(ws, '.git'), { recursive: true, force: true });
+        await writeFile(join(ws, '.git'), `gitdir: ${join(foreign, '.git')}\n`);
+      }, () => secretCommit],
+      ['.git as a symlink → a foreign repo', async (ws) => {
+        await rm(join(ws, '.git'), { recursive: true, force: true });
+        symlinkSync(join(foreign, '.git'), join(ws, '.git'));
+      }, () => secretCommit],
+      ['.git/commondir → a foreign repo', async (ws) => {
+        await writeFile(join(ws, '.git', 'commondir'), `${join(foreign, '.git')}\n`);
+      }, () => secretCommit],
+    ];
+
+    for (const [name, plant, secret] of attacks) {
+      it(`${name}: nothing foreign reaches the trusted clone or the quarantine; the run fails readably`, async () => {
+        thorWork = async (ws) => { await commitWork(ws); await plant(ws); };
+        fake.script('thor', ok('thor-1', report));
+        const id = await handOff();
+        await inState(id, 'awaiting_decision');
+        expect(task(id).decisionReason).toBe('error');
+        expect(task(id).decisionDetail).toMatch(/^Could not export Thor's work from his workspace: .+/);
+        expect(await has(trustedDir(id), secret())).toBe(false);
+        expect(await exists(join(home, 'import', id))).toBe(false); // the quarantine is gone, with whatever it held
+        expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
+        expect(callsOf('openPr')).toHaveLength(0);
+        // Unjailed git in his workspace would have reached the foreign object.
+        expect(await has(workspaceDir(id), secret())).toBe(true);
+      });
+    }
+
+    it('a workspace that hangs git (FIFO at .git/HEAD) times out the export and fails the run readably (m4)', async () => {
+      workspaces = new Workspaces(home, 'tok', () => `file://${bare}`, git, { exportLimits: { maxBytes: 1 << 30, timeoutMs: 500 } });
+      orch = make();
+      thorWork = async (ws) => {
+        await commitWork(ws);
+        await rm(join(ws, '.git', 'HEAD'));
+        execFileSync('mkfifo', [join(ws, '.git', 'HEAD')]);
+      };
+      fake.script('thor', ok('thor-1', report));
+      const id = await handOff();
+      await inState(id, 'awaiting_decision');
+      expect(task(id).decisionDetail).toBe("Could not export Thor's work from his workspace: timed out after 0.5s");
+      expect(callsOf('openPr')).toHaveLength(0);
+    });
+
+    it('Heimdall runs no git as itself against Thor\'s workspace after his run starts', async () => {
+      const id = await (async () => {
+        fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('approve')));
+        const t = await handOff();
+        await until(() => task(t).state === 'approved' && prs()[0]?.reviews.length === 1);
+        return t;
+      })();
+      const after = gitCalls.slice(thorStartedAt);
+      expect(after.filter((c) => c.cwd.startsWith(workspaceDir(id)) || c.args.some((a) => a.includes(workspaceDir(id))))).toEqual([]);
+      expect(await exists(join(home, 'import', id))).toBe(false);
+      // The trusted clone holds only accepted work: no scratch refs.
+      expect((await git(trustedDir(id), ['for-each-ref', '--format=%(refname)', 'refs/heimdall/'])).stdout.trim().split('\n').sort())
+        .toEqual(['refs/heimdall/base', 'refs/heimdall/thor']);
     });
   });
 

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { assertHeimdallBranch } from '../github/githubClient.ts';
 import { git as defaultGit } from './git.ts';
 import type { GitRunner } from './git.ts';
+import { DEFAULT_EXPORT_LIMITS, exportBundle as defaultExportBundle } from './jail.ts';
+import type { BundleExporter, ExportLimits } from './jail.ts';
 
 export type RemoteUrl = (repo: string) => string;
 
@@ -13,8 +15,8 @@ export type ReviewWorktree = { path: string; gitDir: string };
 
 const defaultRemoteUrl: RemoteUrl = (repo) => `https://github.com/${repo}.git`;
 
-// Refs in the trusted clone. BASE_REF is the base the task's work must build on; INCOMING_REF is Thor's HEAD
-// as fetched, before it is checked; THOR_REF is his latest accepted HEAD.
+// BASE_REF is the base the task's work must build on; THOR_REF is Thor's latest accepted HEAD (both in the
+// trusted clone). INCOMING_REF is Thor's exported HEAD, held only in the per-import quarantine repo.
 const BASE_REF = 'refs/heimdall/base';
 const INCOMING_REF = 'refs/heimdall/incoming';
 const THOR_REF = 'refs/heimdall/thor';
@@ -48,23 +50,34 @@ export function branchName(issueNumber: number, title: string): string {
   return `heimdall/${issueNumber}-${slug}`;
 }
 
+export type WorkspacesOptions = { exportBundle?: BundleExporter; exportLimits?: ExportLimits };
+
 /**
  * Per task, Heimdall keeps a TRUSTED clone (`<home>/trusted/<taskId>`) that no agent can write, and gives
  * Thor a scratch workspace made from it. Thor's workspace is untrusted: after Thor has touched it Heimdall
- * runs no git in it; it only fetches Thor's HEAD out of it (upload-pack is safe against an untrusted repo).
- * Every token-carrying git call, the push, the review diff and Forseti's worktree use the trusted clone.
+ * never runs git as itself against it. Thor's HEAD leaves it only as a bundle made by git inside a bwrap
+ * jail that sees nothing but the workspace, is checked in a quarantine repo, and only an accepted commit
+ * reaches the trusted clone. Every token-carrying git call, the push, the review diff and Forseti's
+ * worktree use the trusted clone.
  */
 export class Workspaces {
   private home: string;
   private token: string;
   private remoteUrl: RemoteUrl;
   private run: GitRunner;
+  private exportBundle: BundleExporter;
+  private exportLimits: ExportLimits;
 
-  constructor(home: string, token: string, remoteUrl: RemoteUrl = defaultRemoteUrl, run: GitRunner = defaultGit) {
+  constructor(
+    home: string, token: string, remoteUrl: RemoteUrl = defaultRemoteUrl, run: GitRunner = defaultGit,
+    opts: WorkspacesOptions = {},
+  ) {
     this.home = home;
     this.token = token;
     this.remoteUrl = remoteUrl;
     this.run = run;
+    this.exportBundle = opts.exportBundle ?? defaultExportBundle;
+    this.exportLimits = opts.exportLimits ?? DEFAULT_EXPORT_LIMITS;
   }
 
   /** Talks to GitHub: carries the token (in the child env only). Only ever run in Heimdall's own repos. */
@@ -168,22 +181,45 @@ export class Workspaces {
   /**
    * Import Thor's HEAD into the trusted clone as `branch`. Thor's work must build on the task's base and on
    * the branch's earlier accepted work (Heimdall never force-pushes); otherwise this throws a readable reason.
+   *
+   * 1. Export: git inside the jail writes a bundle of his HEAD (size- and time-capped) into a Heimdall-only dir.
+   * 2. Quarantine: a fresh bare repo gets the base and accepted work from the trusted clone, then the bundle;
+   *    the checks run there.
+   * 3. Only an accepted commit is fetched into the trusted clone. The quarantine is deleted on every path.
    */
   async importThorWork(taskId: string, branch: string, base: string): Promise<void> {
     const trusted = await this.requireTrusted(taskId);
     const ws = await this.findTaskDir(taskId);
     if (!ws) throw new Error(`no workspace for task "${taskId}"`);
-    await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(ws), `+HEAD:${INCOMING_REF}`]);
-    const head = (await this.local(trusted, ['rev-parse', '--short', INCOMING_REF])).stdout.trim();
-    if (!(await this.isAncestor(trusted, BASE_REF, INCOMING_REF))) {
-      throw new Error(`Thor's work does not build on ${base}: his HEAD ${head} does not descend from the task's base commit`);
-    }
+    const work = join(this.home, 'import', taskId);
+    const bundle = join(work, 'thor.bundle');
+    const quarantine = join(work, 'quarantine.git');
     const accepted = `refs/heads/${branch}`;
-    if ((await this.hasRef(trusted, accepted)) && !(await this.isAncestor(trusted, accepted, INCOMING_REF))) {
-      throw new Error(`Thor's work rewrites ${branch}: his HEAD ${head} does not descend from the branch's earlier commits`);
+    await rm(work, { recursive: true, force: true });
+    await mkdir(work, { recursive: true, mode: 0o700 });
+    try {
+      await this.exportBundle(ws, bundle, this.exportLimits).catch((e: unknown) => {
+        throw new Error(`Could not export Thor's work from his workspace: ${e instanceof Error ? e.message : String(e)}`);
+      });
+      await this.local(work, ['init', '-q', '--bare', quarantine]);
+      const known = [`${BASE_REF}:${BASE_REF}`];
+      const hadAccepted = await this.hasRef(trusted, accepted);
+      if (hadAccepted) known.push(`${accepted}:${accepted}`);
+      await this.local(quarantine, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), ...known]);
+      await this.local(quarantine, ['fetch', '-q', '--no-tags', bundle, `+HEAD:${INCOMING_REF}`]);
+      const head = (await this.local(quarantine, ['rev-parse', '--short', INCOMING_REF])).stdout.trim();
+      if (!(await this.isAncestor(quarantine, BASE_REF, INCOMING_REF))) {
+        throw new Error(`Thor's work does not build on ${base}: his HEAD ${head} does not descend from the task's base commit`);
+      }
+      if (hadAccepted && !(await this.isAncestor(quarantine, accepted, INCOMING_REF))) {
+        throw new Error(`Thor's work rewrites ${branch}: his HEAD ${head} does not descend from the branch's earlier commits`);
+      }
+      // Fast-forward only (no `+`): the checks above already guarantee it.
+      await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(quarantine), `${INCOMING_REF}:${accepted}`]);
+      await this.local(trusted, ['update-ref', THOR_REF, accepted]);
+    } finally {
+      await rm(work, { recursive: true, force: true });
     }
-    await this.local(trusted, ['update-ref', accepted, INCOMING_REF]);
-    await this.local(trusted, ['update-ref', THOR_REF, INCOMING_REF]);
   }
 
   /** Does Thor's imported work have commits beyond the task's base? */
@@ -230,6 +266,7 @@ export class Workspaces {
     const dir = await this.findTaskDir(taskId);
     if (dir) await rm(dir, { recursive: true, force: true });
     await rm(join(this.home, 'reviews', taskId), { recursive: true, force: true });
+    await rm(join(this.home, 'import', taskId), { recursive: true, force: true });
     await rm(this.trustedDir(taskId), { recursive: true, force: true });
     await rm(join(this.home, 'tmp', taskId), { recursive: true, force: true });
   }

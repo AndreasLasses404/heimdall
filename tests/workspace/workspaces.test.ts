@@ -1,10 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, readFile, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git } from '../../src/workspace/git.ts';
 import type { GitRunner } from '../../src/workspace/git.ts';
 import { Workspaces, branchName } from '../../src/workspace/workspaces.ts';
+import { jailAvailable } from '../fakes/jail.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
 
@@ -18,7 +20,8 @@ describe('branchName', () => {
   });
 });
 
-describe('Workspaces', () => {
+// Importing Thor's work runs git inside bwrap: without it these tests skip (with a warning from ../fakes/jail.ts).
+describe.skipIf(!jailAvailable)('Workspaces', () => {
   let root: string;
   let home: string;
   let bare: string;
@@ -114,6 +117,26 @@ describe('Workspaces', () => {
     await rm(dir, { recursive: true, force: true });
     const again = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     expect(await head(again)).toBe(accepted);
+  });
+
+  it('importThorWork refuses a bundle over the size cap and leaves nothing behind (R12)', async () => {
+    const w = new Workspaces(home, 'tok', () => `file://${bare}`, git, { exportLimits: { maxBytes: 64, timeoutMs: 60_000 } });
+    const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await commit(dir, 'work');
+    await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
+      .rejects.toThrow(/^Could not export Thor's work from his workspace: the bundle is larger than the 64-byte import limit$/);
+    expect(await exists(join(home, 'import', 't1'))).toBe(false);
+    expect(await exists(join(trustedOf(), '.git', 'refs', 'heads', 'heimdall', '1-x'))).toBe(false);
+  });
+
+  it('importThorWork times out on a workspace that hangs git (a FIFO at .git/HEAD) (m4)', async () => {
+    const w = new Workspaces(home, 'tok', () => `file://${bare}`, git, { exportLimits: { maxBytes: 1 << 30, timeoutMs: 500 } });
+    const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await rm(join(dir, '.git', 'HEAD'));
+    execFileSync('mkfifo', [join(dir, '.git', 'HEAD')]);
+    await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
+      .rejects.toThrow(/^Could not export Thor's work from his workspace: timed out after 0\.5s$/);
+    expect(await exists(join(home, 'import', 't1'))).toBe(false);
   });
 
   it('push refuses non-heimdall branch', async () => {

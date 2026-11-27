@@ -30,7 +30,7 @@ Create a **fine-grained personal access token** with exactly these permissions, 
 
 Recommended: enable branch protection on each repo's default branch (require a PR, no force pushes) so only you can merge.
 
-The token never enters an agent's environment or any repo an agent can write. Per task, Heimdall keeps its own clone under `~/.heimdall/trusted/<task>`, which no agent can write; it imports Thor's commits from his workspace into it, and pushes, diffs and builds Forseti's review worktree only from there.
+The token never enters an agent's environment or any repo an agent can write. Per task, Heimdall keeps its own clone under `~/.heimdall/trusted/<task>`, which no agent can write; Heimdall never runs git as itself against Thor's workspace: his HEAD leaves it only as a bundle that git writes from inside a bubblewrap jail that sees nothing but the workspace (no network, no home, no other repos). The bundle is checked in a throwaway quarantine repo (size cap 500 MB, 2-minute timeout), and only an accepted commit reaches the trusted clone. Pushes, diffs and Forseti's review worktree come only from there. Heimdall's own git ignores your `~/.gitconfig` and the system config.
 
 Known limitation: Heimdall's git runs with a minimal environment (`PATH`, `HOME`, `LANG`), so proxy and CA variables (`HTTPS_PROXY`, `SSL_CERT_FILE`, …) are not passed to it.
 
