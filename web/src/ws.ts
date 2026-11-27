@@ -15,7 +15,9 @@ function connect(): void {
   socket.onmessage = (m) => {
     let ev: StreamEvent;
     try { ev = JSON.parse(String(m.data)) as StreamEvent; } catch { return; } // ignore malformed frame
-    for (const h of [...subscribers]) h(ev);
+    for (const h of [...subscribers]) {
+      try { h(ev); } catch (e) { console.error('event handler failed', e); }
+    }
   };
   socket.onclose = () => {
     if (ws === socket && subscribers.size > 0) timer = setTimeout(connect, 1500);

@@ -108,7 +108,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       }
       const reason = v.verdict === 'fix' ? 'fix_cap_reached' : 're_refine';
       const message = reason === 'fix_cap_reached'
-        ? `Task ${task.id} still has findings after 2 fix rounds; your decision is needed.`
+        ? `Task ${task.id} still has findings after ${MAX_FIX_ROUNDS} fix rounds; your decision is needed.`
         : `Task ${task.id} needs re-refinement: ${v.summary}`;
       return decide(reason, [review, { kind: 'release_thor' }, { kind: 'notify_owner', message }], common);
     }

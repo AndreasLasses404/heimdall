@@ -51,6 +51,7 @@ function CouncilBody({ routeTaskId }: { routeTaskId?: string }) {
   useEffect(() => {
     if (!taskId) return;
     let stale = false;
+    setDialogueError('');
     api.dialogue(taskId)
       .then((entries) => { if (!stale) { setLoaded({ taskId, entries }); setDialogueError(''); } })
       .catch((e: Error) => { if (!stale) setDialogueError(e.message); });
