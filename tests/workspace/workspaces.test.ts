@@ -49,25 +49,66 @@ describe('Workspaces', () => {
     await git(dir, [...ID, 'commit', '-m', msg]);
   };
 
-  it('taskWorkspace clones and checks out branch', async () => {
+  const trustedOf = () => join(home, 'trusted', 't1');
+  const head = (d: string, ref = 'HEAD') => git(d, ['rev-parse', ref]).then((r) => r.stdout.trim());
+
+  it('taskWorkspace builds a workspace on the branch from a trusted clone', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     expect(dir).toBe(join(home, 'workspaces', 'acme-app', 't1'));
     expect((await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim()).toBe('heimdall/1-x');
     expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('hello\n');
+    expect(await head(dir, 'origin/main')).toBe(await head(bare, 'main'));
+    // The workspace's origin is the real remote, without a token; the trusted clone lives outside it.
+    expect((await git(dir, ['remote', 'get-url', 'origin'])).stdout.trim()).toBe(`file://${bare}`);
+    expect(await exists(join(trustedOf(), '.git'))).toBe(true);
   });
 
-  it('taskWorkspace reuses existing workspace without losing commits', async () => {
+  it('taskWorkspace returns an existing workspace untouched: Heimdall runs no git in it', async () => {
+    const calls: string[] = [];
+    const w = new Workspaces(home, 'tok', () => `file://${bare}`, (cwd, args, opts) => { calls.push(cwd); return git(cwd, args, opts); });
+    const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await commit(dir, 'work');
+    calls.length = 0;
+    expect(await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main')).toBe(dir);
+    expect(calls.filter((c) => c.startsWith(dir))).toEqual([]);
+    expect(await exists(join(dir, 'work.txt'))).toBe(true);
+  });
+
+  it('importThorWork brings Thor\'s HEAD into the trusted clone; hasNewCommits reads it there', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    expect(await ws.hasNewCommits('t1')).toBe(false);
+    await commit(dir, 'work');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    expect(await ws.hasNewCommits('t1')).toBe(true);
+    expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
+  });
+
+  it('importThorWork rejects a HEAD that does not descend from the base', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await git(dir, ['checkout', '-q', '--orphan', 'other']);
+    await commit(dir, 'unrelated');
+    await expect(ws.importThorWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(/^Thor's work does not build on main: /);
+    expect(await exists(join(trustedOf(), '.git', 'refs', 'heads', 'heimdall', '1-x'))).toBe(false);
+  });
+
+  it('importThorWork rejects a HEAD that rewrites the branch\'s accepted commits', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await commit(dir, 'first');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await git(dir, ['reset', '-q', '--hard', 'origin/main']);
+    await commit(dir, 'rewritten');
+    await expect(ws.importThorWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(/^Thor's work rewrites heimdall\/1-x: /);
+  });
+
+  it('a new workspace for a branch with accepted work starts from that work', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    const accepted = await head(dir);
+    await rm(dir, { recursive: true, force: true });
     const again = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
-    expect(again).toBe(dir);
-    expect(await exists(join(dir, 'work.txt'))).toBe(true);
-    expect(await ws.hasNewCommits('t1', 'main')).toBe(true);
-  });
-
-  it('hasNewCommits is false on a fresh branch', async () => {
-    await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
-    expect(await ws.hasNewCommits('t1', 'main')).toBe(false);
+    expect(await head(again)).toBe(accepted);
   });
 
   it('push refuses non-heimdall branch', async () => {
@@ -75,50 +116,76 @@ describe('Workspaces', () => {
     await expect(ws.push('t1', 'main')).rejects.toThrow(/heimdall/);
   });
 
-  it('push never uses --force', async () => {
-    const calls: string[][] = [];
+  it('push runs in the trusted clone with the token and never uses --force; nothing else carries the token', async () => {
+    const calls: Array<{ cwd: string; args: string[]; token?: string }> = [];
     const spy: GitRunner = (cwd, args, opts) => {
-      calls.push(args);
+      calls.push({ cwd, args, token: opts?.token });
       return git(cwd, args, opts);
     };
     const w = new Workspaces(home, 'tok', () => `file://${bare}`, spy);
     const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
+    await w.importThorWork('t1', 'heimdall/1-x', 'main');
     await w.push('t1', 'heimdall/1-x');
-    const push = calls.find((c) => c[0] === 'push')!;
-    expect(push).toBeDefined();
-    expect(push.some((a) => a.includes('force') || a === '-f' || a.startsWith('+'))).toBe(false);
-    expect(push).toContain('--set-upstream');
+    const push = calls.find((c) => c.args[0] === 'push')!;
+    expect(push.cwd).toBe(trustedOf());
+    expect(push.token).toBe('tok');
+    expect(push.args.some((a) => a.includes('force') || a === '-f' || a.startsWith('+'))).toBe(false);
+    expect(push.args).toContain('--set-upstream');
+    // Only the GitHub-facing clone and push carry the token; the import fetch from Thor's workspace does not.
+    expect(calls.filter((c) => c.token).map((c) => c.args[0])).toEqual(['clone', 'push']);
+    expect(calls.filter((c) => c.cwd.startsWith(dir) && c.token)).toEqual([]);
   });
 
-  it('pushed branch appears in bare repo', async () => {
+  it('pushed branch appears in bare repo at Thor\'s commit', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
     await ws.push('t1', 'heimdall/1-x');
-    const refs = (await git(bare, ['branch', '--list'])).stdout;
-    expect(refs).toContain('heimdall/1-x');
+    expect(await head(bare, 'heimdall/1-x')).toBe(await head(dir));
   });
 
-  it('token goes only in the child env and never in .git/config', async () => {
+  it('token goes only in the child env and never in any .git/config', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     expect(await readFile(join(dir, '.git', 'config'), 'utf8')).not.toContain('tok-secret');
+    expect(await readFile(join(trustedOf(), '.git', 'config'), 'utf8')).not.toContain('tok-secret');
     const b64 = Buffer.from('x-access-token:tok-secret').toString('base64');
     const out = await git(dir, ['config', '--get', 'http.https://github.com/.extraheader'], { token: 'tok-secret' });
     expect(out.stdout.trim()).toBe(`AUTHORIZATION: basic ${b64}`);
     await expect(git(dir, ['config', '--get', 'http.https://github.com/.extraheader'])).rejects.toThrow();
   });
 
-  it('reviewWorktree is a separate dir at same commit', async () => {
+  it('reviewWorktree checks out the imported work from the trusted clone, unique per run', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    const a = await ws.reviewWorktree('t1');
+    const b = await ws.reviewWorktree('t1');
+    expect(a.path.startsWith(join(home, 'reviews', 't1'))).toBe(true);
+    expect(a.path).not.toBe(b.path);
+    expect(a.gitDir).toBe(join(trustedOf(), '.git'));
+    expect(await head(a.path)).toBe(await head(dir));
+    expect(await readFile(join(a.path, 'work.txt'), 'utf8')).toBe('work');
+    expect(await ws.reviewDiff('t1')).toContain('+work');
+    // Removing one run's worktree leaves another run's alone.
+    await ws.removeReviewWorktree('t1', a.path);
+    expect(await exists(a.path)).toBe(false);
+    expect(await exists(b.path)).toBe(true);
+    await ws.removeReviewWorktree('t1', b.path);
+    const list = (await git(trustedOf(), ['worktree', 'list', '--porcelain'])).stdout;
+    expect(list).not.toContain(join(home, 'reviews'));
+  });
+
+  it('removeReviewWorktree removes a worktree whose .git pointer was tampered with', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await commit(dir, 'work');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
     const rv = await ws.reviewWorktree('t1');
-    expect(rv).toBe(`${dir}-review`);
-    expect(rv).not.toBe(dir);
-    const head = (d: string) => git(d, ['rev-parse', 'HEAD']).then((r) => r.stdout.trim());
-    expect(await head(rv)).toBe(await head(dir));
-    await ws.reviewWorktree('t1'); // fresh again, no error
-    await ws.removeReviewWorktree('t1');
-    expect(await exists(rv)).toBe(false);
+    await writeFile(join(rv.path, '.git'), `gitdir: ${join(dir, '.git')}\n`);
+    await ws.removeReviewWorktree('t1', rv.path);
+    expect(await exists(rv.path)).toBe(false);
+    expect((await git(trustedOf(), ['worktree', 'list', '--porcelain'])).stdout).not.toContain(rv.path);
+    expect(await exists(join(dir, '.git'))).toBe(true);
   });
 
   it('mirrorFor clones and resets to the default branch', async () => {
@@ -129,11 +196,15 @@ describe('Workspaces', () => {
     expect(await readFile(join(m, 'a.txt'), 'utf8')).toBe('hello\n');
   });
 
-  it('tmpDir creates a per-task dir and remove deletes the workspace', async () => {
+  it('tmpDir creates a per-task dir and remove deletes the workspace, trusted clone and reviews', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.reviewWorktree('t1');
     expect(await exists(ws.tmpDir('t1'))).toBe(true);
     await ws.remove('t1');
     expect(await exists(dir)).toBe(false);
+    expect(await exists(trustedOf())).toBe(false);
+    expect(await exists(join(home, 'reviews', 't1'))).toBe(false);
     expect(await exists(join(home, 'tmp', 't1'))).toBe(false);
   });
 });

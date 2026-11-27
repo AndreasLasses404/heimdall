@@ -30,6 +30,8 @@ Create a **fine-grained personal access token** with exactly these permissions, 
 
 Recommended: enable branch protection on each repo's default branch (require a PR, no force pushes) so only you can merge.
 
+The token never enters an agent's environment or any repo an agent can write. Per task, Heimdall keeps its own clone under `~/.heimdall/trusted/<task>`, which no agent can write; it imports Thor's commits from his workspace into it, and pushes, diffs and builds Forseti's review worktree only from there.
+
 ## Configuration
 
 Create `~/.heimdall/config.json` and lock it down. Heimdall refuses to start if the mode is not `0600`.

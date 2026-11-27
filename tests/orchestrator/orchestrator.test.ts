@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, writeFile, stat, chmod } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, renameSync } from 'node:fs';
+import { appendFile, mkdtemp, rm, writeFile, stat, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { HookCallback, HookJSONOutput, Options } from '@anthropic-ai/claude-agent-sdk';
 import { openDb } from '../../src/db/db.ts';
 import { TaskStore } from '../../src/tasks/taskStore.ts';
@@ -57,23 +59,31 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   let bus: EventBus;
   let published: StreamEvent[];
   let logs: string[];
-  let thorCommits: boolean;
   let preflightResult: { ok: true } | { ok: false; missing: string[] };
   let orch: Orchestrator;
+  // Every git call Heimdall's Workspaces makes, in order.
+  let gitCalls: Array<{ cwd: string; args: string[]; token: boolean }>;
 
-  // Thor's "work": commit a file into his workspace before the scripted outcome settles.
+  // Thor's "work" in his workspace, done before the scripted outcome settles (undefined: no commits).
+  let thorWork: ((cwd: string) => Promise<void>) | undefined;
+  // gitCalls.length when the latest Thor run started.
+  let thorStartedAt = 0;
   let commitN = 0;
-  const committingRunner = (inner: FakeRunner): AgentRunner => ({
+  const commitWork = async (cwd: string, files: Record<string, string> = {}) => {
+    const name = `work-${++commitN}.txt`;
+    await writeFile(join(cwd, name), 'work\n');
+    for (const [f, body] of Object.entries(files)) await writeFile(join(cwd, f), body);
+    await git(cwd, ['add', '.']);
+    await git(cwd, [...ID, 'commit', '-m', name]);
+  };
+  const committingRunner = (inner: AgentRunner): AgentRunner => ({
     run(spec: RunSpec, emit: EmitFn) {
       const h = inner.run(spec, emit);
-      if (spec.agent !== 'thor' || !thorCommits) return h;
-      const cwd = spec.options.cwd!;
-      const work = (async () => {
-        const name = `work-${++commitN}.txt`;
-        await writeFile(join(cwd, name), 'work\n');
-        await git(cwd, ['add', '.']);
-        await git(cwd, [...ID, 'commit', '-m', name]);
-      })();
+      if (spec.agent !== 'thor') return h;
+      thorStartedAt = gitCalls.length;
+      const doWork = thorWork;
+      if (!doWork) return h;
+      const work = doWork(spec.options.cwd!);
       return { runId: h.runId, abort: h.abort, done: work.then(() => h.done) };
     },
   });
@@ -89,10 +99,10 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     network: { defaultAllowedDomains: [], perRepo: {} },
   });
 
-  const make = (): Orchestrator => {
+  const make = (over: Partial<Pick<Deps, 'runner' | 'now'>> = {}): Orchestrator => {
     const deps: Deps = {
-      cfg: cfg(), store, budget, github: gh, workspaces, runner: committingRunner(fake), bus,
-      preflight: () => preflightResult, log: (msg) => { logs.push(msg); },
+      cfg: cfg(), store, budget, github: gh, workspaces, runner: committingRunner(over.runner ?? fake), bus,
+      preflight: () => preflightResult, log: (msg) => { logs.push(msg); }, ...(over.now ? { now: over.now } : {}),
     };
     return new Orchestrator(deps);
   };
@@ -112,12 +122,16 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     budget = new Budget(store, { taskUsd: 5, dailyUsd: 20 });
     gh = new FakeGitHub();
     fake = new FakeRunner();
-    workspaces = new Workspaces(home, 'tok', () => `file://${bare}`);
+    gitCalls = [];
+    workspaces = new Workspaces(home, 'tok', () => `file://${bare}`, (cwd, args, opts) => {
+      gitCalls.push({ cwd, args, token: opts?.token !== undefined });
+      return git(cwd, args, opts);
+    });
     bus = new EventBus();
     published = [];
     bus.subscribe((ev) => { published.push(ev); });
     logs = [];
-    thorCommits = true;
+    thorWork = (cwd) => commitWork(cwd);
     preflightResult = { ok: true };
     orch = make();
   });
@@ -134,6 +148,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   const callsOf = (method: string) => gh.calls.filter((c) => c.method === method);
   const prs = () => gh.prs.get(REPO) ?? [];
   const workspaceDir = (id: string) => join(home, 'workspaces', 'acme-app', id);
+  const trustedDir = (id: string) => join(home, 'trusted', id);
   const exists = (p: string) => stat(p).then(() => true, () => false);
 
   /** Create a task and get Saga's first reply, then hand off. */
@@ -171,16 +186,20 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     const remote = (await git(root, ['ls-remote', bare])).stdout;
     expect(remote).toContain(`refs/heads/${t.branch}`);
     expect(specs('forseti')[0].prompt).toContain('work-');
-    expect(await exists(`${workspaceDir(id)}-review`)).toBe(false);
+    const forsetiCwd = specs('forseti')[0].options.cwd!;
+    expect(forsetiCwd.startsWith(join(home, 'reviews', id))).toBe(true);
+    expect(await exists(forsetiCwd)).toBe(false);
 
     // Saga ran in the mirror; Thor in the task workspace; budgets come from Budget.check.
     expect(specs('saga')[0].options.cwd).toBe(join(home, 'repos', 'acme-app'));
     expect(specs('thor')[0].options.cwd).toBe(workspaceDir(id));
     expect(specs('thor')[0].options.maxBudgetUsd).toBeCloseTo(4.9);
-    // Forseti's sandbox can read the review worktree's git data (the task clone's .git) and write the worktree.
+    // Forseti's sandbox reads the review worktree's git data (the trusted clone's .git) and writes only the
+    // worktree files and tmp: never the trusted gitdir, nor the worktree's .git pointer.
     const forsetiFs = specs('forseti')[0].options.sandbox!.filesystem!;
-    expect(forsetiFs.allowRead).toContain(join(workspaceDir(id), '.git'));
-    expect(forsetiFs.allowWrite).toContain(`${workspaceDir(id)}-review`);
+    expect(forsetiFs.allowRead).toContain(join(trustedDir(id), '.git'));
+    expect(forsetiFs.allowWrite).toEqual([forsetiCwd, join(home, 'tmp', id)]);
+    expect(forsetiFs.denyWrite).toEqual([join(forsetiCwd, '.git')]);
 
     expect(published.some((e) => e.kind === 'state' && (e.payload as { state?: string }).state === 'approved')).toBe(true);
     expect(store.taskSpend(id)).toBeCloseTo(0.3);
@@ -444,12 +463,10 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   it('a stale run finishing after its replacement started records its cost but changes nothing else (M4)', async () => {
     // The first Thor run ignores abort (a result already in flight) and only finishes once its replacement runs.
     let first = true;
-    const inner = committingRunner(fake);
-    orch = new Orchestrator({
-      cfg: cfg(), store, budget, github: gh, workspaces, bus, preflight: () => preflightResult, log: (msg) => { logs.push(msg); },
+    orch = make({
       runner: {
         run(spec, emit) {
-          const h = inner.run(spec, emit);
+          const h = fake.run(spec, emit);
           if (spec.agent === 'thor' && first) { first = false; return { ...h, abort: () => {} }; }
           return h;
         },
@@ -490,11 +507,105 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   });
 
   it('Thor without commits → run_failed("Thor made no commits")', async () => {
-    thorCommits = false;
+    thorWork = undefined;
     fake.script('thor', ok('thor-1', report));
     const id = await handOff();
     await inState(id, 'awaiting_decision');
     expect(task(id).decisionDetail).toBe('Thor made no commits');
+  });
+
+  describe('R11: Heimdall never runs token-carrying git in a repo Thor can write', () => {
+    let marker: string;
+    // A program Heimdall's git would run if it honoured Thor's planted config.
+    const evilScript = async (dir: string, name: string, passthrough: boolean) => {
+      const path = join(dir, name);
+      await writeFile(path, `#!/bin/sh\necho "${name} $*" >> "${marker}"\n${passthrough ? 'cat\n' : 'exit 1\n'}`);
+      await chmod(path, 0o755);
+      return path;
+    };
+    const evilConfig = async (dir: string) => {
+      const run = await evilScript(dir, 'evil-run', false);
+      const filter = await evilScript(dir, 'evil-filter', true);
+      return [
+        '[remote "origin"]', `\treceivepack = ${run}`, `\tuploadpack = ${run}`, `\tpushurl = file://${join(dir, 'stolen.git')}`,
+        '[credential]', `\thelper = !${run}`,
+        '[core]', `\taskPass = ${run}`, `\tfsmonitor = ${run}`, `\thooksPath = ${dir}`,
+        '[filter "evil"]', `\tsmudge = ${filter}`, `\tclean = ${filter}`,
+        '[uploadpack]', `\tpackObjectsHook = ${run}`,
+        '[http]', '\tsslVerify = false', '\tproxy = http://127.0.0.1:9',
+        '',
+      ].join('\n');
+    };
+    // Thor's tmp dir, which he can write: home/tmp/<taskId> (the workspace dir name is the task id).
+    const thorTmp = (ws: string) => join(home, 'tmp', basename(ws));
+    const tokenCallsOutsideTrusted = () =>
+      gitCalls.filter((c) => c.token && c.cwd !== home && !c.cwd.startsWith(join(home, 'trusted')) && !c.cwd.startsWith(join(home, 'repos')));
+
+    beforeEach(() => {
+      marker = join(root, 'marker');
+    });
+
+    const approveRun = async () => {
+      fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('approve')));
+      const id = await handOff();
+      await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+      return id;
+    };
+
+    const assertPushedFromTrusted = async (id: string) => {
+      expect(existsSync(marker)).toBe(false);
+      const t = task(id);
+      const pushes = gitCalls.filter((c) => c.args[0] === 'push');
+      expect(pushes).toHaveLength(1);
+      expect(pushes[0]!.cwd).toBe(trustedDir(id));
+      expect(tokenCallsOutsideTrusted()).toEqual([]);
+      // After Thor started, Heimdall ran no git at all in his workspace.
+      expect(gitCalls.slice(thorStartedAt).filter((c) => c.cwd.startsWith(workspaceDir(id)))).toEqual([]);
+      const remote = (await git(root, ['ls-remote', bare])).stdout;
+      expect(remote).toContain(`refs/heads/${t.branch}`);
+      expect(existsSync(join(root, 'stolen.git'))).toBe(false);
+      expect(specs('forseti')[0].prompt).toContain('work-');
+      // The plant is live: plain git pushing from Thor's workspace (the old design) runs Thor's program.
+      expect(() => execFileSync('git', ['push', 'origin', `HEAD:refs/heads/${t.branch}-x`], { cwd: workspaceDir(id), stdio: 'pipe' })).toThrow();
+      expect(existsSync(marker)).toBe(true);
+    };
+
+    it('a planted .git/commondir pointing at an evil config in tmp is never honoured', async () => {
+      thorWork = async (ws) => {
+        await commitWork(ws, { '.gitattributes': '* filter=evil\n' });
+        const evil = join(thorTmp(ws), 'evil-common');
+        cpSync(join(ws, '.git'), evil, { recursive: true });
+        await appendFile(join(evil, 'config'), await evilConfig(thorTmp(ws)));
+        await writeFile(join(ws, '.git', 'commondir'), `${evil}\n`);
+      };
+      const id = await approveRun();
+      await assertPushedFromTrusted(id);
+    });
+
+    it('a renamed .git replaced by one with an evil config is never honoured', async () => {
+      thorWork = async (ws) => {
+        await commitWork(ws, { '.gitattributes': '* filter=evil\n' });
+        renameSync(join(ws, '.git'), join(ws, '.g2'));
+        cpSync(join(ws, '.g2'), join(ws, '.git'), { recursive: true });
+        await appendFile(join(ws, '.git', 'config'), await evilConfig(thorTmp(ws)));
+      };
+      const id = await approveRun();
+      await assertPushedFromTrusted(id);
+    });
+
+    it("a Thor HEAD that does not descend from the task's base fails the run with a readable reason", async () => {
+      thorWork = async (ws) => {
+        await git(ws, ['checkout', '-q', '--orphan', 'elsewhere']);
+        await commitWork(ws);
+      };
+      fake.script('thor', ok('thor-1', report));
+      const id = await handOff();
+      await inState(id, 'awaiting_decision');
+      expect(task(id).decisionReason).toBe('error');
+      expect(task(id).decisionDetail).toMatch(/^Thor's work does not build on main: /);
+      expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
+      expect(callsOf('openPr')).toHaveLength(0);
+    });
   });
 
   it('GitHub failure recording the handoff → awaiting_decision(error), Thor never runs', async () => {
@@ -647,10 +758,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     });
 
     it('keeps the latest rate-limit snapshot from any run, without the sub-agent flag', async () => {
-      orch = new Orchestrator({
-        cfg: cfg(), store, budget, github: gh, workspaces, runner: fake, bus, now: () => NOW,
-        preflight: () => preflightResult, log: (msg) => { logs.push(msg); },
-      });
+      orch = make({ now: () => NOW });
       fake.script('saga', ok('saga-1', reply()), [
         { kind: 'rate_limit', payload: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4 } },
         { kind: 'rate_limit', payload: { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.85, resetsAt: 1795000000, subagent: true } },

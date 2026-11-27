@@ -5,9 +5,8 @@ const execFileAsync = promisify(execFile);
 
 export type GitRunner = (cwd: string, args: string[], opts?: { token?: string }) => Promise<{ stdout: string }>;
 
-// Thor can write inside his workspace, so the repo-local config and hooks are
-// untrusted. These overrides beat .git/config and keep Heimdall's own
-// (unsandboxed, token-carrying) git from running anything an agent planted.
+// Defense in depth: Heimdall runs git only in repos no agent can write (see Workspaces), and these
+// overrides beat a repo's .git/config so even a planted config could not make it run hooks or drivers.
 export const SAFE_GIT_CONFIG: readonly string[] = [
   '-c', 'core.hooksPath=/dev/null',
   '-c', 'core.fsmonitor=false',

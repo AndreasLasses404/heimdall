@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +8,16 @@ import type { GitRunner } from './git.ts';
 
 export type RemoteUrl = (repo: string) => string;
 
+/** A disposable worktree of the trusted clone for one Forseti run. */
+export type ReviewWorktree = { path: string; gitDir: string };
+
 const defaultRemoteUrl: RemoteUrl = (repo) => `https://github.com/${repo}.git`;
+
+// Refs in the trusted clone. BASE_REF is the base the task's work must build on; THOR_REF is Thor's latest imported HEAD.
+const BASE_REF = 'refs/heimdall/base';
+const THOR_REF = 'refs/heimdall/thor';
+// Local fetches between Heimdall's own repos and Thor's workspace.
+const FILE_PROTOCOL = ['-c', 'protocol.file.allow=always'];
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -24,6 +34,8 @@ function dirName(repo: string): string {
   return `${owner}-${name}`;
 }
 
+const fileUrl = (dir: string): string => `file://${dir}`;
+
 export function branchName(issueNumber: number, title: string): string {
   const slug = title
     .toLowerCase()
@@ -34,6 +46,12 @@ export function branchName(issueNumber: number, title: string): string {
   return `heimdall/${issueNumber}-${slug}`;
 }
 
+/**
+ * Per task, Heimdall keeps a TRUSTED clone (`<home>/trusted/<taskId>`) that no agent can write, and gives
+ * Thor a scratch workspace made from it. Thor's workspace is untrusted: after Thor has touched it Heimdall
+ * runs no git in it; it only fetches Thor's HEAD out of it (upload-pack is safe against an untrusted repo).
+ * Every token-carrying git call, the push, the review diff and Forseti's worktree use the trusted clone.
+ */
 export class Workspaces {
   private home: string;
   private token: string;
@@ -47,38 +65,84 @@ export class Workspaces {
     this.run = run;
   }
 
-  private g(cwd: string, args: string[]) {
+  /** Talks to GitHub: carries the token (in the child env only). Only ever run in Heimdall's own repos. */
+  private remote(cwd: string, args: string[]) {
     return this.run(cwd, args, { token: this.token });
   }
 
-  private async clone(repo: string, dest: string): Promise<void> {
+  /** Local only: no token. */
+  private local(cwd: string, args: string[]) {
+    return this.run(cwd, args);
+  }
+
+  private async clone(repo: string, dest: string, extra: string[] = []): Promise<void> {
     await mkdir(join(dest, '..'), { recursive: true });
-    await this.g(this.home, ['clone', this.remoteUrl(repo), dest]);
+    await this.remote(this.home, ['clone', ...extra, this.remoteUrl(repo), dest]);
+  }
+
+  private async hasRef(dir: string, ref: string): Promise<boolean> {
+    return this.local(dir, ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
+  }
+
+  private async isAncestor(dir: string, ancestor: string, ref: string): Promise<boolean> {
+    return this.local(dir, ['merge-base', '--is-ancestor', ancestor, ref]).then(() => true, () => false);
   }
 
   async mirrorFor(repo: string): Promise<string> {
     const dir = join(this.home, 'repos', dirName(repo));
     if (await exists(join(dir, '.git'))) {
-      await this.g(dir, ['fetch', 'origin', '--prune']);
-      await this.g(dir, ['remote', 'set-head', 'origin', '-a']);
+      await this.remote(dir, ['fetch', 'origin', '--prune']);
+      await this.local(dir, ['remote', 'set-head', 'origin', '-a']);
     } else {
       await this.clone(repo, dir);
     }
-    const ref = (await this.g(dir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).stdout.trim();
-    await this.g(dir, ['checkout', '-f', '--detach', ref]);
-    await this.g(dir, ['reset', '--hard', ref]);
-    await this.g(dir, ['clean', '-fdx']);
+    const ref = (await this.local(dir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).stdout.trim();
+    await this.local(dir, ['checkout', '-f', '--detach', ref]);
+    await this.local(dir, ['reset', '--hard', ref]);
+    await this.local(dir, ['clean', '-fdx']);
     return dir;
   }
 
+  private trustedDir(taskId: string): string {
+    return join(this.home, 'trusted', taskId);
+  }
+
+  private async requireTrusted(taskId: string): Promise<string> {
+    const dir = this.trustedDir(taskId);
+    if (!(await exists(join(dir, '.git')))) throw new Error(`no trusted clone for task "${taskId}"`);
+    return dir;
+  }
+
+  /** Created once per task; its base stays fixed for the task's life. */
+  private async ensureTrusted(taskId: string, repo: string, base: string): Promise<string> {
+    const dir = this.trustedDir(taskId);
+    if (await exists(join(dir, '.git'))) return dir;
+    await rm(dir, { recursive: true, force: true });
+    await this.clone(repo, dir, ['--no-checkout']);
+    await this.local(dir, ['update-ref', BASE_REF, `refs/remotes/origin/${base}`]);
+    return dir;
+  }
+
+  /**
+   * Thor's workspace on `branch`. A new one is built from the trusted clone before Thor ever touches it: it
+   * starts at the branch's last accepted work, or at the task's base. An existing one is returned untouched.
+   */
   async taskWorkspace(taskId: string, repo: string, branch: string, base: string): Promise<string> {
+    const trusted = await this.ensureTrusted(taskId, repo, base);
     const dir = join(this.home, 'workspaces', dirName(repo), taskId);
-    if (await exists(join(dir, '.git'))) {
-      await this.g(dir, ['fetch', 'origin']);
-      await this.g(dir, ['checkout', branch]);
-    } else {
-      await this.clone(repo, dir);
-      await this.g(dir, ['checkout', '-B', branch, `origin/${base}`]);
+    if (await exists(dir)) return dir; // Thor's: Heimdall runs no git in it
+    const start = (await this.hasRef(trusted, `refs/heads/${branch}`)) ? `refs/heads/${branch}` : BASE_REF;
+    try {
+      await mkdir(dir, { recursive: true });
+      await this.local(dir, ['init', '-q']);
+      // A tokenless origin, so the workspace looks like an ordinary clone.
+      await this.local(dir, ['remote', 'add', 'origin', this.remoteUrl(repo)]);
+      await this.local(dir, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), '+refs/remotes/origin/*:refs/remotes/origin/*']);
+      await this.local(dir, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), start]);
+      await this.local(dir, ['checkout', '-q', '-B', branch, 'FETCH_HEAD']);
+    } catch (e) {
+      await rm(dir, { recursive: true, force: true });
+      throw e;
     }
     return dir;
   }
@@ -94,37 +158,36 @@ export class Workspaces {
     }
     for (const o of owners) {
       const candidate = join(root, o, taskId);
-      if (await exists(join(candidate, '.git'))) return candidate;
+      if (await exists(candidate)) return candidate;
     }
     return null;
   }
 
-  private async requireTaskDir(taskId: string): Promise<string> {
-    const dir = await this.findTaskDir(taskId);
-    if (!dir) throw new Error(`no workspace for task "${taskId}"`);
-    return dir;
-  }
-
-  async reviewWorktree(taskId: string): Promise<string> {
-    const dir = await this.requireTaskDir(taskId);
-    const path = `${dir}-review`;
-    await this.dropWorktree(dir, path);
-    await this.g(dir, ['worktree', 'add', '--detach', path, 'HEAD']);
-    return path;
-  }
-
-  private async dropWorktree(dir: string, path: string): Promise<void> {
-    if (await exists(path)) {
-      await this.g(dir, ['worktree', 'remove', '--force', path]).catch(() => {});
-      await rm(path, { recursive: true, force: true });
+  /**
+   * Import Thor's HEAD into the trusted clone as `branch`. Thor's work must build on the task's base and on
+   * the branch's earlier accepted work (Heimdall never force-pushes); otherwise this throws a readable reason.
+   */
+  async importThorWork(taskId: string, branch: string, base: string): Promise<void> {
+    const trusted = await this.requireTrusted(taskId);
+    const ws = await this.findTaskDir(taskId);
+    if (!ws) throw new Error(`no workspace for task "${taskId}"`);
+    await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(ws), `+HEAD:${THOR_REF}`]);
+    const head = (await this.local(trusted, ['rev-parse', '--short', THOR_REF])).stdout.trim();
+    if (!(await this.isAncestor(trusted, BASE_REF, THOR_REF))) {
+      throw new Error(`Thor's work does not build on ${base}: his HEAD ${head} does not descend from the task's base commit`);
     }
-    await this.g(dir, ['worktree', 'prune']);
+    const accepted = `refs/heads/${branch}`;
+    if ((await this.hasRef(trusted, accepted)) && !(await this.isAncestor(trusted, accepted, THOR_REF))) {
+      throw new Error(`Thor's work rewrites ${branch}: his HEAD ${head} does not descend from the branch's earlier commits`);
+    }
+    await this.local(trusted, ['update-ref', accepted, THOR_REF]);
   }
 
-  async removeReviewWorktree(taskId: string): Promise<void> {
-    const dir = await this.findTaskDir(taskId);
-    if (!dir) return;
-    await this.dropWorktree(dir, `${dir}-review`);
+  /** Does Thor's imported work have commits beyond the task's base? */
+  async hasNewCommits(taskId: string): Promise<boolean> {
+    const trusted = await this.requireTrusted(taskId);
+    const { stdout } = await this.local(trusted, ['rev-list', '--count', `${BASE_REF}..${THOR_REF}`]);
+    return Number(stdout.trim()) > 0;
   }
 
   async push(taskId: string, branch: string): Promise<void> {
@@ -132,22 +195,39 @@ export class Workspaces {
       throw new Error(`refusing to push "${branch}": only heimdall/* branches may be pushed`);
     }
     assertHeimdallBranch(branch);
-    const dir = await this.requireTaskDir(taskId);
-    await this.g(dir, ['push', '--set-upstream', 'origin', `${branch}:${branch}`]);
+    const trusted = await this.requireTrusted(taskId);
+    await this.remote(trusted, ['push', '--set-upstream', 'origin', `${branch}:${branch}`]);
   }
 
-  async hasNewCommits(taskId: string, base: string): Promise<boolean> {
-    const dir = await this.requireTaskDir(taskId);
-    const { stdout } = await this.g(dir, ['rev-list', '--count', `origin/${base}..HEAD`]);
-    return Number(stdout.trim()) > 0;
+  /** The diff Forseti reviews: Thor's imported work against the task's base. */
+  async reviewDiff(taskId: string): Promise<string> {
+    const trusted = await this.requireTrusted(taskId);
+    return (await this.local(trusted, ['diff', `${BASE_REF}...${THOR_REF}`])).stdout;
+  }
+
+  /** A fresh worktree of Thor's imported work, unique per run, outside every other agent's reach. */
+  async reviewWorktree(taskId: string): Promise<ReviewWorktree> {
+    const trusted = await this.requireTrusted(taskId);
+    const path = join(this.home, 'reviews', taskId, randomUUID());
+    await mkdir(join(path, '..'), { recursive: true });
+    await this.local(trusted, ['worktree', 'add', '-q', '--detach', path, THOR_REF]);
+    return { path, gitDir: join(trusted, '.git') };
+  }
+
+  /** Removed through the trusted clone; nothing in the worktree (which Forseti wrote) is trusted. */
+  async removeReviewWorktree(taskId: string, path: string): Promise<void> {
+    const trusted = this.trustedDir(taskId);
+    const hasTrusted = await exists(join(trusted, '.git'));
+    if (hasTrusted) await this.local(trusted, ['worktree', 'remove', '--force', path]).catch(() => {});
+    await rm(path, { recursive: true, force: true });
+    if (hasTrusted) await this.local(trusted, ['worktree', 'prune']);
   }
 
   async remove(taskId: string): Promise<void> {
     const dir = await this.findTaskDir(taskId);
-    if (dir) {
-      await rm(`${dir}-review`, { recursive: true, force: true });
-      await rm(dir, { recursive: true, force: true });
-    }
+    if (dir) await rm(dir, { recursive: true, force: true });
+    await rm(join(this.home, 'reviews', taskId), { recursive: true, force: true });
+    await rm(this.trustedDir(taskId), { recursive: true, force: true });
     await rm(join(this.home, 'tmp', taskId), { recursive: true, force: true });
   }
 

@@ -25,8 +25,8 @@ const defaultIsFile = (p: string): boolean => {
 // if the sandbox cannot start, the command does not run.
 // Reads: the whole home and /mnt are denied; the workspace, tmp, any extra
 // `allowRead` paths and the existing toolchain dirs are re-allowed.
-// Writes: the workspace (when writable) and tmp, never the git hooks/config
-// that Heimdall's own (unsandboxed) git would honour.
+// Writes: the workspace (when writable) and tmp, never its git hooks/config
+// (defense in depth: Heimdall's own git never runs in an agent-writable repo, see Workspaces).
 export function buildSandbox(args: {
   workspaceRoot: string;
   tmpDir: string;

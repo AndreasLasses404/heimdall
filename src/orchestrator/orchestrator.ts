@@ -6,7 +6,6 @@ import type { Budget } from '../budget/budget.ts';
 import type { GitHubClient, Issue } from '../github/githubClient.ts';
 import { branchName } from '../workspace/workspaces.ts';
 import type { Workspaces } from '../workspace/workspaces.ts';
-import { git } from '../workspace/git.ts';
 import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../agents/runner.ts';
 import { buildForsetiRun, buildSagaRun, buildThorRun } from '../agents/definitions.ts';
 import type { BuildCtx } from '../agents/definitions.ts';
@@ -241,7 +240,9 @@ export class Orchestrator {
       const task = this.task(taskId);
       const branch = task.branch!;
       const base = await this.defaultBranch(task.repo);
-      if (!(await this.workspaces.hasNewCommits(taskId, base))) {
+      // Thor's workspace is untrusted: his HEAD is imported into the trusted clone, which alone is pushed.
+      await this.workspaces.importThorWork(taskId, branch, base);
+      if (!(await this.workspaces.hasNewCommits(taskId))) {
         this.followUp(taskId, { type: 'run_failed', error: 'Thor made no commits' });
         return;
       }
@@ -314,15 +315,13 @@ export class Orchestrator {
         const cwd = await this.thorWorkspace(task);
         spec = buildThorRun(ctx(cwd, this.task(taskId)));
       } else {
-        const base = await this.defaultBranch(task.repo);
-        const cwd = await this.workspaces.reviewWorktree(taskId);
-        cleanup = () => this.workspaces.removeReviewWorktree(taskId);
-        const { stdout: diff } = await git(cwd, ['diff', `origin/${base}...HEAD`]);
-        // The worktree's git data lives in the task clone's .git; Forseti's sandboxed git needs to read it.
-        const { stdout: gitDir } = await git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+        const review = await this.workspaces.reviewWorktree(taskId);
+        cleanup = () => this.workspaces.removeReviewWorktree(taskId, review.path);
+        const diff = await this.workspaces.reviewDiff(taskId);
+        // The worktree's git data lives in the trusted clone's .git: Forseti's sandboxed git may read it, never write it.
         // Every review starts a fresh Forseti session.
         spec = buildForsetiRun({
-          ...ctx(cwd, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff, readPaths: [gitDir.trim()],
+          ...ctx(review.path, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff, readPaths: [review.gitDir],
         });
       }
 

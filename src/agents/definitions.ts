@@ -117,7 +117,7 @@ function truncateDiff(diff: string): string {
 
 // cwd = the disposable review worktree of the PR branch. Its Bash may write there
 // (installs, builds, test output); Write/Edit stay blocked by the readOnly hooks.
-// ctx.readPaths must carry the worktree's git dir (the task clone's .git).
+// ctx.readPaths must carry the worktree's git dir (the trusted clone's .git), which Forseti may read but never write.
 export function buildForsetiRun(ctx: BuildCtx & { diff: string }): RunSpec {
   const { task } = ctx;
   const prompt = [
