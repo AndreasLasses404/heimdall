@@ -325,6 +325,12 @@ export class Orchestrator {
         });
       }
 
+      // abortAll may have started while the workspace was being prepared: start nothing new.
+      if (this.shuttingDown) {
+        if (cleanup) await cleanup().catch(() => {});
+        return;
+      }
+
       const emit: EmitFn = (ev) => {
         if (ev.kind === 'state') this.persistInitSession(taskId, agent, ev.payload);
         if (ev.kind === 'rate_limit') this.noteRateLimit(ev.payload);

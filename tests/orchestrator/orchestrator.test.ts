@@ -431,6 +431,29 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(fake.specs.filter((s) => s.agent === 'saga')).toHaveLength(2);
   });
 
+  it('abortAll during workspace setup starts no run and cleans up (m1)', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((res) => { open = res; });
+    let entered = false;
+    const reviewWorktree = workspaces.reviewWorktree.bind(workspaces);
+    const removed: string[] = [];
+    const removeReviewWorktree = workspaces.removeReviewWorktree.bind(workspaces);
+    workspaces.reviewWorktree = async (taskId) => { entered = true; await gate; return reviewWorktree(taskId); };
+    workspaces.removeReviewWorktree = async (taskId, path) => { await removeReviewWorktree(taskId, path); removed.push(path); };
+    fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('approve')));
+    const id = await handOff();
+    await until(() => entered);
+
+    const shutdown = orch.abortAll();
+    open();
+    await shutdown;
+    await until(() => removed.length === 1);
+    expect(specs('forseti')).toHaveLength(0);
+    expect(orch.activeRun(id)).toBeUndefined();
+    expect(task(id).state).toBe('reviewing'); // the next boot marks it interrupted
+    expect(await exists(removed[0]!)).toBe(false);
+  });
+
   it("a first Thor run's session id is persisted at init, so an interrupted run resumes it (I8)", async () => {
     fake.script('thor', ok('thor-early', report), [{ kind: 'state', payload: { sessionId: 'thor-early' } }], { hold: true });
     const id = await handOff();
