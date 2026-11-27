@@ -161,6 +161,29 @@ describe('Workspaces', () => {
     });
   });
 
+  it('importThorWork rejects an export that is not a git bundle, e.g. a `gitdir:` file (n1)', async () => {
+    const foreign = join(root, 'foreign');
+    await git(root, ['init', '-q', '-b', 'main', foreign]);
+    await commit(foreign, 'secret');
+    const secret = await head(foreign);
+    // As if code running in the jail wrote this instead of a bundle: `git fetch <file>` would follow it unjailed.
+    const forger: WorkspacesOptions['exportBundle'] = async (_repo, outFile) => writeFile(outFile, `gitdir: ${join(foreign, '.git')}\n`);
+    const w = mk(git, { exportBundle: forger });
+    const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await commit(dir, 'work');
+    await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
+      .rejects.toThrow(/^Could not export Thor's work from his workspace: the export is not a git bundle$/);
+    await expect(git(trustedOf(), ['cat-file', '-e', secret])).rejects.toThrow();
+    expect(await exists(join(home, 'import', 't1'))).toBe(false);
+  });
+
+  it('remove also deletes a leftover .partial workspace (n5)', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await mkdir(`${dir}.partial`);
+    await ws.remove('t1');
+    expect(await exists(`${dir}.partial`)).toBe(false);
+  });
+
   it('push refuses non-heimdall branch', async () => {
     await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await expect(ws.push('t1', 'main')).rejects.toThrow(/heimdall/);

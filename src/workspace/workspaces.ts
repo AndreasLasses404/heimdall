@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertHeimdallBranch } from '../github/githubClient.ts';
 import { git as defaultGit } from './git.ts';
@@ -39,6 +39,20 @@ function dirName(repo: string): string {
 }
 
 const fileUrl = (dir: string): string => `file://${dir}`;
+
+const BUNDLE_SIGNATURES = ['# v2 git bundle\n', '# v3 git bundle\n'];
+
+/** Does the file start with a git bundle's signature line, exactly? */
+async function isGitBundle(path: string): Promise<boolean> {
+  const fh = await open(path, 'r');
+  try {
+    const buf = Buffer.alloc(16);
+    const { bytesRead } = await fh.read(buf, 0, 16, 0);
+    return BUNDLE_SIGNATURES.includes(buf.subarray(0, bytesRead).toString('latin1'));
+  } finally {
+    await fh.close();
+  }
+}
 
 export function branchName(issueNumber: number, title: string): string {
   const slug = title
@@ -166,20 +180,25 @@ export class Workspaces {
     return dir;
   }
 
-  // Locate a task dir by scanning <home>/workspaces/*/<taskId>, so it survives restarts.
-  private async findTaskDir(taskId: string): Promise<string | null> {
+  // Existing <home>/workspaces/*/<name> dirs: found by scanning, so they survive restarts.
+  private async taskDirs(name: string): Promise<string[]> {
     const root = join(this.home, 'workspaces');
     let owners: string[];
     try {
       owners = await readdir(root);
     } catch {
-      return null;
+      return [];
     }
+    const found: string[] = [];
     for (const o of owners) {
-      const candidate = join(root, o, taskId);
-      if (await exists(candidate)) return candidate;
+      const candidate = join(root, o, name);
+      if (await exists(candidate)) found.push(candidate);
     }
-    return null;
+    return found;
+  }
+
+  private async findTaskDir(taskId: string): Promise<string | null> {
+    return (await this.taskDirs(taskId))[0] ?? null;
   }
 
   /**
@@ -202,9 +221,13 @@ export class Workspaces {
     await rm(work, { recursive: true, force: true });
     await mkdir(work, { recursive: true, mode: 0o700 });
     try {
+      const exportFailed = (why: string) => new Error(`Could not export Thor's work from his workspace: ${why}`);
       await this.exportBundle(ws, bundle, this.exportLimits).catch((e: unknown) => {
-        throw new Error(`Could not export Thor's work from his workspace: ${e instanceof Error ? e.message : String(e)}`);
+        throw exportFailed(e instanceof Error ? e.message : String(e));
       });
+      // `git fetch <file>` follows anything that is not a bundle (e.g. a `gitdir:` file) and would run
+      // upload-pack unjailed against wherever it points: only a real bundle goes further.
+      if (!(await isGitBundle(bundle))) throw exportFailed('the export is not a git bundle');
       await this.local(work, ['init', '-q', '--bare', quarantine]);
       const known = [`${BASE_REF}:${BASE_REF}`];
       const hadAccepted = await this.hasRef(trusted, accepted);
@@ -269,6 +292,7 @@ export class Workspaces {
   async remove(taskId: string): Promise<void> {
     const dir = await this.findTaskDir(taskId);
     if (dir) await rm(dir, { recursive: true, force: true });
+    for (const partial of await this.taskDirs(`${taskId}.partial`)) await rm(partial, { recursive: true, force: true });
     await rm(join(this.home, 'reviews', taskId), { recursive: true, force: true });
     await rm(join(this.home, 'import', taskId), { recursive: true, force: true });
     await rm(this.trustedDir(taskId), { recursive: true, force: true });
