@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git, gitEnv, gitTimeoutMs } from '../../src/workspace/git.ts';
@@ -87,6 +87,25 @@ describe('git (Heimdall-side, untrusted repo config)', () => {
     rmSync(join(repo, '.git', 'HEAD'));
     execFileSync('mkfifo', [join(repo, '.git', 'HEAD')]);
     await expect(git(repo, ['rev-parse', 'HEAD'], { timeoutMs: 300 })).rejects.toThrow(/^git rev-parse timed out after 0\.3s/);
+  });
+
+  it('git_Timeout_KillsGitsWholeProcessGroup (n2)', async () => {
+    // A stand-in git whose child (like index-pack or upload-pack) would outlive it.
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    const pidFile = join(root, 'child.pid');
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nsleep 60 &\necho $! > "${pidFile}"\nwait\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    const saved = process.env.PATH;
+    process.env.PATH = `${bin}:${saved}`;
+    try {
+      await expect(git(repo, ['status'], { timeoutMs: 500 })).rejects.toThrow(/^git status timed out after 0\.5s$/);
+    } finally {
+      process.env.PATH = saved;
+    }
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    await vi.waitFor(() => { if (alive()) throw new Error(`child ${pid} still running`); }, { timeout: 2000 });
   });
 
   it('git_InheritedGitEnv_IsIgnored', async () => {

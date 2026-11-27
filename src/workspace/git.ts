@@ -1,7 +1,4 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
+import { spawn } from 'node:child_process';
 
 export type GitOptions = { token?: string; timeoutMs?: number };
 export type GitRunner = (cwd: string, args: string[], opts?: GitOptions) => Promise<{ stdout: string }>;
@@ -54,18 +51,46 @@ export function gitArgs(args: string[]): string[] {
   return [...SAFE_GIT_CONFIG, ...safeSub];
 }
 
-export async function git(cwd: string, args: string[], opts: GitOptions = {}): Promise<{ stdout: string }> {
+const MAX_OUTPUT = 64 * 1024 * 1024;
+
+/**
+ * Runs git in its own process group, so a timeout kills git and every child it started (index-pack,
+ * upload-pack, rev-list…) instead of orphaning them.
+ */
+export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise<{ stdout: string }> {
   const timeout = opts.timeoutMs ?? gitTimeoutMs(args);
-  try {
-    const { stdout } = await execFileAsync('git', gitArgs(args), {
-      cwd, env: gitEnv(process.env, opts.token), maxBuffer: 64 * 1024 * 1024, timeout, killSignal: 'SIGKILL',
-    });
-    return { stdout: String(stdout) };
-  } catch (e) {
-    if ((e as { killed?: boolean }).killed) {
+  const full = gitArgs(args);
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', full, { cwd, env: gitEnv(process.env, opts.token), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let size = 0;
+    let failure: Error | undefined;
+    const killGroup = (why: Error) => {
+      failure ??= why;
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    };
+    const timer = setTimeout(() => {
       const sub = args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c') ?? 'command';
-      throw new Error(`git ${sub} timed out after ${timeout / 1000}s`);
-    }
-    throw e;
-  }
+      killGroup(new Error(`git ${sub} timed out after ${timeout / 1000}s`));
+    }, timeout);
+    const collect = (into: Buffer[]) => (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_OUTPUT) killGroup(new Error(`git ${args[0] ?? ''} produced more than 64 MB of output`));
+      else into.push(chunk);
+    };
+    child.stdout.on('data', collect(out));
+    child.stderr.on('data', collect(err));
+    child.on('error', (e) => killGroup(e));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (failure) reject(failure);
+      else if (code !== 0) reject(new Error(`Command failed: git ${full.join(' ')}\n${Buffer.concat(err).toString()}`));
+      else resolve({ stdout: Buffer.concat(out).toString() });
+    });
+  });
 }
