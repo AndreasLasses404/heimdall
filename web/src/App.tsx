@@ -17,19 +17,21 @@ function useHash(): string {
 export function App() {
   const hash = useHash();
   const parts = hash.replace(/^#\/?/, '').split('/');
+  const route = parts[0] === 'new' ? 'new' : parts[0] === 'task' && parts[1] ? 'task' : parts[0] === 'settings' ? 'settings' : 'home';
   let view;
-  if (parts[0] === 'new') view = <NewTask />;
-  else if (parts[0] === 'task' && parts[1]) view = <TaskView key={parts[1]} id={decodeURIComponent(parts[1])} />;
-  else if (parts[0] === 'settings') view = <Settings />;
+  if (route === 'new') view = <NewTask />;
+  else if (route === 'task') view = <TaskView key={parts[1]} id={decodeURIComponent(parts[1])} />;
+  else if (route === 'settings') view = <Settings />;
   else view = <Home />;
+  const current = (r: typeof route) => (route === r ? 'page' : undefined);
   return (
     <>
       <header className="topbar">
-        <a href="#/" className="brand">Heimdall</a>
+        <a href="#/" className="brand"><span className="rune" aria-hidden="true">ᚺ</span>Heimdall</a>
         <nav>
-          <a href="#/">Home</a>
-          <a href="#/new">New task</a>
-          <a href="#/settings">Settings</a>
+          <a href="#/" aria-current={current('home')}>Home</a>
+          <a href="#/new" aria-current={current('new')}>Saga</a>
+          <a href="#/settings" aria-current={current('settings')}>Settings</a>
         </nav>
       </header>
       <main>{view}</main>

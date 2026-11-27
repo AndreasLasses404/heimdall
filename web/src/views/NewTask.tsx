@@ -31,7 +31,8 @@ export function NewTask() {
 
   return (
     <section className="panel">
-      <h2>New task</h2>
+      <h2>Saga</h2>
+      <p className="muted">Tell Saga what you want. She refines it into a task, then you hand it to Thor.</p>
       {error && <p className="error">{error}</p>}
       <label>Repo
         <select value={repo} onChange={(e) => setRepo(e.target.value)}>

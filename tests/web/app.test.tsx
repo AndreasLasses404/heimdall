@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup } from '@testing-library/react';
+
+vi.mock('../../web/src/views/Home.tsx', () => ({ Home: () => <p>home view</p> }));
+vi.mock('../../web/src/views/NewTask.tsx', () => ({ NewTask: () => <p>saga view</p> }));
+vi.mock('../../web/src/views/TaskView.tsx', () => ({ TaskView: () => <p>task view</p> }));
+vi.mock('../../web/src/views/Settings.tsx', () => ({ Settings: () => <p>settings view</p> }));
+const { App } = await import('../../web/src/App.tsx');
+
+afterEach(() => { cleanup(); location.hash = ''; });
+
+describe('App navigation', () => {
+  it('Nav_NewTaskLink_IsNamedSaga', () => {
+    render(<App />);
+    expect(screen.getByRole('link', { name: 'Saga' }).getAttribute('href')).toBe('#/new');
+    expect(screen.queryByRole('link', { name: /new task/i })).toBeNull();
+  });
+
+  it('Nav_OnSagaRoute_MarksSagaLinkCurrent', () => {
+    location.hash = '#/new';
+    render(<App />);
+    expect(screen.getByText('saga view')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Saga' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBeNull();
+  });
+
+  it('Brand_Rune_IsHiddenFromAssistiveTech', () => {
+    render(<App />);
+    expect(screen.getByRole('link', { name: 'Heimdall' })).toBeTruthy();
+  });
+});
