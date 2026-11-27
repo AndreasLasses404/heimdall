@@ -59,6 +59,11 @@ export type TaskEvent =
   | { type: 'interrupted' }
   | { type: 'pr_closed'; merged: boolean };
 
+/** A recorded state change; `payload` is the triggering event (minus sessionId), absent on old rows and for `created`. */
+export type TransitionWithPayload = {
+  ts: string; event: string; fromState: string | null; toState: string; payload?: unknown;
+};
+
 export type Effect =
   | { kind: 'run_saga'; prompt: string }
   | { kind: 'record_handoff' }              // create issue or post comment (+PR note if prNumber)

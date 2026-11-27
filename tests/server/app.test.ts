@@ -230,6 +230,18 @@ describe('http api', () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it('dialogue returns the task exchange, 404 for an unknown task, and detail stays unchanged', async () => {
+    const t = mkTask('d1', 'refining');
+    store.save(t, { type: 'created' });
+    store.save({ ...t, state: 'building' }, { type: 'pr_ready', prNumber: 4 });
+    const r = await app.inject({ method: 'GET', url: '/api/tasks/d1/dialogue', headers: HOST });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().map((e: { title: string }) => e.title)).toEqual(['Asked Saga', 'Opened PR #4']);
+    expect((await app.inject({ method: 'GET', url: '/api/tasks/nope/dialogue', headers: HOST })).statusCode).toBe(404);
+    const d = (await app.inject({ method: 'GET', url: '/api/tasks/d1', headers: HOST })).json();
+    expect(d.transitions).toHaveLength(2);
+  });
+
   it('task detail, list, stream and issues', async () => {
     store.insert(mkTask('t1', 'refining'));
     const d = (await app.inject({ method: 'GET', url: '/api/tasks/t1', headers: HOST })).json();

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Task, TaskEvent, TaskState } from './types.ts';
+import type { Task, TaskEvent, TaskState, TransitionWithPayload } from './types.ts';
 
 export type StreamEvent = {
   taskId: string; runId: string; agent: 'saga' | 'thor' | 'forseti' | 'heimdall'; seq: number; ts: string;
@@ -16,6 +16,18 @@ type StreamRow = {
 function parseTask(json: string): Task {
   const t = JSON.parse(json) as Task;
   return { ...t, conversation: t.conversation ?? [] };
+}
+
+/** The event as stored for the dialogue view: never the SDK session id; `created` carries none. */
+function eventPayload(event: TaskEvent | { type: 'created' }): string | null {
+  if (event.type === 'created') return null;
+  const { sessionId: _sessionId, ...rest } = event as TaskEvent & { sessionId?: string };
+  return JSON.stringify(rest);
+}
+
+function parsePayload(json: string | null): unknown {
+  if (json === null) return undefined;
+  try { return JSON.parse(json); } catch { return undefined; }
 }
 
 export class TaskStore {
@@ -70,8 +82,8 @@ export class TaskStore {
         this.write(task);
       }
       const from = event.type === 'created' ? null : prev?.state ?? null;
-      this.db.prepare('INSERT INTO transitions (task_id, ts, event, from_state, to_state) VALUES (?, ?, ?, ?, ?)')
-        .run(task.id, task.updatedAt, event.type, from, task.state);
+      this.db.prepare('INSERT INTO transitions (task_id, ts, event, from_state, to_state, payload) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(task.id, task.updatedAt, event.type, from, task.state, eventPayload(event));
     });
   }
 
@@ -88,11 +100,17 @@ export class TaskStore {
       .run(JSON.stringify(task), task.state, task.updatedAt, task.id);
   }
 
-  transitions(taskId: string): Array<{ ts: string; event: string; fromState: string | null; toState: string }> {
+  transitions(taskId: string): TransitionWithPayload[] {
     const rows = this.db.prepare(
-      'SELECT ts, event, from_state, to_state FROM transitions WHERE task_id = ? ORDER BY rowid',
-    ).all(taskId) as Array<{ ts: string; event: string; from_state: string | null; to_state: string }>;
-    return rows.map((r) => ({ ts: r.ts, event: r.event, fromState: r.from_state, toState: r.to_state }));
+      'SELECT ts, event, from_state, to_state, payload FROM transitions WHERE task_id = ? ORDER BY rowid',
+    ).all(taskId) as Array<{ ts: string; event: string; from_state: string | null; to_state: string; payload: string | null }>;
+    return rows.map((r) => {
+      const payload = parsePayload(r.payload);
+      return {
+        ts: r.ts, event: r.event, fromState: r.from_state, toState: r.to_state,
+        ...(payload === undefined ? {} : { payload }),
+      };
+    });
   }
 
   appendStream(ev: Omit<StreamEvent, 'seq'>): StreamEvent {

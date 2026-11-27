@@ -13,6 +13,7 @@ import type { Budget } from '../budget/budget.ts';
 import type { GitHubClient } from '../github/githubClient.ts';
 import type { EventBus } from '../events/bus.ts';
 import { InvalidTransition } from '../tasks/types.ts';
+import { buildDialogue } from '../tasks/dialogue.ts';
 import type { Task, TaskEvent } from '../tasks/types.ts';
 
 export type AppDeps = {
@@ -131,6 +132,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get<{ Params: { id: string } }>('/api/tasks/:id', async (req) => {
     const t = need(req.params.id);
     return { ...withSpend(t), transitions: store.transitions(t.id) };
+  });
+  app.get<{ Params: { id: string } }>('/api/tasks/:id/dialogue', async (req) => {
+    const t = need(req.params.id);
+    return buildDialogue(t, store.transitions(t.id));
   });
   app.get<{ Params: { id: string } }>('/api/tasks/:id/stream', async (req) => {
     need(req.params.id);

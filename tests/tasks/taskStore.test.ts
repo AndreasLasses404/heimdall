@@ -40,6 +40,31 @@ describe('TaskStore', () => {
     expect(tr[1]).toMatchObject({ event: 'handoff', fromState: 'refining', toState: 'refinement_review' });
   });
 
+  it('save stores the event payload without sessionId; created and payload-less events store none', () => {
+    const t = mk('a');
+    store.save(t, { type: 'created' });
+    store.save({ ...t, updatedAt: '2026-01-02T00:00:00.000Z' }, { type: 'owner_message', text: 'hi' });
+    const verdict = { verdict: 'fix' as const, summary: 's', findings: [] };
+    store.save({ ...t, updatedAt: '2026-01-03T00:00:00.000Z' }, { type: 'forseti_verdict', verdict, sessionId: 'SECRET-SESSION' });
+    store.save({ ...t, updatedAt: '2026-01-04T00:00:00.000Z' }, { type: 'handoff' });
+    const tr = store.transitions('a');
+    expect(tr[0]!.payload).toBeUndefined();
+    expect(tr[1]!.payload).toEqual({ type: 'owner_message', text: 'hi' });
+    expect(tr[2]!.payload).toEqual({ type: 'forseti_verdict', verdict });
+    expect(JSON.stringify(tr)).not.toContain('SECRET-SESSION');
+    expect(tr[3]!.payload).toEqual({ type: 'handoff' });
+  });
+
+  it('transitions reads a null or garbled payload as undefined (rows from before payloads were stored)', () => {
+    const db = openDb(':memory:');
+    const s = new TaskStore(db);
+    db.prepare('INSERT INTO transitions (task_id, ts, event, from_state, to_state, payload) VALUES (?, ?, ?, ?, ?, ?)')
+      .run('a', NOW, 'handoff', 'refining', 'queued', '{not json');
+    db.prepare('INSERT INTO transitions (task_id, ts, event, from_state, to_state) VALUES (?, ?, ?, ?, ?)')
+      .run('a', NOW, 'handoff', 'refining', 'queued');
+    expect(s.transitions('a').map((r) => r.payload)).toEqual([undefined, undefined]);
+  });
+
   it('update rewrites the row without appending a transition', () => {
     const t = mk('a');
     store.save(t, { type: 'created' });

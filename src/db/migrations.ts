@@ -53,4 +53,7 @@ export const migrations: string[] = [
   `
   ALTER TABLE costs ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE transitions ADD COLUMN payload TEXT;
+  `,
 ];

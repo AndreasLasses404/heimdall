@@ -1,0 +1,126 @@
+import { describe, it, expect } from 'vitest';
+import { buildDialogue } from '../../src/tasks/dialogue.ts';
+import type { RefinedTask, Task, ThorReport, TransitionWithPayload, Verdict } from '../../src/tasks/types.ts';
+
+const refined: RefinedTask = {
+  title: 'Add login', goal: 'Users can log in', context: 'c', acceptanceCriteria: ['form works', 'errors shown'],
+  outOfScope: [], notesForThor: 'use the existing hook',
+};
+const report: ThorReport = { summary: 'Built it', filesChanged: ['a.ts', 'b.ts'], testsRun: 'vitest', testsPassed: true, concerns: [] };
+const mk = (extra: Partial<Task> = {}): Task => ({
+  id: 't', repo: 'o/r', state: 'reviewing', source: { kind: 'prompt' }, fixRound: 0, sessions: {}, handoffCount: 1,
+  conversation: [{ role: 'owner', text: 'please add login', ts: 'x' }], createdAt: 'x', updatedAt: 'x', ...extra,
+});
+let n = 0;
+const tr = (event: string, payload?: unknown): TransitionWithPayload =>
+  ({ ts: `2026-01-01T00:00:0${n++}Z`, event, fromState: null, toState: 'x', ...(payload === undefined ? {} : { payload }) });
+
+describe('buildDialogue', () => {
+  it('created asks Saga with the first owner message', () => {
+    const [e] = buildDialogue(mk(), [tr('created')]);
+    expect(e).toMatchObject({ from: 'owner', to: 'saga', kind: 'created', title: 'Asked Saga', body: 'please add login' });
+  });
+
+  it('created from an issue with no conversation names the issue', () => {
+    const [e] = buildDialogue(mk({ conversation: [], source: { kind: 'issue', issueNumber: 12 } }), [tr('created')]);
+    expect(e!.body).toBe('Issue #12');
+  });
+
+  it('owner_message goes owner to Saga with the text', () => {
+    const [e] = buildDialogue(mk(), [tr('owner_message', { type: 'owner_message', text: 'also dark mode' })]);
+    expect(e).toMatchObject({ from: 'owner', to: 'saga', body: 'also dark mode' });
+  });
+
+  it('saga_replied goes Saga to owner with findings and questions as items', () => {
+    const reply = { findings: 'Found auth code', questions: ['OAuth?', 'Which provider?'], refinedTask: refined };
+    const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
+    expect(e).toMatchObject({ from: 'saga', to: 'owner', body: 'Found auth code', items: ['OAuth?', 'Which provider?'] });
+  });
+
+  it('handoff is the brief: title, goal, notes, acceptance criteria as items', () => {
+    const [e] = buildDialogue(mk({ refined }), [tr('handoff', { type: 'handoff' })]);
+    expect(e).toMatchObject({ from: 'saga', to: 'thor', title: 'Brief for Thor', items: ['form works', 'errors shown'] });
+    expect(e!.body).toContain('Add login');
+    expect(e!.body).toContain('Users can log in');
+    expect(e!.body).toContain('use the existing hook');
+  });
+
+  it('thor_finished goes Thor to Forseti; tests passed is ok, failed is bad', () => {
+    const ok = buildDialogue(mk(), [tr('thor_finished', { type: 'thor_finished', report })])[0]!;
+    expect(ok).toMatchObject({ from: 'thor', to: 'forseti', body: 'Built it', items: ['a.ts', 'b.ts'], tone: 'ok' });
+    expect(ok.title).toContain('tests passed');
+    const bad = buildDialogue(mk(), [tr('thor_finished', { type: 'thor_finished', report: { ...report, testsPassed: false } })])[0]!;
+    expect(bad).toMatchObject({ tone: 'bad' });
+    expect(bad.title).toContain('tests failed');
+  });
+
+  it('pr_ready is a Heimdall entry', () => {
+    const [e] = buildDialogue(mk(), [tr('pr_ready', { type: 'pr_ready', prNumber: 9 })]);
+    expect(e).toMatchObject({ from: 'heimdall', title: 'Opened PR #9' });
+  });
+
+  it('forseti_verdict: fix goes to Thor (warn), approve and re_refine go to the owner (ok / bad)', () => {
+    const v = (verdict: Verdict['verdict']): Verdict => ({
+      verdict, summary: 'sum',
+      findings: [
+        { severity: 'major', file: 'x.ts', line: 4, explanation: 'bad null' },
+        { severity: 'minor', explanation: 'naming' },
+      ],
+    });
+    const run = (verdict: Verdict['verdict']) =>
+      buildDialogue(mk(), [tr('forseti_verdict', { type: 'forseti_verdict', verdict: v(verdict) })])[0]!;
+    expect(run('fix')).toMatchObject({ from: 'forseti', to: 'thor', tone: 'warn', body: 'sum' });
+    expect(run('fix').items).toEqual(['major x.ts:4 — bad null', 'minor naming']);
+    expect(run('approve')).toMatchObject({ to: 'owner', tone: 'ok' });
+    expect(run('re_refine')).toMatchObject({ to: 'owner', tone: 'bad' });
+  });
+
+  it('owner_decision: saga/thor carry notes, discard is a plain entry', () => {
+    const d = (choice: string, notes?: string) =>
+      buildDialogue(mk(), [tr('owner_decision', { type: 'owner_decision', choice, notes })])[0]!;
+    expect(d('saga', 'rethink')).toMatchObject({ from: 'owner', to: 'saga', body: 'rethink' });
+    expect(d('thor', 'try again')).toMatchObject({ from: 'owner', to: 'thor', body: 'try again' });
+    expect(d('discard')).toMatchObject({ from: 'owner', title: 'Discarded' });
+    expect(d('discard').to).toBeUndefined();
+  });
+
+  it('run_failed, interrupted, budget_exceeded, owner_stop, pr_closed are Heimdall entries with tone', () => {
+    const out = buildDialogue(mk(), [
+      tr('run_failed', { type: 'run_failed', error: 'boom' }), tr('interrupted', { type: 'interrupted' }),
+      tr('budget_exceeded', { type: 'budget_exceeded' }), tr('owner_stop', { type: 'owner_stop' }),
+      tr('pr_closed', { type: 'pr_closed', merged: true }), tr('pr_closed', { type: 'pr_closed', merged: false }),
+    ]);
+    expect(out.every((e) => e.from === 'heimdall')).toBe(true);
+    expect(out.map((e) => e.tone)).toEqual(['bad', 'warn', 'warn', 'warn', 'ok', 'warn']);
+    expect(out[0]!.body).toBe('boom');
+  });
+
+  it('omits thor_dispatched and budget_raised and keeps chronological order', () => {
+    const out = buildDialogue(mk(), [
+      tr('created'), tr('thor_dispatched', { type: 'thor_dispatched' }), tr('budget_raised', { type: 'budget_raised' }),
+      tr('pr_ready', { type: 'pr_ready', prNumber: 1 }),
+    ]);
+    expect(out.map((e) => e.kind)).toEqual(['created', 'pr_ready']);
+    expect(out[0]!.ts < out[1]!.ts).toBe(true);
+  });
+
+  it('without payloads, only the LAST report/verdict falls back to the task; earlier ones are title-only', () => {
+    const verdict: Verdict = { verdict: 'approve', summary: 'ship it', findings: [] };
+    const out = buildDialogue(mk({ lastReport: report, lastVerdict: verdict }), [
+      tr('thor_finished'), tr('forseti_verdict'), tr('thor_finished'), tr('forseti_verdict'),
+    ]);
+    expect(out[0]).toMatchObject({ title: 'Work report' });
+    expect(out[0]!.body).toBeUndefined();
+    expect(out[1]).toMatchObject({ title: 'Verdict' });
+    expect(out[2]).toMatchObject({ body: 'Built it' });
+    expect(out[3]).toMatchObject({ body: 'ship it', tone: 'ok' });
+  });
+
+  it('the fallback goes to the last payload-less row even when a later row has a payload', () => {
+    const out = buildDialogue(mk({ lastReport: report }), [
+      tr('thor_finished'), tr('thor_finished', { type: 'thor_finished', report: { ...report, summary: 'second' } }),
+    ]);
+    expect(out[0]!.body).toBe('Built it');
+    expect(out[1]!.body).toBe('second');
+  });
+});
