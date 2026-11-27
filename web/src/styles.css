@@ -85,3 +85,49 @@ button.danger { border-color: var(--danger); color: var(--danger); }
 .blocked { color: var(--danger); font-weight: 600; }
 .result, .state { color: var(--muted); }
 .timeline { padding-left: 20px; }
+
+/* Agent accents (readable on both panels) */
+:root {
+  --agent-saga: #5b4a8a; --agent-thor: #a2431b; --agent-forseti: #2f6b4a; --agent-heimdall: #7d6208; --agent-owner: #3c5a73;
+  --ok: #2f6b4a; --topbar-h: 54px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --agent-saga: #a99bdc; --agent-thor: #e8845a; --agent-forseti: #6fc08c; --agent-heimdall: #d9b83f; --agent-owner: #8fb4d4;
+    --ok: #6fc08c;
+  }
+}
+.badge.ok, .badge.verdict-approve { border-color: var(--ok); color: var(--ok); }
+.badge.verdict-fix { border-color: var(--warn); color: var(--warn); }
+.badge.verdict-re_refine, .sev-major { border-color: var(--danger); color: var(--danger); }
+.item .stream-pane { margin-top: 8px; height: 260px; }
+
+/* Council drawer */
+.council-toggle { margin-left: auto; font-family: var(--serif); letter-spacing: .03em; }
+.council-toggle[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
+.drawer-backdrop { position: fixed; inset: var(--topbar-h) 0 0 0; background: rgba(0, 0, 0, .35); z-index: 10; }
+.drawer {
+  position: fixed; top: var(--topbar-h); right: 0; bottom: 0; width: 400px; max-width: 90vw; z-index: 20;
+  display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow);
+  transform: translateX(100%); visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s;
+}
+.drawer.open { transform: none; visibility: visible; transition: transform .2s ease; }
+@media (prefers-reduced-motion: reduce) { .drawer, .drawer.open { transition: none; } }
+.drawer-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.drawer-head h2 { margin: 0; font-size: 18px; }
+.drawer-body { flex: 1; overflow: auto; padding: 8px 16px 16px; }
+.exchanges { list-style: none; margin: 0; padding: 0; }
+.exchange { margin: 10px 0; padding: 8px 10px; border-radius: 4px; background: var(--code-bg); border-left: 3px solid var(--border); }
+.exchange.tone-ok { border-left-color: var(--ok); }
+.exchange.tone-warn { border-left-color: var(--warn); }
+.exchange.tone-bad { border-left-color: var(--danger); }
+.exchange-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.exchange-title { font-weight: 600; margin-top: 2px; }
+.exchange-body { margin: 4px 0; white-space: pre-wrap; }
+.exchange ul { margin: 4px 0; padding-left: 20px; }
+.agent { font-family: var(--serif); font-weight: 700; }
+.agent-saga { color: var(--agent-saga); }
+.agent-thor { color: var(--agent-thor); }
+.agent-forseti { color: var(--agent-forseti); }
+.agent-heimdall { color: var(--agent-heimdall); }
+.agent-owner { color: var(--agent-owner); }

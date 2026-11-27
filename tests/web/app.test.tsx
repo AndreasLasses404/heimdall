@@ -5,6 +5,9 @@ import { render, screen, cleanup } from '@testing-library/react';
 vi.mock('../../web/src/views/Home.tsx', () => ({ Home: () => <p>home view</p> }));
 vi.mock('../../web/src/views/NewTask.tsx', () => ({ NewTask: () => <p>saga view</p> }));
 vi.mock('../../web/src/views/TaskView.tsx', () => ({ TaskView: () => <p>task view</p> }));
+vi.mock('../../web/src/views/Thor.tsx', () => ({ Thor: () => <p>thor view</p> }));
+vi.mock('../../web/src/views/Forseti.tsx', () => ({ Forseti: () => <p>forseti view</p> }));
+vi.mock('../../web/src/components/CouncilDrawer.tsx', () => ({ COUNCIL_ID: 'c', CouncilDrawer: () => null }));
 vi.mock('../../web/src/views/Settings.tsx', () => ({ Settings: () => <p>settings view</p> }));
 const { App } = await import('../../web/src/App.tsx');
 
@@ -23,6 +26,21 @@ describe('App navigation', () => {
     expect(screen.getByText('saga view')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Saga' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBeNull();
+  });
+
+  it('Nav_HasThorAndForsetiTabsThatRoute', () => {
+    render(<App />);
+    expect(screen.getAllByRole('navigation')[0]!.textContent).toBe('HomeSagaThorForsetiSettings');
+    cleanup();
+    location.hash = '#/thor';
+    render(<App />);
+    expect(screen.getByText('thor view')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Thor' }).getAttribute('aria-current')).toBe('page');
+    cleanup();
+    location.hash = '#/forseti';
+    render(<App />);
+    expect(screen.getByText('forseti view')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Forseti' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('Brand_Rune_IsHiddenFromAssistiveTech', () => {

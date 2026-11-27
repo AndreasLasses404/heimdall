@@ -1,11 +1,12 @@
-import type { Task, TaskEvent } from '../../src/tasks/types.ts';
+import type { Task, TaskEvent, TransitionWithPayload } from '../../src/tasks/types.ts';
+import type { DialogueEntry } from '../../src/tasks/dialogue.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import type { Issue } from '../../src/github/githubClient.ts';
 import type { AuthMode, HeimdallConfig } from '../../src/config/config.ts';
 import type { RateLimitSnapshot } from '../../src/orchestrator/orchestrator.ts';
 
 export type TaskWithSpend = Task & { spend: number; spendEstimated?: boolean };
-export type Transition = { ts: string; event: string; fromState: string | null; toState: string };
+export type Transition = TransitionWithPayload;
 export type TaskDetail = TaskWithSpend & { transitions: Transition[] };
 export type SpendSummary = {
   todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number };
@@ -13,7 +14,7 @@ export type SpendSummary = {
 };
 export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'repos' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
 export type SettingsUpdate = Omit<Settings, 'port' | 'restartRequired'> & { githubToken?: string };
-export type { Task, TaskEvent, StreamEvent, Issue, AuthMode, RateLimitSnapshot };
+export type { Task, TaskEvent, DialogueEntry, StreamEvent, Issue, AuthMode, RateLimitSnapshot };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -34,6 +35,7 @@ export const api = {
   issues: (repo: string) => call<Issue[]>('GET', `/api/repos/${repo.split('/').map(enc).join('/')}/issues`),
   tasks: () => call<TaskWithSpend[]>('GET', '/api/tasks'),
   task: (id: string) => call<TaskDetail>('GET', `/api/tasks/${enc(id)}`),
+  dialogue: (id: string) => call<DialogueEntry[]>('GET', `/api/tasks/${enc(id)}/dialogue`),
   stream: (id: string) => call<StreamEvent[]>('GET', `/api/tasks/${enc(id)}/stream`),
   createTask: (b: { repo: string; prompt?: string; issueNumber?: number }) => call<Task>('POST', '/api/tasks', b),
   message: (id: string, text: string) => call<Task>('POST', `/api/tasks/${enc(id)}/message`, { text }),

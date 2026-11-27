@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, within } from '@testing-library/react';
+import { mkTask } from './helpers.ts';
+import type { StreamEvent } from '../../src/tasks/taskStore.ts';
+
+const api = vi.hoisted(() => ({ tasks: vi.fn(), stream: vi.fn(), reorder: vi.fn() }));
+vi.mock('../../web/src/api.ts', () => ({ api }));
+vi.mock('../../web/src/ws.ts', async (orig) => ({ ...(await orig<typeof import('../../web/src/ws.ts')>()), useEventStream: () => {} }));
+const { Thor } = await import('../../web/src/views/Thor.tsx');
+
+const ev = (agent: StreamEvent['agent'], text: string, seq: number): StreamEvent =>
+  ({ taskId: 'b1', runId: `r-${agent}`, agent, seq, ts: 'x', kind: 'text', payload: { text } });
+const report = (over = {}) => ({ summary: 'Did the thing', filesChanged: ['a.ts', 'b.ts'], testsRun: 't', testsPassed: true, concerns: [], ...over });
+
+describe('Thor page', () => {
+  afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+  it('shows plain empty states', async () => {
+    api.tasks.mockResolvedValue([]);
+    render(<Thor />);
+    expect(await screen.findByText('Thor is idle.')).toBeTruthy();
+    expect(screen.getByText('Queue is empty.')).toBeTruthy();
+    expect(screen.getByText('Thor has not finished any work yet.')).toBeTruthy();
+  });
+
+  it('shows the building task with only Thor output', async () => {
+    api.tasks.mockResolvedValue([mkTask('b1', { state: 'building', issueNumber: 5 })]);
+    api.stream.mockResolvedValue([ev('thor', 'forging', 1), ev('forseti', 'reviewing', 1)]);
+    render(<Thor />);
+    const forge = (await screen.findByRole('heading', { name: 'At the forge' })).closest('section')!;
+    expect(within(forge).getByRole('link', { name: 'o/r#5' }).getAttribute('href')).toBe('#/task/b1');
+    expect(await within(forge).findByText('forging')).toBeTruthy();
+    expect(within(forge).queryByText('reviewing')).toBeNull();
+  });
+
+  it('lists the queue in order', async () => {
+    api.tasks.mockResolvedValue([mkTask('q2', { issueNumber: 2, queuePosition: 2 }), mkTask('q1', { issueNumber: 1, queuePosition: 1 })]);
+    render(<Thor />);
+    const q = (await screen.findByRole('heading', { name: 'Queue' })).closest('section')!;
+    await within(q).findAllByRole('link');
+    expect(within(q).getAllByRole('link').map((l) => l.textContent)).toEqual(['o/r#1', 'o/r#2']);
+  });
+
+  it('lists recent work newest first with tests, files and state', async () => {
+    api.tasks.mockResolvedValue([
+      mkTask('old', { state: 'merged', issueNumber: 1, updatedAt: '2026-01-01T00:00:00Z', lastReport: report() }),
+      mkTask('new', { state: 'reviewing', issueNumber: 2, updatedAt: '2026-02-01T00:00:00Z', lastReport: report({ testsPassed: false, filesChanged: ['x.ts'], summary: 'Half done' }) }),
+      mkTask('none', { issueNumber: 3 }),
+    ]);
+    render(<Thor />);
+    const sec = (await screen.findByRole('heading', { name: 'Recent work' })).closest('section')!;
+    await within(sec).findByText('Half done');
+    expect(within(sec).getAllByRole('link').map((l) => l.textContent)).toEqual(['o/r#2', 'o/r#1']);
+    expect(within(sec).getByText('tests failed')).toBeTruthy();
+    expect(within(sec).getByText('1 file changed')).toBeTruthy();
+    expect(within(sec).getByText('2 files changed')).toBeTruthy();
+    expect(within(sec).getByText('merged')).toBeTruthy();
+  });
+});
