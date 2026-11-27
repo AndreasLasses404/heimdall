@@ -34,6 +34,13 @@ describe('Thor page', () => {
     expect(within(forge).queryByText('reviewing')).toBeNull();
   });
 
+  it('says output is unavailable when the stream cannot be fetched', async () => {
+    api.tasks.mockResolvedValue([mkTask('b1', { state: 'building' })]);
+    api.stream.mockRejectedValue(new Error('down'));
+    render(<Thor />);
+    expect(await screen.findByText('Output unavailable')).toBeTruthy();
+  });
+
   it('lists the queue in order', async () => {
     api.tasks.mockResolvedValue([mkTask('q2', { issueNumber: 2, queuePosition: 2 }), mkTask('q1', { issueNumber: 1, queuePosition: 1 })]);
     render(<Thor />);

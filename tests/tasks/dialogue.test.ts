@@ -38,11 +38,32 @@ describe('buildDialogue', () => {
   });
 
   it('handoff is the brief: title, goal, notes, acceptance criteria as items', () => {
-    const [e] = buildDialogue(mk({ refined }), [tr('handoff', { type: 'handoff' })]);
+    const reply = { findings: 'f', questions: [], refinedTask: refined };
+    const [, e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply }), tr('handoff', { type: 'handoff' })]);
     expect(e).toMatchObject({ from: 'saga', to: 'thor', title: 'Brief for Thor', items: ['form works', 'errors shown'] });
     expect(e!.body).toContain('Add login');
     expect(e!.body).toContain('Users can log in');
     expect(e!.body).toContain('use the existing hook');
+  });
+
+  it('each handoff shows the refinedTask of the Saga reply before it, even after a re-refine', () => {
+    const second: RefinedTask = { ...refined, title: 'Add SSO login', goal: 'SSO', acceptanceCriteria: ['sso works'] };
+    const reply = (r: RefinedTask) => ({ type: 'saga_replied', reply: { findings: 'f', questions: [], refinedTask: r } });
+    const out = buildDialogue(mk({ refined: second }), [
+      tr('saga_replied', reply(refined)), tr('handoff', { type: 'handoff' }),
+      tr('saga_replied', reply(second)), tr('handoff', { type: 'handoff' }),
+    ]).filter((e) => e.kind === 'handoff');
+    expect(out.map((e) => e.items)).toEqual([['form works', 'errors shown'], ['sso works']]);
+    expect(out[0]!.body).toContain('Add login');
+    expect(out[1]!.body).toContain('Add SSO login');
+    expect(out.every((e) => e.title === 'Brief for Thor')).toBe(true);
+  });
+
+  it('a handoff with no earlier Saga reply falls back to the current refined task, labelled (current)', () => {
+    const [e] = buildDialogue(mk({ refined }), [tr('handoff', { type: 'handoff' })]);
+    expect(e!.title).toBe('Brief for Thor (current)');
+    expect(e!.items).toEqual(['form works', 'errors shown']);
+    expect(buildDialogue(mk(), [tr('handoff', { type: 'handoff' })])[0]!.title).toBe('Brief for Thor');
   });
 
   it('thor_finished goes Thor to Forseti; tests passed is ok, failed is bad', () => {

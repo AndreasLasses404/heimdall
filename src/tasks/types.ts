@@ -8,6 +8,9 @@ export type TaskState =
   | 'paused_budget'
   | 'approved' | 'merged' | 'closed' | 'discarded';
 
+/** Autonomous fix rounds Thor gets after a `fix` verdict before the owner is asked. */
+export const MAX_FIX_ROUNDS = 2;
+
 export type DecisionReason = 'fix_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted';
 
 export type RefinedTask = {

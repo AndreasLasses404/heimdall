@@ -1,28 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.ts';
-import type { SpendSummary, TaskWithSpend } from '../api.ts';
+import type { SpendSummary } from '../api.ts';
 import { useEventStream } from '../ws.ts';
 import { API_EQUIVALENT_HINT, CostBadge, money } from '../components/CostBadge.tsx';
 import { RateLimitPanel } from '../components/RateLimit.tsx';
 import { QueueList } from '../components/QueueList.tsx';
 import { queueOf, taskLabel } from '../tasks.ts';
+import { useTasks } from '../useTasks.ts';
 
 const NEEDS_YOU = new Set(['awaiting_decision', 'paused_budget', 'refinement_review']);
 
 export function Home() {
-  const [tasks, setTasks] = useState<TaskWithSpend[]>([]);
+  const { tasks, error: tasksError, refresh: refreshTasks, setError } = useTasks();
   const [spend, setSpend] = useState<SpendSummary>();
   const [lastLine, setLastLine] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
+  const [spendError, setSpendError] = useState('');
+  const error = tasksError || spendError;
 
-  const refresh = useCallback(() => {
-    Promise.all([api.tasks(), api.spend()])
-      .then(([t, s]) => { setTasks(t); setSpend(s); setError(''); })
-      .catch((e: Error) => setError(e.message));
+  const refreshSpend = useCallback(() => {
+    api.spend().then((s) => { setSpend(s); setSpendError(''); }).catch((e: Error) => setSpendError(e.message));
   }, []);
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { refreshSpend(); }, [refreshSpend]);
   useEventStream((ev) => {
-    if (ev.kind === 'state') refresh();
+    if (ev.kind === 'state') refreshSpend();
     const p = (ev.payload ?? {}) as { text?: string };
     if ((ev.kind === 'text' || ev.kind === 'text_delta') && typeof p.text === 'string' && p.text.trim()) {
       const line = p.text.trim().split('\n').pop()!;
@@ -68,7 +68,7 @@ export function Home() {
       </section>
       <section className="panel">
         <h3>Queue</h3>
-        <QueueList queue={queueOf(tasks)} onChanged={refresh} onError={setError} />
+        <QueueList queue={queueOf(tasks)} onChanged={refreshTasks} onError={setError} />
       </section>
       <section className="panel">
         <h3>All tasks</h3>

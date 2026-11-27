@@ -77,6 +77,7 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
   const fallbackReport = lastBare('thor_finished');
   const fallbackVerdict = lastBare('forseti_verdict');
 
+  let lastRefined: RefinedTask | undefined; // what Saga last proposed: the brief a handoff carries
   const entries: DialogueEntry[] = [];
   transitions.forEach((t, i) => {
     const p = asPayload(t.payload);
@@ -92,15 +93,22 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
       case 'owner_message':
         entries.push({ ts, from: 'owner', to: 'saga', kind: 'owner_message', title: 'Message to Saga', body: typeof p?.text === 'string' ? p.text : undefined });
         break;
-      case 'saga_replied':
-        entries.push(sagaEntry(ts, p?.reply as SagaReply | undefined));
+      case 'saga_replied': {
+        const reply = p?.reply as SagaReply | undefined;
+        if (reply?.refinedTask) lastRefined = reply.refinedTask;
+        entries.push(sagaEntry(ts, reply));
         break;
-      case 'handoff':
+      }
+      case 'handoff': {
+        // The handoff event has no payload, so the brief is Saga's latest refinedTask; only old rows lack one.
+        const brief = lastRefined ?? task.refined;
         entries.push({
-          ts, from: 'saga', to: 'thor', kind: 'handoff', title: 'Brief for Thor',
-          ...(task.refined ? briefFor(task.refined) : {}),
+          ts, from: 'saga', to: 'thor', kind: 'handoff',
+          title: !lastRefined && task.refined ? 'Brief for Thor (current)' : 'Brief for Thor',
+          ...(brief ? briefFor(brief) : {}),
         });
         break;
+      }
       case 'thor_finished':
         entries.push(reportEntry(ts, (p?.report as ThorReport | undefined) ?? (i === fallbackReport ? task.lastReport : undefined)));
         break;

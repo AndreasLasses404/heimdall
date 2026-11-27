@@ -6,7 +6,7 @@ import { useTasks } from '../useTasks.ts';
 export function Thor() {
   const { tasks, error, refresh, setError } = useTasks();
   const building = tasks.filter((t) => t.state === 'building');
-  const recent = newestFirst(tasks.filter((t) => t.lastReport));
+  const recent = newestFirst(tasks).flatMap((t) => (t.lastReport ? [{ t, r: t.lastReport }] : []));
   return (
     <div>
       {error && <p className="error">{error}</p>}
@@ -22,8 +22,7 @@ export function Thor() {
       <section className="panel">
         <h3>Recent work</h3>
         {recent.length === 0 && <p className="muted">Thor has not finished any work yet.</p>}
-        {recent.map((t) => {
-          const r = t.lastReport!;
+        {recent.map(({ t, r }) => {
           return (
             <div key={t.id} className="item">
               <a href={`#/task/${t.id}`}>{taskLabel(t)}</a> <span className="badge">{t.state}</span>{' '}

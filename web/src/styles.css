@@ -52,7 +52,6 @@ main { max-width: 960px; margin: 0 auto; padding: 20px 16px; }
 .last-line { font-family: ui-monospace, monospace; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { display: inline-block; padding: 0 8px; border-radius: 3px; border: 1px solid var(--border); font-size: 12px; letter-spacing: .02em; }
 .badge.needs, .badge.cost.warn { border-color: var(--warn); color: var(--warn); }
-.sev-blocker { border-color: var(--danger); color: var(--danger); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .agent-name { width: 70px; font-family: var(--serif); }
 label { display: block; margin: 8px 0; }
@@ -99,13 +98,16 @@ button.danger { border-color: var(--danger); color: var(--danger); }
 }
 .badge.ok, .badge.verdict-approve { border-color: var(--ok); color: var(--ok); }
 .badge.verdict-fix { border-color: var(--warn); color: var(--warn); }
-.badge.verdict-re_refine, .sev-major { border-color: var(--danger); color: var(--danger); }
+.badge.verdict-re_refine { border-color: var(--danger); color: var(--danger); }
+.sev-blocker { border-color: var(--danger); color: var(--danger); font-weight: 700; }
+.sev-major { border-color: var(--warn); color: var(--warn); }
+.sev-minor { border-color: var(--border); color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .item .stream-pane { margin-top: 8px; height: 260px; }
 
 /* Council drawer */
 .council-toggle { margin-left: auto; font-family: var(--serif); letter-spacing: .03em; }
 .council-toggle[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
-.drawer-backdrop { position: fixed; inset: var(--topbar-h) 0 0 0; background: rgba(0, 0, 0, .35); z-index: 10; }
 .drawer {
   position: fixed; top: var(--topbar-h); right: 0; bottom: 0; width: 400px; max-width: 90vw; z-index: 20;
   display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow);

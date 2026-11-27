@@ -54,15 +54,17 @@ describe('Council drawer', () => {
     expect(document.activeElement).toBe(toggle());
   });
 
-  it('the close button and the backdrop close it', () => {
+  it('the close button closes it', () => {
     render(<App />);
     fireEvent.click(toggle());
     fireEvent.click(screen.getByRole('button', { name: 'Close council' }));
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('is non-modal: no backdrop blocks the page while open', () => {
+    render(<App />);
     fireEvent.click(toggle());
-    fireEvent.click(screen.getByTestId('drawer-backdrop'));
-    expect(toggle().getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(toggle());
+    expect(screen.queryByTestId('drawer-backdrop')).toBeNull();
   });
 
   it('remembers open state across reloads without stealing focus', () => {
@@ -119,13 +121,40 @@ describe('Council drawer', () => {
     fireEvent.click(toggle());
     const rows = await screen.findAllByRole('listitem').then(() => document.querySelectorAll('.exchange'));
     expect(rows).toHaveLength(3);
-    expect(rows[0]!.querySelector('.exchange-head')!.textContent).toMatch(/^Saga\s*→\s*Thor/);
+    const head = rows[0]!.querySelector('.exchange-head')!;
+    expect(head.querySelector('[aria-hidden=true]')!.textContent).toBe('→');
+    expect(head.querySelector('.sr-only')!.textContent).toBe('to');
+    expect(head.querySelector('[aria-label]')).toBeNull();
     expect(rows[0]!.querySelector('.agent-saga')).toBeTruthy();
     expect(rows[0]!.textContent).toContain('Brief for Thor');
     expect(rows[0]!.textContent).toContain('Do the login');
     expect(rows[0]!.textContent).toContain('form works');
     expect(rows[1]!.className).toContain('tone-warn');
     expect(rows[2]!.querySelector('.exchange-head')!.textContent).toMatch(/^You/);
+  });
+
+  it('ignores a slow response for the previous task and clears old entries on switch', async () => {
+    api.tasks.mockResolvedValue([
+      mkTask('a', { state: 'building', updatedAt: '2026-02-01T00:00:00Z', issueNumber: 1 }),
+      mkTask('b', { state: 'building', updatedAt: '2026-01-01T00:00:00Z', issueNumber: 2 }),
+    ]);
+    let resolveA!: (v: unknown) => void;
+    api.dialogue.mockImplementation((id: string) =>
+      id === 'a' ? new Promise((r) => { resolveA = r; }) : Promise.resolve([{ ts: new Date().toISOString(), from: 'owner', kind: 'x', title: 'B entry' }]));
+    render(<App />);
+    fireEvent.click(toggle());
+    const select = (await screen.findByRole('combobox', { name: 'Task' })) as HTMLSelectElement;
+    await waitFor(() => expect(api.dialogue).toHaveBeenCalledWith('a'));
+    fireEvent.change(select, { target: { value: 'b' } });
+    expect(await screen.findByText('B entry')).toBeTruthy();
+    resolveA([{ ts: new Date().toISOString(), from: 'owner', kind: 'x', title: 'A entry' }]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByText('A entry')).toBeNull();
+    expect(screen.getByText('B entry')).toBeTruthy();
+    // switching back never shows b's entries while a is still loading
+    api.dialogue.mockImplementation(() => new Promise(() => {}));
+    fireEvent.change(select, { target: { value: 'a' } });
+    expect(screen.queryByText('B entry')).toBeNull();
   });
 
   it('reloads when that task changes state, ignoring other tasks', async () => {

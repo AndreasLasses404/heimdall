@@ -1,4 +1,4 @@
-import { InvalidTransition } from './types.ts';
+import { InvalidTransition, MAX_FIX_ROUNDS } from './types.ts';
 import type { Effect, RefinedTask, Task, TaskEvent, TaskState, TransitionResult, Verdict } from './types.ts';
 
 const CONTINUE_PROMPT = 'Continue where you left off.';
@@ -103,7 +103,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (v.verdict === 'approve') {
         return to({ state: 'approved', ...common }, [review, { kind: 'release_thor' }, { kind: 'notify_owner', message: `Task ${task.id} approved by Forseti: ${v.summary}` }]);
       }
-      if (v.verdict === 'fix' && task.fixRound < 2) {
+      if (v.verdict === 'fix' && task.fixRound < MAX_FIX_ROUNDS) {
         return to({ state: 'building', fixRound: task.fixRound + 1, ...common }, [review, { kind: 'run_thor', prompt: renderFindings(v) }]);
       }
       const reason = v.verdict === 'fix' ? 'fix_cap_reached' : 're_refine';

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { api } from '../api.ts';
 import type { DialogueEntry, TaskWithSpend } from '../api.ts';
 import { useEventStream } from '../ws.ts';
 import { relativeTime, taskLabel } from '../tasks.ts';
+import { useTasks } from '../useTasks.ts';
 
 const NAMES = { owner: 'You', saga: 'Saga', thor: 'Thor', forseti: 'Forseti', heimdall: 'Heimdall' } as const;
 const TERMINAL = new Set(['merged', 'closed', 'discarded']);
@@ -17,7 +18,7 @@ export function DialogueList({ entries }: { entries: DialogueEntry[] }) {
       {entries.map((e, i) => (
         <li key={i} className={`exchange${e.tone ? ` tone-${e.tone}` : ''}`}>
           <div className="exchange-head">
-            <span><Agent who={e.from} />{e.to && <> <span aria-label="to">→</span> <Agent who={e.to} /></>}</span>
+            <span><Agent who={e.from} />{e.to && <> <span aria-hidden="true">→</span> <span className="sr-only">to</span> <Agent who={e.to} /></>}</span>
             <time className="muted" dateTime={e.ts} title={new Date(e.ts).toLocaleString()}>{relativeTime(e.ts)}</time>
           </div>
           <div className="exchange-title">{e.title}</div>
@@ -36,29 +37,27 @@ export function defaultTaskId(tasks: TaskWithSpend[]): string | undefined {
 }
 
 function CouncilBody({ routeTaskId }: { routeTaskId?: string }) {
-  const [tasks, setTasks] = useState<TaskWithSpend[]>([]);
+  const { tasks, error: tasksError } = useTasks();
   const [picked, setPicked] = useState<string>();
-  const [entries, setEntries] = useState<DialogueEntry[]>([]);
-  const [error, setError] = useState('');
-
-  const loadTasks = useCallback(() => {
-    api.tasks().then(setTasks).catch((e: Error) => setError(e.message));
-  }, []);
-  useEffect(loadTasks, [loadTasks]);
+  // Entries are tagged with their task, so a slow answer for another task is never shown.
+  const [loaded, setLoaded] = useState<{ taskId: string; entries: DialogueEntry[] }>();
+  const [tick, setTick] = useState(0);
+  const [dialogueError, setDialogueError] = useState('');
+  const error = tasksError || dialogueError;
 
   const newest = [...tasks].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const taskId = routeTaskId ?? (picked && tasks.some((t) => t.id === picked) ? picked : defaultTaskId(tasks));
 
-  const loadDialogue = useCallback(() => {
-    if (!taskId) { setEntries([]); return; }
-    api.dialogue(taskId).then((d) => { setEntries(d); setError(''); }).catch((e: Error) => setError(e.message));
-  }, [taskId]);
-  useEffect(loadDialogue, [loadDialogue]);
-  useEventStream((ev) => {
-    if (ev.kind !== 'state') return;
-    loadTasks();
-    if (ev.taskId === taskId) loadDialogue();
-  });
+  useEffect(() => {
+    if (!taskId) return;
+    let stale = false;
+    api.dialogue(taskId)
+      .then((entries) => { if (!stale) { setLoaded({ taskId, entries }); setDialogueError(''); } })
+      .catch((e: Error) => { if (!stale) setDialogueError(e.message); });
+    return () => { stale = true; };
+  }, [taskId, tick]);
+  useEventStream((ev) => { if (ev.kind === 'state' && ev.taskId === taskId) setTick((n) => n + 1); });
+  const entries = loaded && loaded.taskId === taskId ? loaded.entries : [];
 
   const routed = routeTaskId ? tasks.find((t) => t.id === routeTaskId) : undefined;
   return (
@@ -98,7 +97,6 @@ export function CouncilDrawer({ open, onClose, routeTaskId }: { open: boolean; o
   }, [open, onClose]);
   return (
     <>
-      {open && <div className="drawer-backdrop" data-testid="drawer-backdrop" onClick={onClose} />}
       <aside id={COUNCIL_ID} className={`drawer${open ? ' open' : ''}`} aria-label="Council" inert={!open}>
         <div className="drawer-head">
           <h2>Council</h2>
