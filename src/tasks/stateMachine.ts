@@ -71,6 +71,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
 
     case 'handoff':
       if (s !== 'refinement_review') return bad();
+      if (!task.refined) throw new InvalidTransition('Thor needs a refined task: ask Saga to revise, or discard the task');
       return to(
         { state: 'queued', handoffCount: task.handoffCount + 1, fixRound: 0 },
         [{ kind: 'record_handoff' }, { kind: 'enqueue', front: false }],
@@ -114,9 +115,12 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
     }
 
     case 'owner_decision': {
-      if (s !== 'awaiting_decision') return bad();
       const cleared = { decisionReason: undefined, decisionDetail: undefined };
-      if (event.choice === 'discard') return to({ state: 'discarded', ...cleared }, [{ kind: 'discard_cleanup' }]);
+      // Declining Saga's proposal is a discard; revising is an owner_message.
+      if (event.choice === 'discard' && (s === 'awaiting_decision' || s === 'refinement_review')) {
+        return to({ state: 'discarded', ...cleared }, [{ kind: 'discard_cleanup' }]);
+      }
+      if (s !== 'awaiting_decision') return bad();
       if (event.choice === 'thor') {
         // Thor can only build a refined task; without one the queue head would jam dispatch.
         if (!task.refined) {

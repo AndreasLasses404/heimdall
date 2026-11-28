@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import type { TaskDetail } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({
-  task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(),
+  task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(), message: vi.fn(), handoff: vi.fn(),
 }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
@@ -32,6 +32,40 @@ describe('TaskView', () => {
     render(<TaskView id="t1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(api.stop).toHaveBeenCalledWith('t1'));
+  });
+
+  describe('refinement review (F6)', () => {
+    const refined = { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: ['works'], outOfScope: [], notesForThor: '' };
+
+    it('Ask Saga to revise sends the feedback to Saga', async () => {
+      api.message.mockResolvedValue({});
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', refined }));
+      render(<TaskView id="t1" />);
+      fireEvent.change(await screen.findByPlaceholderText(/What should Saga change/), { target: { value: 'narrow it' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Ask Saga to revise' }));
+      await waitFor(() => expect(api.message).toHaveBeenCalledWith('t1', 'narrow it'));
+    });
+
+    it('Hand to Thor is disabled while Saga has proposed no refined task', async () => {
+      api.task.mockResolvedValue(detail({ state: 'refinement_review' }));
+      render(<TaskView id="t1" />);
+      expect((await screen.findByRole('button', { name: 'Hand to Thor' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('Hand to Thor is enabled with a refined task', async () => {
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', refined }));
+      render(<TaskView id="t1" />);
+      expect((await screen.findByRole('button', { name: 'Hand to Thor' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('Discard asks for confirmation, then discards the task', async () => {
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', refined }));
+      render(<TaskView id="t1" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+      expect(api.decide).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm discard' }));
+      await waitFor(() => expect(api.decide).toHaveBeenCalledWith('t1', 'discard'));
+    });
   });
 
   it('disables Thor in the decision panel when the task was never refined', async () => {

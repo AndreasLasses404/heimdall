@@ -29,6 +29,12 @@ type RunHandle = ReturnType<AgentRunner['run']>;
 type EmitEvent = Parameters<EmitFn>[0];
 
 const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
+// Saga's schema requires only findings; questions default to none.
+function sagaReply(structured: unknown): SagaReply {
+  const r = structured as Partial<SagaReply> & Pick<SagaReply, 'findings'>;
+  return { ...r, questions: r.questions ?? [] };
+}
+
 const TERMINAL: readonly TaskState[] = ['merged', 'closed', 'discarded'];
 const HEIMDALL_RUN = 'heimdall';
 const FORSETI_PROMPT = "Review this pull request against the refined task's acceptance criteria.";
@@ -368,7 +374,7 @@ export class Orchestrator {
       case 'success': {
         const sessionId = outcome.sessionId;
         const event: TaskEvent =
-          agent === 'saga' ? { type: 'saga_replied', reply: outcome.structured as SagaReply, sessionId }
+          agent === 'saga' ? { type: 'saga_replied', reply: sagaReply(outcome.structured), sessionId }
           : agent === 'thor' ? { type: 'thor_finished', report: outcome.structured as ThorReport, sessionId }
           : { type: 'forseti_verdict', verdict: outcome.structured as Verdict, sessionId };
         this.followUp(taskId, event);

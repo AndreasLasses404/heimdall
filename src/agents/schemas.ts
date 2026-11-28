@@ -25,7 +25,8 @@ export const sagaReplySchema: Record<string, unknown> = {
     questions: strList,
     refinedTask: refinedTaskSchema,
   },
-  required: ['findings', 'questions', 'refinedTask'],
+  // Saga may reply with questions only, or advise against the task, without inventing a draft (F2).
+  required: ['findings'],
   additionalProperties: false,
 } as const;
 

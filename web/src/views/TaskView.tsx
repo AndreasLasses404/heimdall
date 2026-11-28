@@ -7,6 +7,7 @@ import { StreamPane } from '../components/StreamPane.tsx';
 import { Timeline } from '../components/Timeline.tsx';
 import { Conversation } from '../components/Conversation.tsx';
 import { DecisionPanel } from '../components/DecisionPanel.tsx';
+import { ConfirmDiscard } from '../components/ConfirmDiscard.tsx';
 
 const RUNNING = ['refining', 'building', 'reviewing'];
 
@@ -61,14 +62,18 @@ export function TaskView({ id }: { id: string }) {
         <Conversation entries={task.conversation} />
         {task.state === 'refinement_review' && (
           <div>
-            <textarea rows={3} value={reply} placeholder="Reply to Saga" onChange={(e) => setReply(e.target.value)} />
+            <textarea rows={3} value={reply} aria-label="Feedback for Saga"
+              placeholder="What should Saga change, or your answers to its questions" onChange={(e) => setReply(e.target.value)} />
             <div className="row">
               <button disabled={!reply.trim()} onClick={() => {
                 const text = reply.trim();
                 setReply('');
                 act(api.message(id, text));
-              }}>Reply</button>
-              <button className="primary" onClick={() => act(api.handoff(id))}>Hand to Thor</button>
+              }}>Ask Saga to revise</button>
+              <button className="primary" disabled={!task.refined}
+                title={task.refined ? undefined : 'Saga has proposed no refined task: ask it to revise, or discard'}
+                onClick={() => act(api.handoff(id))}>Hand to Thor</button>
+              <ConfirmDiscard onDiscard={() => act(api.decide(id, 'discard'))} />
             </div>
           </div>
         )}

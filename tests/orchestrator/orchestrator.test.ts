@@ -228,6 +228,16 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(logs).toEqual([]);
   });
 
+  it('a Saga reply with findings only lands in refinement_review with no questions and no task (F2)', async () => {
+    fake.script('saga', ok('saga-1', { findings: 'This duplicates #3; I advise against it.' }));
+    const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+    await until(() => task(t.id).state === 'refinement_review');
+    expect(task(t.id).refined).toBeUndefined();
+    expect(task(t.id).conversation.at(-1)).toMatchObject({
+      role: 'saga', reply: { findings: 'This duplicates #3; I advise against it.', questions: [] },
+    });
+  });
+
   it('from existing issue posts refined task as comment instead of creating issue', async () => {
     const issue = gh.seedIssue(REPO, { title: 'Verbose please', body: 'We need a --verbose flag.' });
     gh.seedIssue(REPO, { title: 'Other bug', body: 'x' });

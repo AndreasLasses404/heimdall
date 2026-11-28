@@ -279,7 +279,8 @@ describe('schemas validate sample objects', () => {
   it('SagaReply and nested RefinedTask', () => {
     const s = sagaReplySchema as Schema;
     expect(keysOf(s)).toEqual(Object.keys(saga).sort());
-    expect([...s.required!].sort()).toEqual(Object.keys(saga).sort());
+    // F2: only findings is required, so a reply with questions only, or a decline, never fails validation.
+    expect(s.required).toEqual(['findings']);
     const r = s.properties!.refinedTask!;
     expect(keysOf(r)).toEqual(Object.keys(refined).sort());
     expect([...r.required!].sort()).toEqual(Object.keys(refined).sort());

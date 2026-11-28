@@ -20,4 +20,11 @@ describe('Conversation', () => {
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(expect.arrayContaining(['Which framework?', 'Need tests?']));
     expect(screen.getByText(/Refined task: Add widget/)).toBeTruthy();
   });
+
+  it('a Saga reply without a refined task says so instead of showing a draft (F2/F6)', () => {
+    render(<Conversation entries={[{ role: 'saga', ts: 't', reply: { findings: 'This duplicates #3.', questions: [] } }]} />);
+    expect(screen.getByText('This duplicates #3.')).toBeTruthy();
+    expect(screen.queryByText(/Refined task:/)).toBeNull();
+    expect(screen.getByText('No refined task in this reply.')).toBeTruthy();
+  });
 });

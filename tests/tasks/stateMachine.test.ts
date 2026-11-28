@@ -75,8 +75,30 @@ describe('transition table', () => {
     expect(r.effects).toEqual([{ kind: 'run_saga', prompt: 'more' }]);
   });
 
+  it('saga_replied without a refined task clears the earlier draft (F2/F6: questions only, or a decline)', () => {
+    const r = run(base('refining', { refined }), { type: 'saga_replied', reply: { findings: 'not worth doing', questions: [] }, sessionId: 'S1' });
+    expect(r.task.state).toBe('refinement_review');
+    expect(r.task.refined).toBeUndefined();
+  });
+
+  it('refinement_review + handoff without a refined task throws: Thor needs one', () => {
+    expect(() => run(base('refinement_review'), { type: 'handoff' })).toThrow(/refined task/);
+  });
+
+  it('refinement_review + owner_decision(discard) → discarded with cleanup (F6)', () => {
+    const r = run(base('refinement_review', { refined }), { type: 'owner_decision', choice: 'discard' });
+    expect(r.task.state).toBe('discarded');
+    expect(r.effects).toEqual([{ kind: 'discard_cleanup' }]);
+  });
+
+  it('refinement_review + owner_decision other than discard throws', () => {
+    for (const choice of ['saga', 'thor'] as const) {
+      expect(() => run(base('refinement_review', { refined }), { type: 'owner_decision', choice })).toThrow(InvalidTransition);
+    }
+  });
+
   it('refinement_review + handoff → queued', () => {
-    const r = run(base('refinement_review', { fixRound: 2, handoffCount: 0 }), { type: 'handoff' });
+    const r = run(base('refinement_review', { refined, fixRound: 2, handoffCount: 0 }), { type: 'handoff' });
     expect(r.task.state).toBe('queued');
     expect(r.task.handoffCount).toBe(1);
     expect(r.task.fixRound).toBe(0);
