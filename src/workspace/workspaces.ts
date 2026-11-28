@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertHeimdallBranch } from '../github/githubClient.ts';
 import { git as defaultGit } from './git.ts';
@@ -22,6 +22,13 @@ const INCOMING_REF = 'refs/heimdall/incoming';
 const THOR_REF = 'refs/heimdall/thor';
 // Local fetches between Heimdall's own repos and Thor's workspace.
 const FILE_PROTOCOL = ['-c', 'protocol.file.allow=always'];
+// The agent sandbox (bwrap) mounts over these protected paths at the workspace root and leaves empty
+// placeholders behind. Ignored in Thor's workspace so a `git add -A` can't commit them. Tracked files
+// with these names are unaffected, and the sandbox denies Thor writing them anyway.
+const SANDBOX_PLACEHOLDERS = [
+  '.gitconfig', '.gitmodules', '.bashrc', '.bash_profile', '.zshrc', '.zprofile', '.profile', '.ripgreprc',
+  '.mcp.json', '.claude/', '.vscode/', '.idea/',
+];
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -172,6 +179,8 @@ export class Workspaces {
       await this.local(partial, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), '+refs/remotes/origin/*:refs/remotes/origin/*']);
       await this.local(partial, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(trusted), start]);
       await this.local(partial, ['checkout', '-q', '-B', branch, 'FETCH_HEAD']);
+      await mkdir(join(partial, '.git', 'info'), { recursive: true });
+      await writeFile(join(partial, '.git', 'info', 'exclude'), SANDBOX_PLACEHOLDERS.map((p) => `/${p}\n`).join(''));
       await rename(partial, dir);
     } catch (e) {
       await rm(partial, { recursive: true, force: true });

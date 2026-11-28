@@ -70,6 +70,21 @@ describe('Workspaces', () => {
     expect(await exists(join(trustedOf(), '.git'))).toBe(true);
   });
 
+  it('taskWorkspace hides the sandbox placeholder dotfiles from git, but not other new files', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    // bwrap mounts over these protected paths, leaving empty files and dirs behind in the workspace.
+    for (const f of ['.bashrc', '.gitconfig', '.mcp.json', '.zshrc', '.ripgreprc']) await writeFile(join(dir, f), '');
+    for (const d of ['.claude/commands', '.claude/agents', '.vscode', '.idea']) {
+      await mkdir(join(dir, d), { recursive: true });
+      await writeFile(join(dir, d, 'x'), '');
+    }
+    await mkdir(join(dir, 'src'));
+    await writeFile(join(dir, 'src', '.bashrc'), 'not a placeholder');
+    await writeFile(join(dir, 'new.ts'), 'work');
+    const status = (await git(dir, ['status', '--porcelain', '--untracked-files=all'])).stdout;
+    expect(status.split('\n').filter(Boolean).sort()).toEqual(['?? new.ts', '?? src/.bashrc']);
+  });
+
   it('taskWorkspace returns an existing workspace untouched: Heimdall runs no git in it', async () => {
     const calls: string[] = [];
     const w = mk((cwd, args, opts) => { calls.push(cwd); return git(cwd, args, opts); });
