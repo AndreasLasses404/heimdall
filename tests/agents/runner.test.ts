@@ -75,6 +75,26 @@ describe('createSdkRunner', () => {
     expect(outcome).toEqual({ status: 'budget', sessionId: 's1', totalCostUsd: 5.1 });
   });
 
+  it('error_max_budget_usd stays budget when the SDK then throws', async () => {
+    const runner = createSdkRunner(fakeQuery(async function* () {
+      yield init;
+      yield result({ subtype: 'error_max_budget_usd', total_cost_usd: 0.06, is_error: true });
+      throw new Error('Claude Code returned an error result: Reached maximum budget ($0.05)');
+    }));
+    expect(await runner.run(spec, () => {}).done).toEqual({ status: 'budget', sessionId: 's1', totalCostUsd: 0.06 });
+  });
+
+  it('a throw after an error result keeps the thrown message', async () => {
+    const runner = createSdkRunner(fakeQuery(async function* () {
+      yield init;
+      yield result({ subtype: 'error_max_structured_output_retries', is_error: true });
+      throw new Error('Claude Code returned an error result: Failed to provide valid structured output');
+    }));
+    expect(await runner.run(spec, () => {}).done).toMatchObject({
+      status: 'error', error: 'Claude Code returned an error result: Failed to provide valid structured output',
+    });
+  });
+
   it('other error subtypes map to error', async () => {
     const { outcome } = await runWith([init, result({ subtype: 'error_max_turns', is_error: true })]);
     expect(outcome).toMatchObject({ status: 'error', sessionId: 's1', totalCostUsd: 1.5 });

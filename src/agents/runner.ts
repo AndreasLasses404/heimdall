@@ -164,6 +164,9 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
           return final ?? { status: 'error', sessionId, totalCostUsd, error: 'agent ended without a result', ...unpriced() };
         } catch (e) {
           if (controller.signal.aborted) return { status: 'aborted', sessionId, totalCostUsd, ...unpriced() };
+          // The SDK throws after yielding an error result (e.g. error_max_budget_usd). A budget/success
+          // outcome already read must survive; for an error result the thrown message is more specific.
+          if (final && final.status !== 'error') return final;
           return { status: 'error', sessionId, totalCostUsd, error: errMessage(e), ...unpriced() };
         }
       })().then(explain);
