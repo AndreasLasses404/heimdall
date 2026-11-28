@@ -37,6 +37,17 @@ Heimdall isn't only for improving Heimdall, so every card names the repository i
 - Home stays as it is for now. Replacing its "All tasks" list with the board is a later decision.
 - No assignees, labels, story points or due dates.
 
+## Kept open for later: an agent that improves new cards
+
+You may later want an agent, possibly Saga, that takes a card as typed (by hand or from a Claude session) and rewrites it into a better task before it sits in Skuld. That is **not** part of this work. The design keeps the door open without building for it:
+
+- Every card is created and changed through one path, `CardStore.add` and `CardStore.update`. A later "improve this card" step plugs in there and doesn't need a second way in.
+- Skuld cards stay editable until they're sent to Saga, so an agent's rewrite is just an update to title and notes.
+- `origin` is an open set (`ui`, `cli`, `import` today), so a later value such as `agent` needs no schema change.
+- Spending usage on a card would be an explicit action, like "Send to Saga" today. It never happens automatically on creation unless you later decide otherwise.
+
+Nothing speculative is added now: no extra columns, no draft fields, no agent hooks.
+
 ## Anti-goals (a failure even if it works)
 
 - A card action that starts an agent run you didn't ask for. Only "Send to Saga" starts one, explicitly.
