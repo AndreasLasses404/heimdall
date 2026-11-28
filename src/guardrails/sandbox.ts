@@ -107,5 +107,7 @@ export function agentEnv(
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = GIT_NAME;
   env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = GIT_EMAIL;
   env.CLAUDE_AGENT_SDK_CLIENT_APP = 'heimdall/0.1';
+  // The owner's claude.ai connectors (Docs, Gmail, ...) load from the login itself, not from settings.
+  env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';
   return env;
 }

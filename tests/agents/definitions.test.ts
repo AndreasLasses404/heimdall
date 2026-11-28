@@ -151,6 +151,14 @@ describe('agent definitions', () => {
     expect(big.prompt).toContain('x'.repeat(200 * 1024));
   });
 
+  it('all ignore every MCP server, including the owner\'s claude.ai connectors', () => {
+    for (const spec of all()) {
+      expect(spec.options.strictMcpConfig).toBe(true);
+      expect(spec.options.mcpServers).toEqual({});
+      expect(spec.options.env?.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
+    }
+  });
+
   it('all use settingSources [] and dontAsk', () => {
     for (const spec of all()) {
       expect(spec.options.settingSources).toEqual([]);

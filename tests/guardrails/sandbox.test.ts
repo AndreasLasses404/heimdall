@@ -70,7 +70,7 @@ describe('agentEnv', () => {
 
   it('drops GITHUB_TOKEN and arbitrary vars', () => {
     const env = agentEnv({ PATH: '/bin', HOME: '/h', GITHUB_TOKEN: 'x', FOO: 'y' }, apiKey('k'));
-    expect(env).toEqual({ PATH: '/bin', HOME: '/h', ANTHROPIC_API_KEY: 'k', CLAUDE_AGENT_SDK_CLIENT_APP: 'heimdall/0.1', ...GIT_IDENTITY });
+    expect(env).toEqual({ PATH: '/bin', HOME: '/h', ANTHROPIC_API_KEY: 'k', CLAUDE_AGENT_SDK_CLIENT_APP: 'heimdall/0.1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false', ...GIT_IDENTITY });
   });
   it('apiKey mode falls back to base ANTHROPIC_API_KEY, and omits it when neither is set', () => {
     expect(agentEnv({ ANTHROPIC_API_KEY: 'base' }, apiKey()).ANTHROPIC_API_KEY).toBe('base');
@@ -88,7 +88,7 @@ describe('agentEnv', () => {
   });
   it('subscription mode keeps HOME so the SDK finds the Claude Code login', () => {
     expect(agentEnv({ HOME: '/home/u', PATH: '/bin' }, subscription)).toEqual({
-      HOME: '/home/u', PATH: '/bin', CLAUDE_AGENT_SDK_CLIENT_APP: 'heimdall/0.1', ...GIT_IDENTITY,
+      HOME: '/home/u', PATH: '/bin', CLAUDE_AGENT_SDK_CLIENT_APP: 'heimdall/0.1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false', ...GIT_IDENTITY,
     });
   });
 });

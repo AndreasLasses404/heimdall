@@ -59,6 +59,9 @@ function buildRun(ctx: BuildCtx, shape: AgentShape, prompt: string): RunSpec {
     // Bash may only write the workspace and tmp, so temp files and caches go to the task's tmp dir.
     env: { ...agentEnv(process.env, cfg), TMPDIR: ctx.tmpDir },
     settingSources: [],
+    // No MCP servers at all: strict mode ignores .mcp.json, user settings and plugins.
+    strictMcpConfig: true,
+    mcpServers: {},
     permissionMode: 'dontAsk',
     systemPrompt: shape.systemPrompt,
     // `tools` limits which built-in tools exist at all; `allowedTools` auto-approves them.
