@@ -320,12 +320,28 @@ function checkGit(args: string[]): DenyResult {
   }
   if (sub === 'config') {
     if (rest.some((a) => a === '-e' || a === '--edit' || a === 'edit')) return deny('git-config-exec', 'editing git config interactively is not allowed');
+    if (isGitConfigRead(rest)) return ALLOW;
     for (const a of rest) {
       const r = checkGitConfigKey(a);
       if (r.denied) return r;
     }
   }
   return ALLOW;
+}
+
+// Reading config changes nothing. Old flag forms (`--get`) and new subcommands (`get`) both count; any
+// write action in the same call (git would reject the mix anyway) keeps it a write.
+const GIT_CONFIG_READS = new Set(['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--get-color', '--get-colorbool', '-l', '--list']);
+const GIT_CONFIG_WRITES = new Set([
+  '--add', '--replace-all', '--unset', '--unset-all', '--rename-section', '--remove-section', '-e', '--edit',
+]);
+const GIT_CONFIG_READ_SUBCOMMANDS = new Set(['get', 'list']);
+function isGitConfigRead(rest: string[]): boolean {
+  if (rest.some((a) => GIT_CONFIG_WRITES.has(a))) return false;
+  const first = rest.find((a) => !a.startsWith('-'));
+  if (first !== undefined && GIT_CONFIG_READ_SUBCOMMANDS.has(first)) return true;
+  if (first !== undefined && /^(set|unset|rename-section|remove-section|edit)$/.test(first)) return false;
+  return rest.some((a) => GIT_CONFIG_READS.has(a));
 }
 
 // Git config keys are case-insensitive.
