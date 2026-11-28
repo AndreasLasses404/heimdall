@@ -403,8 +403,25 @@ export class Orchestrator {
 
   private noteRateLimit(payload: unknown): void {
     if (typeof payload !== 'object' || payload === null) return;
-    const { subagent: _subagent, ...info } = payload as SDKRateLimitInfo & { subagent?: boolean };
-    this.rateLimitsByWindow.set(info.rateLimitType ?? 'unknown', { ...info, observedAt: this.iso() });
+    const { subagent: _subagent, unifiedWindows, ...info } = payload as SDKRateLimitInfo & {
+      subagent?: boolean;
+      // Sent by the SDK but not in its types: the top level names one window and has no utilization.
+      unifiedWindows?: Record<string, Partial<Pick<SDKRateLimitInfo, 'status' | 'utilization' | 'resetsAt'>>>;
+    };
+    const observedAt = this.iso();
+    if (!unifiedWindows || typeof unifiedWindows !== 'object') {
+      this.rateLimitsByWindow.set(info.rateLimitType ?? 'unknown', { ...info, observedAt });
+      return;
+    }
+    for (const [window, w] of Object.entries(unifiedWindows)) {
+      this.rateLimitsByWindow.set(window, {
+        status: w.status ?? info.status,
+        rateLimitType: window as SDKRateLimitInfo['rateLimitType'],
+        ...(typeof w.utilization === 'number' ? { utilization: w.utilization } : {}),
+        ...(typeof w.resetsAt === 'number' ? { resetsAt: w.resetsAt } : {}),
+        observedAt,
+      });
+    }
   }
 
   private recordCost(taskId: string, agent: Agent, runId: string, outcome: RunOutcome): void {

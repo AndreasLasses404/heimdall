@@ -908,6 +908,25 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(store.stream(t.id).filter((e) => e.kind === 'rate_limit')).toHaveLength(2);
     });
 
+    it('splits unifiedWindows into one snapshot per window, with its own utilization (F3)', async () => {
+      orch = make({ now: () => NOW });
+      // The shape the SDK sends: the top level names one window and carries no utilization.
+      fake.script('saga', ok('saga-1', reply()), [{ kind: 'rate_limit', payload: {
+        status: 'allowed', resetsAt: 1795870800, rateLimitType: 'five_hour', overageStatus: 'rejected', isUsingOverage: false,
+        unifiedWindows: {
+          five_hour: { utilization: 0.19, resetsAt: 1795870800, status: 'allowed' },
+          seven_day: { utilization: 0.32, resetsAt: 1796184000, status: 'allowed_warning' },
+        },
+      } }]);
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'refinement_review');
+      const observedAt = NOW.toISOString();
+      expect(orch.rateLimits()).toEqual([
+        { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.19, resetsAt: 1795870800, observedAt },
+        { status: 'allowed_warning', rateLimitType: 'seven_day', utilization: 0.32, resetsAt: 1796184000, observedAt },
+      ]);
+    });
+
     it('a run failing on the Pro usage limit lands in awaiting_decision(error) with the readable message', async () => {
       const error = 'Pro usage limit reached — resets at 27/11/2026, 15:00:00';
       fake.script('saga', { status: 'error', sessionId: 'saga-1', totalCostUsd: 0, error }, [
