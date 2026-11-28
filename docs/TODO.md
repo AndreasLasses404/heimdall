@@ -19,6 +19,12 @@ Work we have agreed to do later. Newest decisions first within each section.
 
   Each could be a per-repo or global setting so automation can be turned back on later.
 - [ ] **"Awaiting your merge" list.** Heimdall PRs that Forseti approved and that are still open.
+- [ ] **Merge on my say-so.** A "Merge" button on a Heimdall PR that Forseti approved: Thor merges it only when you press it, never automatically. Nothing in Heimdall merges on its own, not after approval and not in the fix loop.
+  - Heimdall's trusted side does the merge through the GitHub API, not the Thor agent: the agents never hold the token. The UI credits it to Thor.
+  - Confirm before merging (like Discard). Show the PR, the base branch and the merge method.
+  - Refuse if the PR isn't approved, isn't mergeable (conflicts, failing required checks) or its head moved since Forseti's review. Never force or bypass branch protection.
+  - The token needs write access to Pull requests and Contents on each repo.
+  - Fits with the "Awaiting your merge" list: the button lives there and on the task view.
 
 ## Known limitations (accepted for v1, revisit)
 
