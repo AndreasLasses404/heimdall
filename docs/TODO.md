@@ -4,6 +4,17 @@ Work we have agreed to do later. Newest decisions first within each section.
 
 ## Next up
 
+- [ ] **PRIORITY 1: Urd's Well (task board).** A Jira-style board in the Heimdall dashboard, not a new agent. Every item on this to-do list becomes a card that can be passed to Saga for refinement.
+  - Naming: the tab is "Urd's Well" (Urðarbrunnr, where the Norns tend fate). The Norns aren't agents, which keeps god names for agents only. Three column groups, each with its Norn as a small subtitle over plain column names:
+    - **Skuld** ("what shall be"): Backlog.
+    - **Verdandi** ("what is becoming"): Saga (refining / your review) → Queued → Thor → Forseti → Awaiting your merge.
+    - **Urd** ("what was"): Done (merged, approved), with discarded and closed collapsed.
+  - Backlog cards are a new pre-Saga state, stored in Heimdall's database per repo: title, notes and an order you set by dragging. Nothing reaches GitHub until handoff, as with prompt tasks today.
+  - "Send to Saga" on a card starts refinement with the card's text as the prompt. The card keeps the same identity through the columns, so the board is the task list.
+  - The board has no agent of its own: moving cards costs nothing, and only Saga, Thor and Forseti spend usage.
+  - Seed it from this file: import the items below as Backlog cards for the Heimdall repo. That needs the Heimdall repo in `repos`, and Thor then works on Heimdall's own code in a clone, as with any repo. You still merge.
+  - Covers the "Awaiting your merge" list below, and is where the Merge button lives.
+
 - [ ] **Decide: label issues "abandoned" on discard?** Discarding a task that has an issue (one that came from an issue, or one handed off once) labels it `heimdall:abandoned`. That now also happens when you discard during refinement.
 
 ## Features
@@ -18,6 +29,7 @@ Work we have agreed to do later. Newest decisions first within each section.
   - The autonomous fix loop (up to 2 rounds of Forseti → Thor). Turn it off: every non-approve verdict comes to you.
 
   Each could be a per-repo or global setting so automation can be turned back on later.
+- [ ] **Paginate the task list and split finished tasks into a history view.** `/api/tasks` returns every task ever created, and Home's "All tasks" list grows forever. Page the API, and show finished tasks (approved, merged, closed, discarded) in a history view, filterable by repo and state. The task board's Done column builds on this.
 - [ ] **"Awaiting your merge" list.** Heimdall PRs that Forseti approved and that are still open.
 - [ ] **Merge on my say-so.** A "Merge" button on a Heimdall PR that Forseti approved: Thor merges it only when you press it, never automatically. Nothing in Heimdall merges on its own, not after approval and not in the fix loop.
   - Heimdall's trusted side does the merge through the GitHub API, not the Thor agent: the agents never hold the token. The UI credits it to Thor.
