@@ -4,7 +4,7 @@ Work we have agreed to do later. Newest decisions first within each section.
 
 ## Next up
 
-- [ ] **Live smoke test** (plan Task 14 step 6) on `AndreasLasses404/throwaway`, issue #1. Run when the Pro 5-hour window has room. Use Sonnet for Thor and Forseti and set Thor's maxTurns to about 40 for the test. Checklists: `.superpowers/sdd/2026-11-26-heimdall/final-fix-report.md` and `rereview-fix-r1-report.md`.
+- [ ] **Decide: label issues "abandoned" on discard?** Discarding a task that has an issue (one that came from an issue, or one handed off once) labels it `heimdall:abandoned`. That now also happens when you discard during refinement.
 
 ## Features
 
@@ -21,6 +21,10 @@ Work we have agreed to do later. Newest decisions first within each section.
 - [ ] **"Awaiting your merge" list.** Heimdall PRs that Forseti approved and that are still open.
 
 ## Known limitations (accepted for v1, revisit)
+
+- [ ] The denylist's `dynamic-command` rule blocks a plain heredoc write such as `cat > src/x.js <<'EOF' … EOF` (seen in the smoke test). Thor falls back to the Write tool, so it costs a turn, not the task.
+- [ ] Workspaces created before ad4ea64 lack the `.git/info/exclude` entries for the sandbox's placeholder dotfiles.
+- [ ] Not exercised live: Ctrl-C during a push, the OS-layer home-read deny on its own, the git alternates probe (R12) and the Write/Edit TOCTOU probe.
 
 - [ ] Concurrent runs can overshoot the daily cap. The reservation is not atomic across runs (final review I5).
 - [ ] A highly compressed blob in Thor's commit could fill the disk when Forseti's review worktree is checked out. Consider capping uncompressed blob size in the quarantine.
