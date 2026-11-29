@@ -3,7 +3,7 @@ import type { DialogueEntry } from '../../src/tasks/dialogue.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import type { Issue } from '../../src/github/githubClient.ts';
 import type { AuthMode, HeimdallConfig } from '../../src/config/config.ts';
-import type { RateLimitSnapshot } from '../../src/orchestrator/orchestrator.ts';
+import type { MergePreview, RateLimitSnapshot } from '../../src/orchestrator/orchestrator.ts';
 import type { Card } from '../../src/well/types.ts';
 import type { Board, BoardItem, BoardQuery } from '../../src/well/board.ts';
 
@@ -16,7 +16,7 @@ export type SpendSummary = {
 };
 export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'repos' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
 export type SettingsUpdate = Omit<Settings, 'port' | 'restartRequired'> & { githubToken?: string };
-export type { Task, TaskEvent, DialogueEntry, StreamEvent, Issue, AuthMode, RateLimitSnapshot, Card, Board, BoardItem, BoardQuery };
+export type { MergePreview, Task, TaskEvent, DialogueEntry, StreamEvent, Issue, AuthMode, RateLimitSnapshot, Card, Board, BoardItem, BoardQuery };
 export type CardPatch = { title?: string; notes?: string; before?: string; after?: string };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -55,6 +55,8 @@ export const api = {
   handoff: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/handoff`, {}),
   decide: (id: string, choice: 'saga' | 'thor' | 'discard', notes?: string) =>
     call<Task>('POST', `/api/tasks/${enc(id)}/decision`, { choice, notes }),
+  mergePreview: (id: string) => call<MergePreview>('GET', `/api/tasks/${enc(id)}/merge`),
+  merge: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/merge`, {}),
   stop: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/stop`, {}),
   raiseBudget: (id: string, extraUsd: number) => call<Task>('POST', `/api/tasks/${enc(id)}/budget`, { extraUsd }),
   queue: () => call<Task[]>('GET', '/api/queue'),

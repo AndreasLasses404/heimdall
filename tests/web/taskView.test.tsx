@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import type { TaskDetail } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({
-  task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(), message: vi.fn(), handoff: vi.fn(),
+  mergePreview: vi.fn(), merge: vi.fn(), task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(), message: vi.fn(), handoff: vi.fn(),
 }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
@@ -65,6 +65,29 @@ describe('TaskView', () => {
       expect(api.decide).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'Confirm discard' }));
       await waitFor(() => expect(api.decide).toHaveBeenCalledWith('t1', 'discard'));
+    });
+  });
+
+  describe('Merge button', () => {
+    it('shows only for an approved task, and a confirmed merge refreshes the task', async () => {
+      api.task.mockResolvedValueOnce(detail({ state: 'approved', prNumber: 4 }));
+      api.task.mockResolvedValue(detail({ state: 'merged', prNumber: 4 }));
+      api.mergePreview.mockResolvedValue({ ok: true, prNumber: 4, url: 'u', title: 'T', base: 'main', method: 'merge', mergeableState: 'clean' });
+      api.merge.mockResolvedValue({});
+      render(<TaskView id="t1" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Merge' }));
+      expect(api.merge).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+      await waitFor(() => expect(api.merge).toHaveBeenCalledWith('t1'));
+      await waitFor(() => expect(screen.getByText('merged')).toBeTruthy());
+      expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    });
+
+    it.each(['queued', 'building', 'reviewing', 'awaiting_decision', 'merged', 'closed'] as const)('is absent in %s', async (state) => {
+      api.task.mockResolvedValue(detail({ state, prNumber: 4 }));
+      render(<TaskView id="t1" />);
+      await screen.findByText(state);
+      expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
     });
   });
 

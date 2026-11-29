@@ -243,6 +243,21 @@ describe('Workspaces', () => {
     await expect(git(dir, ['config', '--get', 'http.https://github.com/.extraheader'])).rejects.toThrow();
   });
 
+  it('reviewedSha is the full SHA of refs/heimdall/thor in the trusted clone, and follows it', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await commit(dir, 'one');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    const first = await ws.reviewedSha('t1');
+    expect(first).toMatch(/^[0-9a-f]{40}$/);
+    expect(first).toBe(await head(dir));
+    expect(first).toBe(await head(trustedOf(), 'refs/heimdall/thor'));
+    await commit(dir, 'two');
+    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    const second = await ws.reviewedSha('t1');
+    expect(second).toBe(await head(dir));
+    expect(second).not.toBe(first);
+  });
+
   it('reviewWorktree checks out the imported work from the trusted clone, unique per run', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');

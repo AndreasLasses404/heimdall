@@ -5,7 +5,7 @@ import type { Board, BoardItem, Card } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({
   board: vi.fn(), repos: vi.fn(), addCard: vi.fn(), updateCard: vi.fn(), deleteCard: vi.fn(), createTask: vi.fn(),
-  handoff: vi.fn(), decide: vi.fn(), queue: vi.fn(), reorder: vi.fn(),
+  handoff: vi.fn(), decide: vi.fn(), queue: vi.fn(), reorder: vi.fn(), mergePreview: vi.fn(), merge: vi.fn(),
 }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
@@ -56,6 +56,42 @@ describe('UrdsWell', () => {
     }
     const thor = screen.getByRole('region', { name: 'Thor' });
     expect(within(thor).getByText('Task t1')).toBeTruthy();
+  });
+
+  describe('Merge button', () => {
+    const withApproved = () => api.board.mockResolvedValue(board({
+      verdandi: {
+        items: [
+          item('t1', 'thor'), item('t4', 'forseti', { state: 'reviewing' }),
+          item('a1', 'awaiting_merge', { state: 'approved' }), item('a2', 'awaiting_merge', { state: 'approved' }),
+        ],
+      },
+    }));
+
+    it('sits on every Awaiting-your-merge card and nowhere else', async () => {
+      withApproved();
+      render(<UrdsWell />);
+      await screen.findByText('Task a1');
+      const column = screen.getByRole('region', { name: 'Awaiting your merge' });
+      expect(within(column).getAllByRole('button', { name: 'Merge' })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: 'Merge' })).toHaveLength(2);
+    });
+
+    it('a confirmed merge calls the API and refreshes the board; Cancel does not merge', async () => {
+      withApproved();
+      api.mergePreview.mockResolvedValue({ ok: true, prNumber: 5, url: 'u', title: 'T', base: 'main', method: 'squash', mergeableState: 'clean' });
+      api.merge.mockResolvedValue({});
+      render(<UrdsWell />);
+      await screen.findByText('Task a1');
+      fireEvent.click(within(taskCard('a1')).getByRole('button', { name: 'Merge' }));
+      expect(api.mergePreview).toHaveBeenCalledWith('a1');
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+      expect(api.merge).not.toHaveBeenCalled();
+      fireEvent.click(within(taskCard('a2')).getByRole('button', { name: 'Merge' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+      await waitFor(() => expect(api.merge).toHaveBeenCalledWith('a2'));
+      await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
+    });
   });
 
   it('add card calls addCard with the form values and refreshes', async () => {

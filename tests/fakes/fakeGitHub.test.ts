@@ -25,6 +25,35 @@ describe('FakeGitHub', () => {
     expect(await gh.prState('o/r', m)).toEqual({ state: 'closed', merged: false });
   });
 
+  it('prDetails, allowedMergeMethods and mergePullRequest: the merge enforces the sha like GitHub', async () => {
+    const gh = new FakeGitHub();
+    const n = await gh.openPr('o/r', { branch: 'heimdall/1-a', base: 'main', title: 't', body: 'b' });
+    gh.seedPr('o/r', n, { headSha: 'a'.repeat(40) });
+    expect(await gh.prDetails('o/r', n)).toMatchObject({
+      state: 'open', merged: false, draft: false, mergeable: true, mergeableState: 'clean', headSha: 'a'.repeat(40),
+      headRef: 'heimdall/1-a', base: 'main', title: 't', url: `https://github.com/o/r/pull/${n}`,
+    });
+    expect(await gh.allowedMergeMethods('o/r')).toEqual(['squash', 'merge', 'rebase']);
+    gh.allowMergeMethods('o/r', ['rebase', 'merge']);
+    expect(await gh.allowedMergeMethods('o/r')).toEqual(['merge', 'rebase']);
+
+    await expect(gh.mergePullRequest('o/r', n, { method: 'merge', sha: 'b'.repeat(40) })).rejects.toMatchObject({ status: 409 });
+    expect(await gh.prState('o/r', n)).toEqual({ state: 'open', merged: false });
+    const merged = await gh.mergePullRequest('o/r', n, { method: 'merge', sha: 'a'.repeat(40) });
+    expect(merged.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(await gh.prState('o/r', n)).toEqual({ state: 'closed', merged: true });
+    await expect(gh.mergePullRequest('o/r', n, { method: 'merge', sha: 'a'.repeat(40) })).rejects.toMatchObject({ status: 405 });
+  });
+
+  it('prDetails reports mergeable null for the seeded number of reads', async () => {
+    const gh = new FakeGitHub();
+    const n = await gh.openPr('o/r', { branch: 'heimdall/1-a', base: 'main', title: 't', body: 'b' });
+    gh.seedPr('o/r', n, { nullReads: 2 });
+    expect((await gh.prDetails('o/r', n)).mergeable).toBeNull();
+    expect((await gh.prDetails('o/r', n)).mergeable).toBeNull();
+    expect((await gh.prDetails('o/r', n)).mergeable).toBe(true);
+  });
+
   it('deleteBranch refuses non-heimdall branches', async () => {
     const gh = new FakeGitHub();
     await expect(gh.deleteBranch('o/r', 'main')).rejects.toThrow(/heimdall\//);

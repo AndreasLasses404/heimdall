@@ -11,6 +11,8 @@ export type TaskState =
 /** Autonomous fix rounds Thor gets after a `fix` verdict before the owner is asked. */
 export const MAX_FIX_ROUNDS = 2;
 
+export type MergeMethod = 'squash' | 'merge' | 'rebase';
+
 export type DecisionReason = 'fix_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted';
 
 export type RefinedTask = {
@@ -36,6 +38,8 @@ export type Task = {
   source: { kind: 'prompt' } | { kind: 'issue'; issueNumber: number };
   issueNumber?: number; branch?: string; prNumber?: number;
   refined?: RefinedTask; lastVerdict?: Verdict; lastReport?: ThorReport;
+  /** Full SHA of refs/heimdall/thor in the trusted clone when the latest Forseti run started: what Forseti reviewed. */
+  reviewedSha?: string;
   fixRound: number;                       // 0..2
   queuePosition?: number;
   decisionReason?: DecisionReason; decisionDetail?: string;
@@ -61,7 +65,8 @@ export type TaskEvent =
   | { type: 'owner_stop' }
   | { type: 'run_failed'; error: string }
   | { type: 'interrupted' }
-  | { type: 'pr_closed'; merged: boolean };
+  | { type: 'pr_closed'; merged: boolean }
+  | { type: 'merge_done'; sha: string; method: MergeMethod; base?: string };  // base: the branch merged into
 
 /** A recorded state change; `payload` is the triggering event (minus sessionId), absent on old rows and for `created`. */
 export type TransitionWithPayload = {
@@ -84,3 +89,12 @@ export type Effect =
 export type TransitionResult = { task: Task; effects: Effect[] };
 
 export class InvalidTransition extends Error {}
+
+/** Heimdall will not merge (or GitHub refused to): `message` is readable for the owner, `statusCode` the HTTP status to answer with. */
+export class MergeRefused extends Error {
+  statusCode: 403 | 409;
+  constructor(message: string, statusCode: 403 | 409 = 409) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}

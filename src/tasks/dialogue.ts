@@ -134,6 +134,18 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
       case 'owner_stop':
         entries.push({ ts, from: 'heimdall', kind: t.event, title: 'Stopped by the owner', tone: 'warn' });
         break;
+      case 'merge_done': {
+        const prNumber = task.prNumber !== undefined ? ` #${task.prNumber}` : '';
+        const base = nonEmpty(typeof p?.base === 'string' ? p.base : undefined);
+        const method = typeof p?.method === 'string' ? p.method : undefined;
+        const sha = typeof p?.sha === 'string' ? p.sha : undefined;
+        entries.push({
+          ts, from: 'thor', kind: t.event, tone: 'ok',
+          title: `Merged PR${prNumber}${base ? ` into ${base}` : ''}${method ? ` (${method})` : ''}`,
+          ...(sha ? { body: `Merge commit ${sha.slice(0, 7)}` } : {}),
+        });
+        break;
+      }
       case 'pr_closed':
         entries.push(p?.merged === true
           ? { ts, from: 'heimdall', kind: t.event, title: 'PR merged', tone: 'ok' }

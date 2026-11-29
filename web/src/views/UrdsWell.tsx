@@ -209,7 +209,9 @@ export function UrdsWell() {
       <Norn name="Verdandi" stage="In Progress" subtitle="what is becoming">
         {VERDANDI_COLUMNS.map(([column, label]) => (
           <Column key={column} id={`col-${column}`} title={label} drop={dropOn(column)}>
-            {verdandi(column).map((i) => <TaskCard key={i.taskId} item={i} actions={taskActions(i)} />)}
+            {verdandi(column).map((i) => (
+              <TaskCard key={i.taskId} item={i} actions={taskActions(i)} onMerged={column === 'awaiting_merge' ? refresh : undefined} />
+            ))}
           </Column>
         ))}
         <ShowMore label="Show more in progress" visible={!!board?.verdandi.nextCursor} onClick={showMore('verdandi')} />

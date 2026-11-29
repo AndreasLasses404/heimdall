@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+
+const api = vi.hoisted(() => ({ mergePreview: vi.fn(), merge: vi.fn() }));
+vi.mock('../../web/src/api.ts', () => ({ api }));
+const { MergeButton } = await import('../../web/src/components/MergeButton.tsx');
+
+const preview = (extra: Record<string, unknown> = {}) => ({
+  ok: true, prNumber: 12, url: 'https://github.com/o/r/pull/12', title: 'Add verbose flag', base: 'main',
+  head: 'heimdall/3-add-verbose-flag', method: 'squash', mergeableState: 'clean', ...extra,
+});
+
+describe('MergeButton', () => {
+  afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+  const open = async (p: unknown, onMerged = vi.fn()) => {
+    api.mergePreview.mockResolvedValue(p);
+    api.merge.mockResolvedValue({});
+    render(<MergeButton taskId="t1" onMerged={onMerged} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    await screen.findByRole('alertdialog');
+    return onMerged;
+  };
+
+  it('pressing Merge only fetches the preview and shows the PR, title, base and method', async () => {
+    await open(preview());
+    expect(api.mergePreview).toHaveBeenCalledWith('t1');
+    expect(api.merge).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('alertdialog');
+    const link = screen.getByRole('link', { name: 'PR #12' });
+    expect(link.getAttribute('href')).toBe('https://github.com/o/r/pull/12');
+    expect(dialog.textContent).toContain('Add verbose flag');
+    expect(dialog.textContent).toContain('main');
+    expect(dialog.textContent).toContain('squash');
+    expect(dialog.textContent).not.toMatch(/non-required checks/);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm' }));
+  });
+
+  it('merges only on Confirm, then reports the merge', async () => {
+    const onMerged = await open(preview());
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(api.merge).toHaveBeenCalledWith('t1'));
+    await waitFor(() => expect(onMerged).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('Cancel closes the panel without a merge request', async () => {
+    const onMerged = await open(preview());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.merge).not.toHaveBeenCalled();
+    expect(onMerged).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Merge' })).toBeTruthy();
+  });
+
+  it('Escape closes the panel without a merge request', async () => {
+    await open(preview());
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.merge).not.toHaveBeenCalled();
+  });
+
+  it('warns when the mergeable state is unstable', async () => {
+    await open(preview({ mergeableState: 'unstable' }));
+    expect(screen.getByRole('alertdialog').textContent).toMatch(/some non-required checks are failing or pending/);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy();
+  });
+
+  it('a refused preview shows the reason and no Confirm button', async () => {
+    await open(preview({ ok: false, reason: "The PR's head moved since Forseti's review", mergeableState: 'blocked' }));
+    expect(screen.getByRole('alertdialog').textContent).toContain("The PR's head moved since Forseti's review");
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.merge).not.toHaveBeenCalled();
+  });
+
+  it('a refusal at merge time is shown and the task is not reported merged', async () => {
+    const onMerged = await open(preview());
+    api.merge.mockRejectedValue(new Error('GitHub is still checking mergeability; try again'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await screen.findByText(/still checking mergeability/);
+    expect(onMerged).not.toHaveBeenCalled();
+  });
+
+  it('a failed preview request shows the error and no panel', async () => {
+    api.mergePreview.mockRejectedValue(new Error('unknown task t1'));
+    render(<MergeButton taskId="t1" onMerged={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    await screen.findByText('unknown task t1');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
