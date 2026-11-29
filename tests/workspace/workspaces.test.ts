@@ -284,6 +284,16 @@ describe('Workspaces', () => {
     expect(await readFile(join(m, 'a.txt'), 'utf8')).toBe('hello\n');
   });
 
+  it('mirrorFor refreshes the default branch with the token, so private repos work', async () => {
+    const calls: Array<{ args: string[]; token?: string }> = [];
+    const spy = mk(async (cwd, args, opts) => { calls.push({ args, token: opts?.token }); return git(cwd, args, opts); });
+    await spy.mirrorFor('acme/app');
+    await spy.mirrorFor('acme/app');
+    // `remote set-head -a` asks GitHub for its default branch: without the token a private repo prompts for a username.
+    const setHead = calls.find((c) => c.args[0] === 'remote' && c.args[1] === 'set-head');
+    expect(setHead?.token).toBe('tok');
+  });
+
   it('tmpDir creates a per-task dir and remove deletes the workspace, trusted clone and reviews', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await ws.importThorWork('t1', 'heimdall/1-x', 'main');
