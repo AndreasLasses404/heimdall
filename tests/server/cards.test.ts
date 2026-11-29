@@ -13,6 +13,7 @@ import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { GitHubClient } from '../../src/github/githubClient.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import { CardStore } from '../../src/well/cardStore.ts';
+import { staticRepos } from '../fakes/fakeRepos.ts';
 import { buildApp } from '../../src/server/app.ts';
 
 const HOST = { host: 'localhost:4321' };
@@ -31,10 +32,11 @@ describe('cards api', () => {
     store = new TaskStore(db);
     created = []; n = 0;
     const cfg = {
-      home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription', repos: ['o/r', 'o/s'],
+      home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription',
       agents: {}, budgets: { taskUsd: 5, dailyUsd: 20 }, network: { defaultAllowedDomains: [], perRepo: {} },
     } as unknown as HeimdallConfig;
-    cards = new CardStore(db, () => cfg.repos);
+    const repos = staticRepos(['o/r', 'o/s']);
+    cards = new CardStore(db, () => repos.list());
     // Mirrors Orchestrator.createTask: beforeSave runs after the id exists and before the task is saved.
     const orchestrator = {
       createTask: async (a: { repo: string; prompt?: string }, opts?: { beforeSave?: (id: string) => void }) => {
@@ -51,7 +53,7 @@ describe('cards api', () => {
       },
     } as unknown as Orchestrator;
     app = await buildApp({
-      cfg, orchestrator, reviews: {} as PrReviews, store, cards, budget: new Budget(store, () => cfg.budgets),
+      cfg, repos, orchestrator, reviews: {} as PrReviews, store, cards, budget: new Budget(store, () => cfg.budgets),
       github: {} as GitHubClient, bus: new EventBus(),
     });
   });

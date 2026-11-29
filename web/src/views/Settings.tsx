@@ -16,24 +16,31 @@ const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 export function Settings() {
   const [s, setS] = useState<S>();
   const [token, setToken] = useState('');
-  const [newRepo, setNewRepo] = useState('');
-  const [known, setKnown] = useState<string[]>([]);
+  // The repos the GitHub token can reach: read-only here, you change them on the token.
+  const [repos, setRepos] = useState<string[]>([]);
+  const [repoError, setRepoError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [domains, setDomains] = useState('');
   const [perRepo, setPerRepo] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
-    Promise.all([api.settings(), api.githubRepos().catch(() => [] as string[])]).then(([cfg, repos]) => {
-      setS(cfg); setKnown(repos);
+    api.settings().then((cfg) => {
+      setS(cfg);
       setDomains(cfg.network.defaultAllowedDomains.join('\n'));
       setPerRepo(Object.fromEntries(Object.entries(cfg.network.perRepo).map(([k, v]) => [k, v.join('\n')])));
     }).catch((e: Error) => setMsg(e.message));
+    api.repos().then(setRepos).catch((e: Error) => setRepoError(e.message));
   }, []);
   if (!s) return <p>{msg || 'Loading...'}</p>;
 
-  const toggle = (repo: string, on: boolean) =>
-    setS({ ...s, repos: on ? [...new Set([...s.repos, repo])] : s.repos.filter((r) => r !== repo) });
-  const allRepos = [...new Set([...known, ...s.repos])];
+  const refreshRepos = () => {
+    setRefreshing(true);
+    api.repos({ fresh: true })
+      .then((r) => { setRepos(r); setRepoError(''); })
+      .catch((e: Error) => setRepoError(e.message))
+      .finally(() => setRefreshing(false));
+  };
   const setAgent = (a: (typeof AGENTS)[number], patch: Partial<AgentSettings>) =>
     setS({ ...s, agents: { ...s.agents, [a]: { ...s.agents[a], ...patch } } });
 
@@ -42,7 +49,7 @@ export function Settings() {
       defaultAllowedDomains: lines(domains),
       perRepo: Object.fromEntries(Object.entries(perRepo).map(([k, v]) => [k, lines(v)]).filter(([, v]) => v!.length > 0)),
     };
-    api.saveSettings({ auth: s.auth, repos: s.repos, agents: s.agents, budgets: s.budgets, network, ...(token ? { githubToken: token } : {}) })
+    api.saveSettings({ auth: s.auth, agents: s.agents, budgets: s.budgets, network, ...(token ? { githubToken: token } : {}) })
       .then((saved) => { setS(saved); setToken(''); setMsg(saved.restartRequired ? 'Saved — restart Heimdall to use the new token.' : 'Saved.'); })
       .catch((e: Error) => setMsg(e.message));
   };
@@ -64,13 +71,11 @@ export function Settings() {
         </Setting>
       </section>
       <SettingGroup id="repos" title="Repos" help={HELP.repos}>
-        {allRepos.map((r) => (
-          <label key={r} className="check"><input type="checkbox" checked={s.repos.includes(r)} onChange={(e) => toggle(r, e.target.checked)} /> {r}</label>
-        ))}
-        <div className="row">
-          <input value={newRepo} placeholder="owner/name" aria-label="Repo to add" onChange={(e) => setNewRepo(e.target.value)} />
-          <button disabled={!/^[^/\s]+\/[^/\s]+$/.test(newRepo)} onClick={() => { toggle(newRepo, true); setNewRepo(''); }}>Add</button>
-        </div>
+        {repos.length === 0 ? <p className="muted">No repos yet.</p> : (
+          <ul className="repo-list">{repos.map((r) => <li key={r}>{r}</li>)}</ul>
+        )}
+        {repoError && <p className="error" role="alert">{repoError}</p>}
+        <button disabled={refreshing} onClick={refreshRepos}>Refresh</button>
       </SettingGroup>
       <SettingGroup id="agents" title="Agents" help={HELP.agents}>
         {AGENTS.map((a) => (
@@ -110,7 +115,7 @@ export function Settings() {
         <Setting id="defaultDomains" title="Default allowed domains" help={HELP.defaultDomains}>
           {(c) => <textarea {...c} rows={4} value={domains} onChange={(e) => setDomains(e.target.value)} />}
         </Setting>
-        {s.repos.map((r) => (
+        {repos.map((r) => (
           <Setting key={r} id={`domains-${r.replace(/[^\w-]/g, '-')}`} title={r} help={HELP.repoDomains}>
             {(c) => <textarea {...c} rows={2} value={perRepo[r] ?? ''} onChange={(e) => setPerRepo({ ...perRepo, [r]: e.target.value })} />}
           </Setting>

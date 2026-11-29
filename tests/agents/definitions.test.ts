@@ -50,7 +50,7 @@ describe('agent definitions', () => {
     fs.mkdirSync(path.join(root, 'tmp'));
     process.env.GITHUB_TOKEN = 'ghp_secret';
     cfg = {
-      home: path.join(root, 'home'), port: 4321, githubToken: 'ghp_secret', auth: 'apiKey', anthropicApiKey: 'sk-test', repos: ['acme/app'],
+      home: path.join(root, 'home'), port: 4321, githubToken: 'ghp_secret', auth: 'apiKey', anthropicApiKey: 'sk-test',
       agents: {
         saga: { model: 'claude-opus-5-5', effort: 'medium', maxTurns: 30 },
         thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },

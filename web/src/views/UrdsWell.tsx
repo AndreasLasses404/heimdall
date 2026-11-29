@@ -73,7 +73,8 @@ function AddCardDialog({ repos, initialRepo, onSubmit, onClose }: {
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const selected = repo || repos[0] || '';
+  // Never a silent default: picking the first repo sent cards to the wrong repo.
+  const selected = repo;
 
   const submit = () => {
     const t = title.trim();
@@ -89,6 +90,7 @@ function AddCardDialog({ repos, initialRepo, onSubmit, onClose }: {
       onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
       <label>Repo for the new card
         <select value={selected} onChange={(e) => setRepo(e.target.value)}>
+          <option value="" disabled>Choose a repo…</option>
           {repos.map((r) => <option key={r} value={r}>{r}</option>)}
         </select>
       </label>
@@ -194,7 +196,7 @@ export function UrdsWell() {
       </div>
       {(error || boardError) && <p className="error">{error || boardError}</p>}
       {pending && <ConfirmMove text={pending.text} onConfirm={() => runMove(pending.move)} onCancel={() => setPending(undefined)} />}
-      {adding && <AddCardDialog repos={repos} initialRepo={filter || repos[0] || ''} onSubmit={submitCard} onClose={() => setAdding(false)} />}
+      {adding && <AddCardDialog repos={repos} initialRepo={filter} onSubmit={submitCard} onClose={() => setAdding(false)} />}
 
       <div className="norns" data-testid="norns">
       <Norn name="Skuld" stage="To Do" subtitle="what shall be">

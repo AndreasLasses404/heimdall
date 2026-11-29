@@ -87,4 +87,11 @@ export const migrations: string[] = [
   CREATE INDEX idx_pr_reviews_repo_pr ON pr_reviews(repo, pr_number);
   CREATE INDEX idx_pr_reviews_state ON pr_reviews(state);
   `,
+  `
+  -- The repos the GitHub token can reach, as last fetched (see RepoRegistry).
+  CREATE TABLE repos (
+    name TEXT PRIMARY KEY,
+    synced_at TEXT NOT NULL
+  );
+  `,
 ];

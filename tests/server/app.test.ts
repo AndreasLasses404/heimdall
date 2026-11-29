@@ -17,6 +17,7 @@ import type { GitHubClient } from '../../src/github/githubClient.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import { buildApp } from '../../src/server/app.ts';
 import { CardStore } from '../../src/well/cardStore.ts';
+import { RepoRegistry } from '../../src/repos/repoRegistry.ts';
 
 const HOST = { host: 'localhost:4321' };
 
@@ -40,6 +41,8 @@ describe('http api', () => {
   let failWith: Error | undefined;
   let rateLimits: Array<Record<string, unknown>>;
   let env: NodeJS.ProcessEnv;
+  let tokenRepos: string[] | Error;
+  let repos: RepoRegistry;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-app-'));
@@ -47,7 +50,7 @@ describe('http api', () => {
     bus = new EventBus();
     sent = []; merged = []; previews = []; saved = []; failWith = undefined; rateLimits = []; env = {};
     cfg = {
-      home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription', anthropicApiKey: 'sk-SECRET', repos: ['o/r'],
+      home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription', anthropicApiKey: 'sk-SECRET',
       agents: {
         saga: { model: 'm', effort: 'high', maxTurns: 30 },
         thor: { model: 'm', effort: 'high', maxTurns: 200 },
@@ -73,10 +76,14 @@ describe('http api', () => {
       rateLimits: () => rateLimits,
     } as unknown as Orchestrator;
     const github = {
-      listRepos: async () => ['o/r', 'o/other'],
+      listRepos: async () => { if (tokenRepos instanceof Error) throw tokenRepos; return tokenRepos; },
       listOpenIssues: async () => [{ number: 1, title: 't', body: '', url: 'u', labels: [] }],
     } as unknown as GitHubClient;
-    app = await buildApp({ cfg, orchestrator, reviews: {} as PrReviews, store, cards: new CardStore(openDb(join(dir, 'h.db')), () => cfg.repos), budget: new Budget(store, () => cfg.budgets), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
+    // The repos are those the token reaches: o/r and o/other.
+    tokenRepos = ['o/r', 'o/other'];
+    repos = new RepoRegistry(openDb(join(dir, 'h.db')), github);
+    await repos.refresh();
+    app = await buildApp({ cfg, orchestrator, reviews: {} as PrReviews, store, repos, cards: new CardStore(openDb(join(dir, 'h.db')), () => repos.list()), budget: new Budget(store, () => cfg.budgets), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
   });
   afterEach(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -141,7 +148,7 @@ describe('http api', () => {
     expect(r.statusCode).toBe(200);
     expect(r.body).not.toContain('SECRET');
     expect(r.json().budgets).toEqual({ taskUsd: 5, dailyUsd: 20 });
-    const body = { repos: ['o/r', 'o/s'], agents: cfg.agents, budgets: { taskUsd: 7, dailyUsd: 30 }, network: cfg.network, githubToken: 'ghp_NEW' };
+    const body = { agents: cfg.agents, budgets: { taskUsd: 7, dailyUsd: 30 }, network: cfg.network, githubToken: 'ghp_NEW' };
     const put = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: body });
     expect(put.statusCode).toBe(200);
     expect(put.body).not.toContain('ghp_');
@@ -153,7 +160,7 @@ describe('http api', () => {
   });
 
   it('settings PUT reports restartRequired once the GitHub token differs from the running one (I7)', async () => {
-    const body = { repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network };
+    const body = { agents: cfg.agents, budgets: cfg.budgets, network: cfg.network };
     const put = (extra: object = {}) => app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, ...extra } });
     expect((await put()).json().restartRequired).toBe(false);
     expect((await put({ githubToken: 'ghp_SECRET' })).json().restartRequired).toBe(false); // same token
@@ -163,7 +170,7 @@ describe('http api', () => {
   });
 
   describe('auth mode', () => {
-    const body = () => ({ repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network });
+    const body = () => ({ agents: cfg.agents, budgets: cfg.budgets, network: cfg.network });
     const put = (extra: object) => app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body(), ...extra } });
 
     it('settings GET exposes auth but never the API key', async () => {
@@ -321,9 +328,48 @@ describe('http api', () => {
       expect(ws.headers['content-type'] ?? '').not.toContain('text/html');
     });
 
-  it('lists the GitHub repos', async () => {
-    const res = await app.inject({ method: 'GET', url: '/api/github/repos', headers: HOST });
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual(['o/r', 'o/other']);
+  describe('repos: exactly those the GitHub token can reach', () => {
+    const get = (url: string) => app.inject({ method: 'GET', url, headers: HOST });
+
+    it('GET /api/repos lists the cached token repos without calling GitHub', async () => {
+      tokenRepos = new Error('GitHub must not be called');
+      const res = await get('/api/repos');
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual(['o/other', 'o/r']);
+    });
+
+    it('?fresh=1 fetches the list again, so a repo added to the token shows up', async () => {
+      tokenRepos = ['o/r', 'o/other', 'o/new'];
+      expect((await get('/api/repos')).json()).toEqual(['o/other', 'o/r']);
+      expect((await get('/api/repos?fresh=1')).json()).toEqual(['o/new', 'o/other', 'o/r']);
+      expect((await get('/api/repos')).json()).toEqual(['o/new', 'o/other', 'o/r']);
+    });
+
+    it('a failed refresh answers 502 and keeps the last list', async () => {
+      tokenRepos = new Error('GitHub is down');
+      const res = await get('/api/repos?fresh=1');
+      expect(res.statusCode).toBe(502);
+      expect(res.json().error).toMatch(/GitHub is down/);
+      expect((await get('/api/repos')).json()).toEqual(['o/other', 'o/r']);
+    });
+
+    it('the old /api/github/repos endpoint is gone', async () => {
+      expect((await get('/api/github/repos')).statusCode).toBe(404);
+    });
+
+    it('a task is refused for a repo the token cannot reach, also when it comes from a card', async () => {
+      const post = (payload: object) => app.inject({ method: 'POST', url: '/api/tasks', headers: HOST, payload });
+      expect((await post({ repo: 'o/x', prompt: 'p' })).statusCode).toBe(400);
+      const card = (await app.inject({ method: 'POST', url: '/api/cards', headers: HOST, payload: { repo: 'o/other', title: 't' } })).json();
+      tokenRepos = ['o/r'];
+      await get('/api/repos?fresh=1');
+      const res = await post({ cardId: card.id });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toMatch(/o\/other.*token/);
+    });
+
+    it('settings no longer carry a repos list', async () => {
+      expect((await get('/api/settings')).json()).not.toHaveProperty('repos');
+    });
   });
 });

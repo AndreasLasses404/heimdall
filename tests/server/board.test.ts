@@ -13,6 +13,7 @@ import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { GitHubClient } from '../../src/github/githubClient.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import { CardStore } from '../../src/well/cardStore.ts';
+import { staticRepos } from '../fakes/fakeRepos.ts';
 import { buildApp } from '../../src/server/app.ts';
 
 const HOST = { host: 'localhost:4321' };
@@ -31,10 +32,11 @@ describe('board and task paging api', () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-board-'));
     const db = openDb(join(dir, 'h.db'));
     store = new TaskStore(db);
-    const cfg = { home: dir, port: 4321, repos: ['o/r', 'o/s'], budgets: { taskUsd: 5, dailyUsd: 20 } } as unknown as HeimdallConfig;
-    cards = new CardStore(db, () => cfg.repos);
+    const cfg = { home: dir, port: 4321, budgets: { taskUsd: 5, dailyUsd: 20 } } as unknown as HeimdallConfig;
+    const repos = staticRepos(['o/r', 'o/s']);
+    cards = new CardStore(db, () => repos.list());
     app = await buildApp({
-      cfg, orchestrator: {} as Orchestrator, reviews: {} as PrReviews, store, cards, budget: new Budget(store, () => cfg.budgets),
+      cfg, repos, orchestrator: {} as Orchestrator, reviews: {} as PrReviews, store, cards, budget: new Budget(store, () => cfg.budgets),
       github: {} as GitHubClient, bus: new EventBus(),
     });
   });

@@ -15,7 +15,7 @@ export type HeimdallConfig = {
   // 'subscription': agents use the owner's Claude Code login. 'apiKey': they use anthropicApiKey or ANTHROPIC_API_KEY.
   auth: AuthMode;
   anthropicApiKey?: string;   // file only; env fallback resolved at use site
-  repos: string[];
+  // No repos list: Heimdall works on exactly the repos the fine-grained GitHub token can reach (see RepoRegistry).
   agents: Record<AgentName, AgentSettings>;
   budgets: { taskUsd: number; dailyUsd: number };
   network: { defaultAllowedDomains: string[]; perRepo: Record<string, string[]> };
@@ -31,7 +31,8 @@ const fileSchema = z.object({
   githubToken: z.string().min(1),
   auth: z.enum(AUTH_MODES).optional(),
   anthropicApiKey: z.string().optional(),
-  repos: z.array(z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'must be "owner/name"')),
+  // Older config files list repos; the token decides now, so the key is accepted, ignored and dropped on the next save.
+  repos: z.array(z.string()).optional(),
   agents: z.object({ saga: agent, thor: agent, forseti: agent }).partial().optional(),
   budgets: z.object({ taskUsd: z.number().positive(), dailyUsd: z.number().positive() }).partial().optional(),
   network: z.object({
@@ -100,7 +101,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig
     githubToken: f.githubToken,
     auth,
     anthropicApiKey: f.anthropicApiKey,
-    repos: f.repos,
     agents,
     budgets: { ...d.budgets, ...f.budgets },
     network: { ...d.network, ...f.network },

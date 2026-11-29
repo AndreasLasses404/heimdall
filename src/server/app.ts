@@ -23,12 +23,15 @@ import { BRANCH_PREFIX } from '../github/githubClient.ts';
 import { ReviewBadRequest, ReviewConflict, ReviewNotFound } from '../reviews/prReviews.ts';
 import type { PrReview } from '../reviews/prReviewStore.ts';
 import type { PrReviews } from '../reviews/prReviews.ts';
+import type { RepoSource } from '../repos/repoRegistry.ts';
 
 export type AppDeps = {
   cfg: HeimdallConfig;
   orchestrator: Orchestrator;
   reviews: PrReviews;
   store: TaskStore;
+  /** The repos Heimdall may work on: those the GitHub token can reach. */
+  repos: RepoSource;
   cards: CardStore;
   budget: Budget;
   github: GitHubClient;
@@ -39,6 +42,10 @@ export type AppDeps = {
 
 class NotFound extends Error {}
 class BadRequest extends Error {}
+/** GitHub failed while Heimdall was relaying a request to it. */
+class BadGateway extends Error {}
+
+const repoQuery = z.object({ fresh: z.enum(['1', 'true']).optional() }).strict();
 
 const repoName = z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'must be "owner/name"');
 const extraUsd = z.object({ extraUsd: z.number().gt(0).max(100) });
@@ -68,7 +75,6 @@ const cardListQuery = z.object({
 
 const settingsBody = z.object({
   auth: z.enum(AUTH_MODES).optional(), // omitted: keep the current mode
-  repos: z.array(repoName),
   agents: z.object({ saga: agent, thor: agent, forseti: agent }).strict(),
   budgets: z.object({ taskUsd: z.number().positive(), dailyUsd: z.number().positive() }).strict(),
   network: z.object({
@@ -88,13 +94,16 @@ function parse<T>(schema: z.ZodType<T>, data: unknown): T {
 // with; a token saved since then only takes effect after a restart.
 function publicSettings(cfg: HeimdallConfig, runningToken: string) {
   return {
-    port: cfg.port, auth: cfg.auth, repos: cfg.repos, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network,
+    port: cfg.port, auth: cfg.auth, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network,
     restartRequired: cfg.githubToken !== runningToken,
   };
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const { cfg, orchestrator, store, cards, budget, github, bus, reviews } = deps;
+  const { cfg, orchestrator, store, repos, cards, budget, github, bus, reviews } = deps;
+  const needRepo = (repo: string) => {
+    if (!repos.includes(repo)) throw new BadRequest(`repo ${repo} is not one your GitHub token can reach`);
+  };
   const runningToken = cfg.githubToken;
   const app = Fastify({ logger: false });
   await app.register(websocket);
@@ -117,6 +126,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.setErrorHandler((err: unknown, _req, reply) => {
     if (err instanceof BadRequest) return reply.code(400).send({ error: err.message });
+    if (err instanceof BadGateway) return reply.code(502).send({ error: err.message });
     if (err instanceof InvalidTransition) return reply.code(409).send({ error: err.message });
     if (err instanceof MergeRefused) return reply.code(err.statusCode).send({ error: err.message });
     if (err instanceof ReviewBadRequest) return reply.code(400).send({ error: err.message });
@@ -144,18 +154,25 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     ...budget.summary(), caps: { ...cfg.budgets }, auth: cfg.auth, rateLimits: orchestrator.rateLimits(),
   });
 
-  app.get('/api/repos', async () => cfg.repos);
-  app.get('/api/github/repos', async () => github.listRepos());
+  // The cached list; ?fresh=1 asks GitHub again first (safe and idempotent: it only refreshes the cache).
+  app.get('/api/repos', async (req) => {
+    if (!parse(repoQuery, req.query).fresh) return repos.list();
+    try {
+      return await repos.refresh();
+    } catch (e) {
+      throw new BadGateway(`could not list the GitHub token's repos: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  });
   app.get<{ Params: { owner: string; name: string } }>('/api/repos/:owner/:name/issues', async (req) => {
     const repo = `${req.params.owner}/${req.params.name}`;
-    if (!cfg.repos.includes(repo)) throw new NotFound(`unknown repo ${repo}`);
+    if (!repos.includes(repo)) throw new NotFound(`unknown repo ${repo}`);
     return github.listOpenIssues(repo);
   });
 
-  // Open PRs of a configured repo, whoever opened them: which Heimdall task each belongs to (if any) and its latest standalone review.
+  // Open PRs of a repo the token reaches, whoever opened them: which Heimdall task each belongs to (if any) and its latest standalone review.
   app.get<{ Params: { owner: string; name: string } }>('/api/repos/:owner/:name/pulls', async (req) => {
     const repo = `${req.params.owner}/${req.params.name}`;
-    if (!cfg.repos.includes(repo)) throw new NotFound(`unknown repo ${repo}`);
+    if (!repos.includes(repo)) throw new NotFound(`unknown repo ${repo}`);
     const prs = await github.listOpenPrs(repo);
     const tasks = store.list().filter((t) => t.repo === repo && t.prNumber !== undefined);
     const latest = reviews.latestByPr(repo);
@@ -200,11 +217,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const card = cards.get(body.cardId);
       if (!card) throw new CardNotFound(`unknown card ${body.cardId}`);
       if (card.taskId) throw new CardLinked(`card ${card.id} was already sent to Saga`);
+      needRepo(card.repo); // the token may have lost the repo since the card was added
       const prompt = card.notes ? `${card.title}\n\n${card.notes}` : card.title;
       // linkTask only links an unlinked card, so of two concurrent sends exactly one creates a task.
       return orchestrator.createTask({ repo: card.repo, prompt }, { beforeSave: (taskId) => cards.linkTask(card.id, taskId) });
     }
-    if (!cfg.repos.includes(body.repo)) throw new BadRequest(`repo ${body.repo} is not configured`);
+    needRepo(body.repo);
     return orchestrator.createTask(body);
   });
 

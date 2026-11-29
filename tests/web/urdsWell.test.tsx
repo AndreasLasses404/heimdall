@@ -126,9 +126,14 @@ describe('UrdsWell', () => {
     it('opens from the toolbar, lists every repo and calls addCard with the form values, then refreshes and closes', async () => {
       const dialog = await openDialog();
       const repo = dialog.getByLabelText('Repo for the new card') as HTMLSelectElement;
-      expect(Array.from(repo.options).map((o) => o.value)).toEqual(['o/r', 'o/s']);
-      expect(repo.value).toBe('o/r');
+      // Never a silent default: the first option asks you to choose.
+      expect(Array.from(repo.options).map((o) => o.value)).toEqual(['', 'o/r', 'o/s']);
+      expect(repo.options[0]!.textContent).toBe('Choose a repo…');
+      expect(repo.value).toBe('');
       expect((dialog.getByLabelText('Title') as HTMLInputElement).maxLength).toBe(200);
+      expect((dialog.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+      // A title alone is not enough while no repo is chosen.
+      fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Write docs' } });
       expect((dialog.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
       fireEvent.change(repo, { target: { value: 'o/s' } });
       fireEvent.change(dialog.getByLabelText('Title'), { target: { value: '  ' } });
@@ -147,15 +152,16 @@ describe('UrdsWell', () => {
 
     it('leaves notes out when they are blank', async () => {
       const dialog = await openDialog();
+      fireEvent.change(dialog.getByLabelText('Repo for the new card'), { target: { value: 'o/r' } });
       fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Just a title' } });
       fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: '  ' } });
       fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
       await waitFor(() => expect(api.addCard).toHaveBeenCalledWith({ repo: 'o/r', title: 'Just a title' }));
     });
 
-    it('defaults to the active Show repo filter, otherwise the first repo', async () => {
+    it('defaults to the active Show repo filter, otherwise makes you choose', async () => {
       const dialog = await openDialog();
-      expect((dialog.getByLabelText('Repo for the new card') as HTMLSelectElement).value).toBe('o/r');
+      expect((dialog.getByLabelText('Repo for the new card') as HTMLSelectElement).value).toBe('');
       fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
       fireEvent.change(screen.getByLabelText('Show repo'), { target: { value: 'o/s' } });
       const filtered = openAgain();
