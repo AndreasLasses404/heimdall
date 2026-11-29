@@ -27,10 +27,10 @@ function Column({ id, title, children }: { id: string; title: string; children: 
   );
 }
 
-function Norn({ name, subtitle, children }: { name: string; subtitle: string; children: ReactNode }) {
+function Norn({ name, stage, subtitle, children }: { name: string; stage: string; subtitle: string; children: ReactNode }) {
   return (
     <section className="panel norn">
-      <h2>{name}</h2>
+      <h2>{name} ({stage})</h2>
       <p className="muted norn-subtitle">{subtitle}</p>
       <div className="board-columns">{children}</div>
     </section>
@@ -81,7 +81,8 @@ export function UrdsWell() {
         </label>
       </section>
 
-      <Norn name="Skuld" subtitle="what shall be">
+      <div className="norns" data-testid="norns">
+      <Norn name="Skuld" stage="To Do" subtitle="what shall be">
         <Column id="col-backlog" title="Backlog">
           {skuld.map((card, i) => (
             <SkuldCard key={`${card.id}:${card.updatedAt}`} card={card} actions={{
@@ -123,7 +124,7 @@ export function UrdsWell() {
         </div>
       </Norn>
 
-      <Norn name="Verdandi" subtitle="what is becoming">
+      <Norn name="Verdandi" stage="In Progress" subtitle="what is becoming">
         {VERDANDI_COLUMNS.map(([column, label]) => (
           <Column key={column} id={`col-${column}`} title={label}>
             {(board?.verdandi.items ?? []).filter((i) => i.column === column).map((i) => <TaskCard key={i.taskId} item={i} />)}
@@ -132,13 +133,14 @@ export function UrdsWell() {
         <ShowMore label="Show more in progress" visible={!!board?.verdandi.nextCursor} onClick={showMore('verdandi')} />
       </Norn>
 
-      <Norn name="Urd" subtitle="what was">
+      <Norn name="Urd" stage="Done" subtitle="what was">
         <Column id="col-done" title="Done">
           {(board?.urd.items ?? []).map((i) => <TaskCard key={i.taskId} item={i} />)}
         </Column>
         <ShowMore label="Show more done" visible={!!board?.urd.nextCursor} onClick={showMore('urd')} />
         {board && <p className="muted">Discarded: {board.urd.collapsed.discarded} · Closed: {board.urd.collapsed.closed}</p>}
       </Norn>
+      </div>
     </div>
   );
 }

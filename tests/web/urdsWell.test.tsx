@@ -43,7 +43,11 @@ describe('UrdsWell', () => {
   it('renders the three Norns with their subtitles and columns', async () => {
     render(<UrdsWell />);
     await screen.findByText('Alpha');
-    for (const n of ['Skuld', 'Verdandi', 'Urd']) expect(screen.getByRole('heading', { name: n })).toBeTruthy();
+    const norns = ['Skuld (To Do)', 'Verdandi (In Progress)', 'Urd (Done)'];
+    for (const n of norns) expect(screen.getByRole('heading', { name: n })).toBeTruthy();
+    // All three sit side by side in one row.
+    const row = screen.getByTestId('norns');
+    expect(norns.map((n) => within(row).getByRole('heading', { name: n }).closest('.norn')?.parentElement)).toEqual([row, row, row]);
     for (const s of ['what shall be', 'what is becoming', 'what was']) expect(screen.getByText(s)).toBeTruthy();
     for (const c of ['Backlog', 'Saga', 'Queued', 'Thor', 'Forseti', 'Awaiting your merge', 'Done']) {
       expect(screen.getByRole('heading', { name: c })).toBeTruthy();
