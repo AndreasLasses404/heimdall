@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, within } from '@testing-library/react';
 
 vi.mock('../../web/src/views/Home.tsx', () => ({ Home: () => <p>home view</p> }));
 vi.mock('../../web/src/views/NewTask.tsx', () => ({ NewTask: () => <p>saga view</p> }));
@@ -31,7 +31,9 @@ describe('App navigation', () => {
 
   it('Nav_HasThorAndForsetiTabsThatRoute', () => {
     render(<App />);
-    expect(screen.getAllByRole('navigation')[0]!.textContent).toBe("HomeUrd's WellSagaThorForsetiSettings");
+    const nav = screen.getAllByRole('navigation')[0]!;
+    expect(within(nav).getAllByRole('link').map((l) => l.getAttribute('aria-label') ?? l.textContent))
+      .toEqual(['Home', "Urd's Well", 'Saga', 'Thor', 'Forseti', 'Settings']);
     cleanup();
     location.hash = '#/thor';
     render(<App />);
@@ -42,6 +44,38 @@ describe('App navigation', () => {
     render(<App />);
     expect(screen.getByText('forseti view')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Forseti' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('Nav_IsASidebarWithTheBrand', () => {
+    render(<App />);
+    // Still the page header (banner landmark), just laid out as a sidebar.
+    const sidebar = screen.getByRole('banner');
+    expect(sidebar.classList.contains('sidebar')).toBe(true);
+    expect(within(sidebar).getByRole('navigation')).toBeTruthy();
+    expect(within(sidebar).getByRole('link', { name: 'Heimdall' })).toBeTruthy();
+  });
+
+  it('Nav_SettingsSitsAtTheBottomOnItsOwn', () => {
+    render(<App />);
+    expect(screen.getByRole('link', { name: 'Settings' }).classList.contains('nav-bottom')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Forseti' }).classList.contains('nav-bottom')).toBe(false);
+  });
+
+  it('Nav_EachAgentHasAShortJobDescription', () => {
+    render(<App />);
+    const desc = (name: string) => {
+      const id = screen.getByRole('link', { name }).getAttribute('aria-describedby');
+      return id ? document.getElementById(id)?.textContent : undefined;
+    };
+    expect([desc('Saga'), desc('Thor'), desc('Forseti')]).toEqual(['Refines tasks', 'Writes the code', 'Reviews PRs']);
+    expect(desc('Home')).toBeUndefined();
+  });
+
+  it('Council_ToggleSitsOutsideTheSidebar', () => {
+    render(<App />);
+    const toggle = screen.getByRole('button', { name: 'Council' });
+    expect(toggle.closest('header')).toBeNull();
+    expect(toggle.classList.contains('council-toggle')).toBe(true);
   });
 
   it('Brand_Rune_IsHiddenFromAssistiveTech', () => {

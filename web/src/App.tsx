@@ -7,6 +7,7 @@ import { NewTask } from './views/NewTask.tsx';
 import { TaskView } from './views/TaskView.tsx';
 import { Settings } from './views/Settings.tsx';
 import { UrdsWell } from './views/UrdsWell.tsx';
+import { AGENTS } from './agents.ts';
 
 function useHash(): string {
   const [hash, setHash] = useState(location.hash || '#/');
@@ -17,6 +18,18 @@ function useHash(): string {
   }, []);
   return hash;
 }
+
+type Route = 'home' | 'well' | 'new' | 'thor' | 'forseti' | 'settings' | 'task';
+
+/** The sidebar, top to bottom. Each agent says its job in a few words; Settings sits apart at the bottom. */
+const NAV: Array<{ route: Route; href: string; label: string; job?: string; bottom?: boolean }> = [
+  { route: 'home', href: '#/', label: 'Home' },
+  { route: 'well', href: '#/well', label: "Urd's Well" },
+  { route: 'new', href: '#/new', label: AGENTS.saga.name, job: AGENTS.saga.job },
+  { route: 'thor', href: '#/thor', label: AGENTS.thor.name, job: AGENTS.thor.job },
+  { route: 'forseti', href: '#/forseti', label: AGENTS.forseti.name, job: AGENTS.forseti.job },
+  { route: 'settings', href: '#/settings', label: 'Settings', bottom: true },
+];
 
 const COUNCIL_KEY = 'heimdall.council.open';
 
@@ -37,7 +50,7 @@ export function App() {
   const closeCouncil = useCallback(() => { setCouncil(false); toggleRef.current?.focus(); }, [setCouncil]);
   const hash = useHash();
   const parts = hash.replace(/^#\/?/, '').split('/');
-  const route = parts[0] === 'new' ? 'new' : parts[0] === 'task' && parts[1] ? 'task' : parts[0] === 'settings' ? 'settings' : parts[0] === 'thor' ? 'thor' : parts[0] === 'forseti' ? 'forseti' : parts[0] === 'well' ? 'well' : 'home';
+  const route: Route = parts[0] === 'new' ? 'new' : parts[0] === 'task' && parts[1] ? 'task' : parts[0] === 'settings' ? 'settings' : parts[0] === 'thor' ? 'thor' : parts[0] === 'forseti' ? 'forseti' : parts[0] === 'well' ? 'well' : 'home';
   let view;
   if (route === 'new') view = <NewTask />;
   else if (route === 'task') view = <TaskView key={parts[1]} id={decodeURIComponent(parts[1])} />;
@@ -46,26 +59,27 @@ export function App() {
   else if (route === 'settings') view = <Settings />;
   else if (route === 'well') view = <UrdsWell />;
   else view = <Home />;
-  const current = (r: typeof route) => (route === r ? 'page' : undefined);
+  const current = (r: Route) => (route === r ? 'page' : undefined);
   return (
-    <>
-      <header className="topbar">
+    <div className="layout">
+      <header className="sidebar">
         <a href="#/" className="brand"><span className="rune" aria-hidden="true">ᚺ</span>Heimdall</a>
         <nav>
-          <a href="#/" aria-current={current('home')}>Home</a>
-          <a href="#/well" aria-current={current('well')}>Urd's Well</a>
-          <a href="#/new" aria-current={current('new')}>Saga</a>
-          <a href="#/thor" aria-current={current('thor')}>Thor</a>
-          <a href="#/forseti" aria-current={current('forseti')}>Forseti</a>
-          <a href="#/settings" aria-current={current('settings')}>Settings</a>
+          {NAV.map((n) => (
+            <a key={n.route} href={n.href} aria-current={current(n.route)} className={n.bottom ? 'nav-bottom' : undefined}
+              {...(n.job ? { 'aria-label': n.label, 'aria-describedby': `nav-job-${n.route}` } : {})}>
+              <span className="nav-label">{n.label}</span>
+              {n.job && <small id={`nav-job-${n.route}`} className="nav-job">{n.job}</small>}
+            </a>
+          ))}
         </nav>
-        <button
-          ref={toggleRef} className="council-toggle" aria-expanded={council} aria-controls={COUNCIL_ID}
-          onClick={() => (council ? closeCouncil() : setCouncil(true))}
-        >Council</button>
       </header>
+      <button
+        ref={toggleRef} className="council-toggle" aria-expanded={council} aria-controls={COUNCIL_ID}
+        onClick={() => (council ? closeCouncil() : setCouncil(true))}
+      >Council</button>
       <main>{view}</main>
       <CouncilDrawer open={council} onClose={closeCouncil} routeTaskId={route === 'task' ? decodeURIComponent(parts[1]!) : undefined} />
-    </>
+    </div>
   );
 }
