@@ -16,6 +16,7 @@ import { FakeGitHub } from '../fakes/fakeGitHub.ts';
 import { newTask } from '../../src/tasks/stateMachine.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import type { Verdict } from '../../src/tasks/types.ts';
+import { staticRepos } from '../fakes/fakeRepos.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
 const REPO = 'o/r';
@@ -41,7 +42,7 @@ describe('PrReviews', () => {
   let caps = { taskUsd: 5, dailyUsd: 20 };
 
   const cfg = (): HeimdallConfig => ({
-    home, port: 4321, githubToken: 'tok', auth: 'subscription', repos: [REPO],
+    home, port: 4321, githubToken: 'tok', auth: 'subscription',
     agents: {
       saga: { model: 'm', effort: 'high', maxTurns: 30 }, thor: { model: 'm', effort: 'high', maxTurns: 200 },
       forseti: { model: 'm', effort: 'high', maxTurns: 60 },
@@ -100,7 +101,7 @@ describe('PrReviews', () => {
     bus = new EventBus();
     published = [];
     bus.subscribe((e) => published.push(e));
-    reviews = new PrReviews({ cfg: cfg(), store, reviews: new PrReviewStore(db), budget, github, workspaces: ws, runner, bus, log: () => {} });
+    reviews = new PrReviews({ cfg: cfg(), repos: staticRepos([REPO]), store, reviews: new PrReviewStore(db), budget, github, workspaces: ws, runner, bus, log: () => {} });
   });
 
   afterEach(async () => {

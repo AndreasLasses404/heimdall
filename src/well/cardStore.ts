@@ -83,7 +83,7 @@ export class CardStore {
   addAll(inputs: unknown[], origin: CardOrigin): Card[] {
     const allowed = this.repos();
     const schema = newCardSchema.refine((c) => allowed.includes(c.repo), {
-      path: ['repo'], message: `must be one of the configured repos: ${allowed.join(', ') || '(none)'}`,
+      path: ['repo'], message: `must be one of the repos your GitHub token can reach: ${allowed.join(', ') || '(none)'}`,
     });
     const valid = inputs.map((input, i) => {
       try {

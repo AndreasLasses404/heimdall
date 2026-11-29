@@ -20,7 +20,7 @@ export type SpendSummary = {
   todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number };
   auth: AuthMode; rateLimits: RateLimitSnapshot[];
 };
-export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'repos' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
+export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
 export type SettingsUpdate = Omit<Settings, 'port' | 'restartRequired'> & { githubToken?: string };
 export type { MergePreview, Task, TaskEvent, DialogueEntry, StreamEvent, Issue, AuthMode, RateLimitSnapshot, Card, Board, BoardItem, BoardQuery };
 export type CardPatch = { title?: string; notes?: string; before?: string; after?: string };
@@ -43,8 +43,8 @@ const query = (q: Record<string, string | number | undefined>): string => {
 };
 
 export const api = {
-  repos: () => call<string[]>('GET', '/api/repos'),
-  githubRepos: () => call<string[]>('GET', '/api/github/repos'),
+  /** The repos the GitHub token can reach; `fresh` asks GitHub again instead of using the cached list. */
+  repos: (q: { fresh?: boolean } = {}) => call<string[]>('GET', `/api/repos${q.fresh ? '?fresh=1' : ''}`),
   issues: (repo: string) => call<Issue[]>('GET', `/api/repos/${repo.split('/').map(enc).join('/')}/issues`),
   // One page of tasks, newest first (the server pages /api/tasks).
   tasks: (q: { limit?: number; cursor?: string } = {}) =>

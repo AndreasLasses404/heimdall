@@ -13,7 +13,8 @@ export function NewTask() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.repos().then((r) => { setRepos(r); setRepo(r[0] ?? ''); }).catch((e: Error) => setError(e.message));
+    // No default repo: picking the first one silently started tasks in the wrong repo.
+    api.repos().then(setRepos).catch((e: Error) => setError(e.message));
   }, []);
   useEffect(() => {
     if (tab !== 'issue' || !repo) return;
@@ -36,6 +37,7 @@ export function NewTask() {
       {error && <p className="error">{error}</p>}
       <label>Repo
         <select value={repo} onChange={(e) => setRepo(e.target.value)}>
+          <option value="" disabled>Choose a repo…</option>
           {repos.map((r) => <option key={r}>{r}</option>)}
         </select>
       </label>

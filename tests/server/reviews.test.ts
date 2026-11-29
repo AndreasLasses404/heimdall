@@ -18,6 +18,7 @@ import type { HeimdallConfig } from '../../src/config/config.ts';
 import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { Workspaces } from '../../src/workspace/workspaces.ts';
 import type { Verdict } from '../../src/tasks/types.ts';
+import { staticRepos } from '../fakes/fakeRepos.ts';
 
 const HOST = { host: 'localhost:4321' };
 const SHA = 'a'.repeat(40);
@@ -37,7 +38,7 @@ describe('standalone PR review routes', () => {
     const db = openDb(join(dir, 'h.db'));
     store = new TaskStore(db);
     const cfg = {
-      home: dir, port: 4321, repos: ['o/r'], budgets: { taskUsd: 5, dailyUsd: 20 },
+      home: dir, port: 4321, budgets: { taskUsd: 5, dailyUsd: 20 },
       agents: { forseti: { model: 'm', effort: 'high', maxTurns: 5 } }, network: { defaultAllowedDomains: [], perRepo: {} },
     } as unknown as HeimdallConfig;
     const workspaces = {
@@ -49,11 +50,12 @@ describe('standalone PR review routes', () => {
     runner = new FakeRunner();
     const bus = new EventBus();
     const budget = new Budget(store, () => cfg.budgets);
-    reviews = new PrReviews({ cfg, store, reviews: new PrReviewStore(db), budget, github, workspaces, runner, bus, log: () => {} });
+    const repos = staticRepos(['o/r']);
+    reviews = new PrReviews({ cfg, repos, store, reviews: new PrReviewStore(db), budget, github, workspaces, runner, bus, log: () => {} });
     foreign = github.seedForeignPr('o/r', { title: 'Outside PR', author: 'someone', isFork: true });
     app = await buildApp({
-      cfg, orchestrator: { rateLimits: () => [] } as unknown as Orchestrator, reviews, store,
-      cards: new CardStore(db, () => cfg.repos), budget, github, bus,
+      cfg, repos, orchestrator: { rateLimits: () => [] } as unknown as Orchestrator, reviews, store,
+      cards: new CardStore(db, () => repos.list()), budget, github, bus,
     });
   });
   afterEach(async () => { await reviews.abortAll(); await app.close(); rmSync(dir, { recursive: true, force: true }); });

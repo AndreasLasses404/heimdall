@@ -3,12 +3,12 @@ import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import type { Settings as S } from '../../web/src/api.ts';
 
-const api = vi.hoisted(() => ({ settings: vi.fn(), githubRepos: vi.fn(), saveSettings: vi.fn() }));
+const api = vi.hoisted(() => ({ settings: vi.fn(), repos: vi.fn(), saveSettings: vi.fn() }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 const { Settings } = await import('../../web/src/views/Settings.tsx');
 
 const cfg: S = {
-  port: 4321, auth: 'subscription', repos: ['o/r'],
+  port: 4321, auth: 'subscription',
   agents: {
     saga: { model: 'm', effort: 'high', maxTurns: 30 },
     thor: { model: 'm', effort: 'high', maxTurns: 200 },
@@ -21,7 +21,7 @@ const cfg: S = {
 describe('Settings', () => {
   beforeEach(() => {
     api.settings.mockResolvedValue(cfg);
-    api.githubRepos.mockResolvedValue([]);
+    api.repos.mockResolvedValue(['o/r', 'o/s']);
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -50,6 +50,49 @@ describe('Settings', () => {
     expect(await screen.findByText('Saved.')).toBeTruthy();
     expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ auth: 'apiKey' }));
     expect(api.saveSettings.mock.calls[0]![0]).not.toHaveProperty('anthropicApiKey');
+  });
+
+  describe('repos come from the GitHub token', () => {
+    it('lists the token repos read-only, with no checkboxes to save', async () => {
+      render(<Settings />);
+      const group = await screen.findByRole('group', { name: 'Repos' });
+      expect(await within(group).findByText('o/r')).toBeTruthy();
+      expect(within(group).getByText('o/s')).toBeTruthy();
+      expect(within(group).queryByRole('checkbox')).toBeNull();
+      expect(within(group).queryByRole('textbox')).toBeNull();
+    });
+
+    it('Refresh asks GitHub again and shows a repo just added to the token', async () => {
+      render(<Settings />);
+      const group = await screen.findByRole('group', { name: 'Repos' });
+      await within(group).findByText('o/r');
+      api.repos.mockResolvedValueOnce(['o/new', 'o/r', 'o/s']);
+      fireEvent.click(within(group).getByRole('button', { name: 'Refresh' }));
+      expect(await within(group).findByText('o/new')).toBeTruthy();
+      expect(api.repos).toHaveBeenLastCalledWith({ fresh: true });
+    });
+
+    it('a failed refresh shows the error and keeps the list', async () => {
+      render(<Settings />);
+      const group = await screen.findByRole('group', { name: 'Repos' });
+      await within(group).findByText('o/r');
+      api.repos.mockRejectedValueOnce(new Error('could not list the GitHub token\'s repos: down'));
+      fireEvent.click(within(group).getByRole('button', { name: 'Refresh' }));
+      expect(await within(group).findByText(/could not list/)).toBeTruthy();
+      expect(within(group).getByText('o/r')).toBeTruthy();
+    });
+
+    it('offers a per-repo network list for every token repo, and saving sends no repos list', async () => {
+      api.saveSettings.mockResolvedValue({ ...cfg, restartRequired: false });
+      render(<Settings />);
+      expect(await screen.findByLabelText('o/s')).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('o/s'), { target: { value: 'example.com' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+      await screen.findByText('Saved.');
+      const body = api.saveSettings.mock.calls[0]![0];
+      expect(body).not.toHaveProperty('repos');
+      expect(body.network.perRepo).toEqual({ 'o/s': ['example.com'] });
+    });
   });
 
   describe('explains every setting', () => {

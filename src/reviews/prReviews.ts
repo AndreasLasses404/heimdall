@@ -12,13 +12,14 @@ import type { EventBus } from '../events/bus.ts';
 import type { Verdict } from '../tasks/types.ts';
 import { PrReviewStore } from './prReviewStore.ts';
 import type { PrReview } from './prReviewStore.ts';
+import type { Repos } from '../repos/repoRegistry.ts';
 
 export class ReviewBadRequest extends Error {}
 export class ReviewNotFound extends Error {}
 export class ReviewConflict extends Error {}
 
 export type PrReviewsDeps = {
-  cfg: HeimdallConfig; store: TaskStore; reviews: PrReviewStore; budget: Budget; github: GitHubClient; workspaces: Workspaces;
+  cfg: HeimdallConfig; repos: Repos; store: TaskStore; reviews: PrReviewStore; budget: Budget; github: GitHubClient; workspaces: Workspaces;
   runner: AgentRunner; bus: EventBus; now?: () => Date; log?: (message: string) => void;
 };
 
@@ -36,13 +37,14 @@ const isVerdict = (v: unknown): v is Verdict =>
   && typeof (v as Verdict).summary === 'string' && Array.isArray((v as Verdict).findings);
 
 /**
- * Standalone Forseti reviews: any open PR of a configured repo, read-only. The PR head is fetched into a
+ * Standalone Forseti reviews: any open PR of a repo the token reaches, read-only. The PR head is fetched into a
  * Heimdall-owned clone, Forseti reads a throwaway worktree of it, and the verdict is stored here and shown
  * in the dashboard. Nothing is ever pushed or written to GitHub from this module. Reviews are not tasks:
  * they have no state machine, never touch Thor's slot, and are never listed with tasks.
  */
 export class PrReviews {
   private cfg: HeimdallConfig;
+  private repos: Repos;
   private store: TaskStore;
   private reviews: PrReviewStore;
   private budget: Budget;
@@ -60,6 +62,7 @@ export class PrReviews {
 
   constructor(deps: PrReviewsDeps) {
     this.cfg = deps.cfg;
+    this.repos = deps.repos;
     this.store = deps.store;
     this.reviews = deps.reviews;
     this.budget = deps.budget;
@@ -107,13 +110,13 @@ export class PrReviews {
   }
 
   /**
-   * Start a read-only review of PR `prNumber`. Throws ReviewBadRequest (repo not configured), ReviewNotFound
+   * Start a read-only review of PR `prNumber`. Throws ReviewBadRequest (a repo the token cannot reach), ReviewNotFound
    * (no such open PR) or ReviewConflict (the PR belongs to a Heimdall task, or another review is running).
    * Returns the review as it stands once it has started; it finishes in the background.
    */
   async start(args: { repo: string; prNumber: number }): Promise<PrReview> {
     const { repo, prNumber } = args;
-    if (!this.cfg.repos.includes(repo)) throw new ReviewBadRequest(`repo ${repo} is not configured`);
+    if (!this.repos.includes(repo)) throw new ReviewBadRequest(`repo ${repo} is not one your GitHub token can reach`);
     if (this.shuttingDown) throw new ReviewConflict('Heimdall is shutting down');
     const task = this.store.list().find((t) => t.repo === repo && t.prNumber === prNumber);
     if (task) throw new ReviewConflict(`PR #${prNumber} belongs to Heimdall task ${task.id}: Forseti already reviews it there`);

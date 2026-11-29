@@ -17,7 +17,7 @@ vi.mock('../src/workspace/git.ts', async (orig) => {
 });
 
 const config = (dir: string): HeimdallConfig => ({
-  home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription', repos: ['o/r'],
+  home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription',
   agents: {
     saga: { model: 'm', effort: 'high', maxTurns: 30 },
     thor: { model: 'm', effort: 'high', maxTurns: 200 },
@@ -43,12 +43,40 @@ describe('start', { timeout: 20_000 }, () => {
       const host = new URL(h.url).host;
       const put = await h.app.inject({
         method: 'PUT', url: '/api/settings', headers: { host },
-        payload: { repos: cfg.repos, agents: cfg.agents, budgets: { taskUsd: 5, dailyUsd: 2 }, network: cfg.network },
+        payload: { agents: cfg.agents, budgets: { taskUsd: 5, dailyUsd: 2 }, network: cfg.network },
       });
       expect(put.statusCode).toBe(200);
       expect(h.budget.check('t1')).toEqual({ ok: false, reason: 'daily_cap' });
     } finally {
       await h.stop();
+    }
+  });
+
+  it('fetches the token repos at start and keeps refreshing them; a failed fetch only warns', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+    const github = new FakeGitHub();
+    github.repos = ['o/a', 'o/b'];
+    const h = await start({ cfg: config(dir), github, runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: () => {}, repoRefreshMs: 20 });
+    const host = new URL(h.url).host;
+    const repos = async () => (await h.app.inject({ method: 'GET', url: '/api/repos', headers: { host } })).json();
+    try {
+      expect(await repos()).toEqual(['o/a', 'o/b']);
+      github.repos = ['o/a', 'o/b', 'o/c'];
+      await vi.waitFor(async () => expect(await repos()).toEqual(['o/a', 'o/b', 'o/c']));
+    } finally {
+      await h.stop();
+    }
+
+    const failing = new FakeGitHub();
+    failing.listRepos = async () => { throw new Error('GitHub down'); };
+    const warnings: string[] = [];
+    const again = await start({ cfg: config(dir), github: failing, runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: (m) => warnings.push(m) });
+    try {
+      expect(warnings.join('\n')).toMatch(/could not list the GitHub token's repos.*GitHub down/);
+      // The list from the earlier run is still there.
+      expect((await again.app.inject({ method: 'GET', url: '/api/repos', headers: { host: new URL(again.url).host } })).json()).toEqual(['o/a', 'o/b', 'o/c']);
+    } finally {
+      await again.stop();
     }
   });
 
@@ -105,7 +133,7 @@ describe('start', { timeout: 20_000 }, () => {
   it('listens on an ephemeral port, serves the API, and stop() closes the server and clears the interval', async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
     const cfg: HeimdallConfig = {
-      home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription', repos: ['o/r'],
+      home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription',
       agents: {
         saga: { model: 'm', effort: 'high', maxTurns: 30 },
         thor: { model: 'm', effort: 'high', maxTurns: 200 },

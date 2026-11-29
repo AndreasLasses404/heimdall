@@ -5,10 +5,17 @@ import { loadConfig } from '../config/config.ts';
 import type { HeimdallConfig } from '../config/config.ts';
 import { openDb } from '../db/db.ts';
 import { git } from '../workspace/git.ts';
+import { createGitHubClient } from '../github/githubClient.ts';
+import { RepoRegistry } from '../repos/repoRegistry.ts';
+import type { RepoLister } from '../repos/repoRegistry.ts';
 import { CardStore } from '../well/cardStore.ts';
 import { parseTodo } from '../well/importTodo.ts';
 
-export type CliIo = { env: NodeJS.ProcessEnv; cwd: string; out: (s: string) => void; err: (s: string) => void };
+export type CliIo = {
+  env: NodeJS.ProcessEnv; cwd: string; out: (s: string) => void; err: (s: string) => void;
+  /** Where the token's repos come from when the cache misses (default: GitHub, with the configured token). */
+  repoLister?: RepoLister;
+};
 
 /** Invalid input from the person running the command: exit code 2. */
 export class UsageError extends Error {}
@@ -27,8 +34,23 @@ async function checkoutRepo(cwd: string): Promise<string | undefined> {
   }
 }
 
-function open(cfg: HeimdallConfig): CardStore {
-  return new CardStore(openDb(join(cfg.home, 'heimdall.db')), () => cfg.repos);
+type Opened = { cards: CardStore; repos: RepoRegistry };
+
+/** The card store, checked against the repos the token can reach (cached by the server; fetched only on a miss). */
+function open(cfg: HeimdallConfig, io: CliIo): Opened {
+  const db = openDb(join(cfg.home, 'heimdall.db'));
+  const repos = new RepoRegistry(db, io.repoLister ?? createGitHubClient(cfg.githubToken));
+  return { cards: new CardStore(db, () => repos.list()), repos };
+}
+
+/** Makes sure `repo` is checked against a fresh list when the cache does not have it (the token may have gained it). */
+async function knowRepo(repos: RepoRegistry, repo: string): Promise<void> {
+  if (repos.includes(repo)) return;
+  try {
+    await repos.refresh();
+  } catch {
+    // Offline or GitHub down: the cached list decides, and the store's message names it.
+  }
 }
 
 async function add(args: string[], io: CliIo): Promise<number> {
@@ -39,19 +61,22 @@ async function add(args: string[], io: CliIo): Promise<number> {
   const cfg = loadConfig(io.env);
   if (values.title === undefined) throw new UsageError('--title is required');
   if (values.notes !== undefined && values['notes-file'] !== undefined) throw new UsageError('give --notes or --notes-file, not both');
+  const { cards, repos } = open(cfg, io);
   const repo = values.repo ?? await checkoutRepo(io.cwd);
   if (repo === undefined) {
-    throw new UsageError(`no --repo given and ${io.cwd} is not a GitHub checkout; configured repos: ${cfg.repos.join(', ') || '(none)'}`);
+    await repos.ensure().catch(() => undefined); // for the message only
+    throw new UsageError(`no --repo given and ${io.cwd} is not a GitHub checkout; repos your GitHub token can reach: ${repos.list().join(', ') || '(none)'}`);
   }
+  await knowRepo(repos, repo);
   const notes = values['notes-file'] !== undefined ? readFileSync(values['notes-file'], 'utf8') : values.notes;
-  const card = open(cfg).add({ repo, title: values.title, ...(notes === undefined ? {} : { notes }) }, 'cli');
+  const card = cards.add({ repo, title: values.title, ...(notes === undefined ? {} : { notes }) }, 'cli');
   io.out(`Added ${card.id}: ${card.title} (${card.repo})`);
   return 0;
 }
 
 async function list(args: string[], io: CliIo): Promise<number> {
   const { values } = parseArgs({ args, strict: true, allowPositionals: false, options: { repo: { type: 'string' } } });
-  const cards = open(loadConfig(io.env));
+  const { cards } = open(loadConfig(io.env), io);
   let n = 0;
   let cursor: string | undefined;
   do {
@@ -68,7 +93,8 @@ async function importTodo(args: string[], io: CliIo): Promise<number> {
   if (file === undefined || extra.length > 0) throw new UsageError('give exactly one file to import');
   if (values.repo === undefined) throw new UsageError('--repo is required for import-todo');
   const repo = values.repo;
-  const cards = open(loadConfig(io.env));
+  const { cards, repos } = open(loadConfig(io.env), io);
+  await knowRepo(repos, repo);
   if (cards.hasOrigin(repo, 'import')) throw new UsageError(`${repo} was already imported; the import runs once`);
   const items = parseTodo(readFileSync(file, 'utf8'));
   const added = cards.addAll(items.map((i) => ({ repo, ...i })), 'import');

@@ -30,7 +30,7 @@ Don't add a card for work you're about to do in this session.
 
 ## When it fails
 
-- **Exit 2 naming the configured repos:** the repo isn't one Heimdall manages. Tell the owner and ask which repo to use, or whether to add it to Heimdall's `repos` setting. Never pick another repo yourself.
+- **Exit 2 naming the repos your GitHub token can reach:** the repo isn't one Heimdall manages. Tell the owner and ask which repo to use, or whether to add it to the GitHub token's repository access. Never pick another repo yourself.
 - **Exit 2 naming a field (title, notes):** fix the input and run it again.
 - **`heimdall: command not found`:** tell the owner to run `npm link` in the Heimdall repo once.
 

@@ -28,7 +28,9 @@ Create a **fine-grained personal access token** with exactly these permissions, 
 | Issues | Read and write |
 | Metadata | Read |
 
-Reviewing PRs that Heimdall did not open (the Pull requests section of the Forseti tab) needs read access to **Contents** and **Pull requests** on that repo, which the permissions above already include, and the repo must be in `repos`. Heimdall fetches the PR head (`refs/pull/<n>/head`) and its base branch into its own clone under `~/.heimdall/pr-trusted/<owner>-<repo>`, and Forseti reads a throwaway worktree of it in the read-only sandbox. Standalone reviews post nothing to GitHub: no comment, review, label or status check, and nothing is pushed. The verdict and findings stay in Heimdall.
+**The token's repository list is Heimdall's repo list.** Heimdall works on exactly the repos the token can reach, and on nothing else. To add or remove a repo, edit the token's repository access on GitHub (Settings → Developer settings → Fine-grained tokens → your token → Edit); the token string stays the same. Heimdall fetches the list at start and every 5 minutes, and the Settings page has a Refresh button. The list is cached in `heimdall.db`, so `heimdall well add` works without the server and a GitHub outage keeps the last list. Never give Heimdall a token with "All repositories": Heimdall cannot tell the difference, and would then work on every repo you own.
+
+Reviewing PRs that Heimdall did not open (the Pull requests section of the Forseti tab) needs read access to **Contents** and **Pull requests** on that repo, which the permissions above already include. Heimdall fetches the PR head (`refs/pull/<n>/head`) and its base branch into its own clone under `~/.heimdall/pr-trusted/<owner>-<repo>`, and Forseti reads a throwaway worktree of it in the read-only sandbox. Standalone reviews post nothing to GitHub: no comment, review, label or status check, and nothing is pushed. The verdict and findings stay in Heimdall.
 
 The Merge button uses these same permissions (Contents and Pull requests, both write); nothing more is needed. Heimdall picks the first merge method the repo allows (squash, merge, rebase).
 
@@ -47,7 +49,6 @@ Create `~/.heimdall/config.json` and lock it down. Heimdall refuses to start if 
   "port": 4321,
   "githubToken": "github_pat_...",
   "auth": "subscription",
-  "repos": ["you/throwaway-repo"],
   "agents": {
     "saga":    { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 30 },
     "thor":    { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 200 },
@@ -63,7 +64,7 @@ mkdir -p ~/.heimdall && chmod 700 ~/.heimdall
 chmod 600 ~/.heimdall/config.json
 ```
 
-Only `githubToken` and `repos` are required. `auth` defaults to `"subscription"`, which needs no API key. `HEIMDALL_HOME` overrides `~/.heimdall`.
+Only `githubToken` is required; there is no repos setting (see [GitHub token](#github-token)). An older config's `repos` key is ignored and dropped the next time Settings saves. `auth` defaults to `"subscription"`, which needs no API key. `HEIMDALL_HOME` overrides `~/.heimdall`.
 
 ## Authentication
 
@@ -115,7 +116,7 @@ heimdall well add --repo owner/name --title "…" --notes-file notes.md
 heimdall well list [--repo owner/name]
 ```
 
-Cards can only be added for repos listed in `repos`. The command writes to `~/.heimdall/heimdall.db` (or `$HEIMDALL_HOME`). A running board picks the card up within a few seconds.
+Cards can only be added for repos the GitHub token can reach. The command uses the cached list, asks GitHub only when a repo is not in it, and writes to `~/.heimdall/heimdall.db` (or `$HEIMDALL_HOME`). A running board picks the card up within a few seconds.
 
 ## Budgets and caps
 
@@ -128,7 +129,7 @@ Amounts come from the SDK's `total_cost_usd`, an estimate at API list prices. In
 
 ## Smoke test (manual, spends real tokens)
 
-Run against a throwaway repo you create and list in `repos`.
+Run against a throwaway repo you create and add to the token's repository access.
 
 1. Prompt Saga with "Add a `hello.txt` containing 'hi'". Expect a reply with a refined task.
 2. Hand off. Expect an issue is created, Thor streams live, a `heimdall/<n>-...` branch is pushed, a PR is opened with `Closes #n`, and Forseti posts a COMMENT review with a verdict.

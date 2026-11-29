@@ -18,6 +18,7 @@ import { buildApp } from './server/app.ts';
 import { CardStore } from './well/cardStore.ts';
 import { PrReviewStore } from './reviews/prReviewStore.ts';
 import { PrReviews } from './reviews/prReviews.ts';
+import { RepoRegistry } from './repos/repoRegistry.ts';
 import { preflight } from './guardrails/sandbox.ts';
 import { claudeLoginPresent } from './agents/claudeLogin.ts';
 
@@ -28,6 +29,8 @@ export type StartOverrides = {
   preflight?: typeof preflight;
   claudeLogin?: () => boolean;
   pollIntervalMs?: number;
+  /** How often the token's repo list is fetched again (default 5 minutes). */
+  repoRefreshMs?: number;
   log?: (message: string) => void;
 };
 
@@ -46,9 +49,12 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const cfg = overrides.cfg ?? loadConfig();
   const db = openDb(join(cfg.home, 'heimdall.db'));
   const store = new TaskStore(db);
-  const cards = new CardStore(db, () => cfg.repos);
   const budget = new Budget(store, () => cfg.budgets);
   const github = overrides.github ?? createGitHubClient(cfg.githubToken);
+  const repos = new RepoRegistry(db, github);
+  const cards = new CardStore(db, () => repos.list());
+  const refreshRepos = () => repos.refresh().then(() => undefined, (e: unknown) =>
+    log(`warning: could not list the GitHub token's repos (keeping the last list): ${e instanceof Error ? e.message : String(e)}`));
   const workspaces = new Workspaces(cfg.home, cfg.githubToken);
   const runner = overrides.runner ?? createSdkRunner();
   const bus = new EventBus();
@@ -61,14 +67,15 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
     log('warning: no Claude Code login found (~/.claude/.credentials.json). Agents authenticate with your Claude subscription: run `claude` once and log in, then start a task.');
   }
 
-  const reviews = new PrReviews({ cfg, store, reviews: new PrReviewStore(db), budget, github, workspaces, runner, bus, log });
+  const reviews = new PrReviews({ cfg, repos, store, reviews: new PrReviewStore(db), budget, github, workspaces, runner, bus, log });
   // Kill git groups a crashed or kill -9'd Heimdall left behind, before anything starts new ones.
   const groupsFile = join(cfg.home, 'git-groups.json');
   reapGitGroups(groupsFile, (m) => log(m));
   configureGitGroups(groupsFile);
   reviews.boot();
+  await refreshRepos();
   await orchestrator.boot();
-  const app = await buildApp({ cfg, orchestrator, reviews, store, cards, budget, github, bus, saveConfig });
+  const app = await buildApp({ cfg, orchestrator, reviews, store, repos, cards, budget, github, bus, saveConfig });
   await app.listen({ host: '127.0.0.1', port: cfg.port });
   // With port 0 the bound port differs; the Host guard reads cfg.port, so sync it.
   cfg.port = (app.server.address() as AddressInfo).port;
@@ -76,6 +83,8 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const timer = setInterval(() => {
     orchestrator.pollPrs().catch((e) => log(`pollPrs: ${e instanceof Error ? e.message : String(e)}`));
   }, overrides.pollIntervalMs ?? 60_000);
+  // A repo added to (or removed from) the token shows up without a restart.
+  const repoTimer = setInterval(() => { void refreshRepos(); }, overrides.repoRefreshMs ?? 5 * 60_000);
 
   const url = `http://localhost:${cfg.port}`;
   log(`Heimdall watching on ${url}`);
@@ -83,6 +92,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   let stopped: Promise<void> | undefined;
   const stop = () => (stopped ??= (async () => {
     clearInterval(timer);
+    clearInterval(repoTimer);
     await orchestrator.abortAll();
     await reviews.abortAll();
     // Only now: Forseti's finishRun cleanup runs git while abortAll() is awaited. Pushes are not awaited, so kill them here.

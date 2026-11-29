@@ -99,7 +99,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   });
 
   const cfg = (): HeimdallConfig => ({
-    home, port: 4321, githubToken: 'tok', auth: 'subscription', repos: [REPO],
+    home, port: 4321, githubToken: 'tok', auth: 'subscription',
     agents: {
       saga: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 30 },
       thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },

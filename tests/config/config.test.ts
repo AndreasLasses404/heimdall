@@ -18,6 +18,16 @@ function writeCfg(obj: unknown, mode = 0o600) {
 }
 
 describe('config', () => {
+  it('needs no repos list: the GitHub token decides; an old repos key is ignored and dropped on save', () => {
+    writeCfg({ githubToken: 't' });
+    expect(loadConfig(env)).not.toHaveProperty('repos');
+    writeCfg({ githubToken: 't', repos: ['a/b'] });
+    const c = loadConfig(env);
+    expect(c).not.toHaveProperty('repos');
+    saveConfig(c);
+    expect(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'))).not.toHaveProperty('repos');
+  });
+
   it('loads defaults merged with file', () => {
     writeCfg({ githubToken: 't', repos: ['a/b'] });
     const c = loadConfig(env);

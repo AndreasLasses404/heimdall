@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { runCli, repoFromRemote } from '../../src/cli/heimdall.ts';
 import { openDb } from '../../src/db/db.ts';
 import { CardStore } from '../../src/well/cardStore.ts';
+import { RepoRegistry } from '../../src/repos/repoRegistry.ts';
 
 const TOKEN = 'ghp_TOPSECRET123';
 const BIN = fileURLToPath(new URL('../../src/cli/heimdall.ts', import.meta.url));
@@ -16,18 +17,27 @@ describe('heimdall well', () => {
   let home: string;
   let out: string[];
   let err: string[];
+  // What the GitHub token can reach, and how often the CLI asked GitHub for it.
+  let tokenRepos: string[];
+  let fetches: number;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'heimdall-cli-'));
     home = join(root, 'home');
     mkdirSync(home);
-    writeFileSync(join(home, 'config.json'), JSON.stringify({ githubToken: TOKEN, repos: ['o/r', 'o/s'] }), { mode: 0o600 });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ githubToken: TOKEN }), { mode: 0o600 });
     out = []; err = [];
+    tokenRepos = ['o/r', 'o/s']; fetches = 0;
+    // The server has cached the token's repos before (the child-process tests rely on this: they never reach GitHub).
+    await new RepoRegistry(openDb(join(home, 'heimdall.db')), { listRepos: async () => tokenRepos }).refresh();
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   const run = (args: string[], cwd = root) =>
-    runCli(args, { env: { HEIMDALL_HOME: home }, cwd, out: (s) => out.push(s), err: (s) => err.push(s) });
+    runCli(args, {
+      env: { HEIMDALL_HOME: home }, cwd, out: (s) => out.push(s), err: (s) => err.push(s),
+      repoLister: { listRepos: async () => { fetches++; return tokenRepos; } },
+    });
   const stored = () => new CardStore(openDb(join(home, 'heimdall.db')), () => ['o/r', 'o/s']).list({ limit: 200 }).items;
   const checkout = (remote: string) => {
     const dir = join(root, 'checkout');
@@ -60,9 +70,27 @@ describe('heimdall well', () => {
     expect(stored()).toEqual([]);
   });
 
-  it('add for an unconfigured repo exits 2', async () => {
+  it('add uses the cached token repos without asking GitHub', async () => {
+    expect(await run(['well', 'add', '--repo', 'o/r', '--title', 'x'])).toBe(0);
+    expect(fetches).toBe(0);
+  });
+
+  it('add for a repo not in the cache asks GitHub once, so a repo just added to the token works', async () => {
+    tokenRepos = ['o/r', 'o/s', 'o/new'];
+    expect(await run(['well', 'add', '--repo', 'o/new', '--title', 'x'])).toBe(0);
+    expect(fetches).toBe(1);
+    expect(stored().map((c) => c.repo)).toContain('o/new');
+  });
+
+  it('with nothing cached yet, add fetches the token repos first', async () => {
+    rmSync(join(home, 'heimdall.db'));
+    expect(await run(['well', 'add', '--repo', 'o/s', '--title', 'x'])).toBe(0);
+    expect(fetches).toBe(1);
+  });
+
+  it('add for a repo the token cannot reach exits 2', async () => {
     expect(await run(['well', 'add', '--repo', 'o/x', '--title', 'x'])).toBe(2);
-    expect(err.join('\n')).toMatch(/repo.*o\/r, o\/s/);
+    expect(err.join('\n')).toMatch(/GitHub token can reach: o\/r, o\/s/);
     const dir = checkout('https://github.com/o/x.git');
     expect(await run(['well', 'add', '--title', 'x'], dir)).toBe(2);
     expect(stored()).toEqual([]);
