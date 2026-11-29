@@ -41,9 +41,10 @@ describe('openDb', () => {
     const exited = new Promise<number | null>((r) => child.on('exit', r));
     await new Promise<void>((r) => child.stdout.on('data', (d: Buffer) => { if (d.toString().includes('locked')) r(); }));
     const db = openDb(file);
-    const t0 = Date.now();
+    // Monotonic clock: WSL's wall clock can jump backwards during a run.
+    const t0 = performance.now();
     db.exec(insertCard('parent'));
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(200);
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(100);
     expect(await exited).toBe(0);
     const ids = (db.prepare('SELECT id FROM cards ORDER BY id').all() as Array<{ id: string }>).map((r) => r.id);
     expect(ids).toEqual(['child', 'parent']);

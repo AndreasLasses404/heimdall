@@ -39,7 +39,8 @@ export function Home() {
       {error && <p className="error">{error}</p>}
       {spend && (
         <section className="panel">
-          <h3 title={apiEquivalent ? API_EQUIVALENT_HINT : undefined}>{apiEquivalent ? 'Spend (≈ API-equivalent)' : 'Spend'}</h3>
+          <h3 title={apiEquivalent ? API_EQUIVALENT_HINT : undefined}>{apiEquivalent ? 'Usage (≈ API-equivalent, not billed)' : 'Spend'}</h3>
+          {apiEquivalent && <p className="muted">Billed to: your Pro subscription, no extra charges</p>}
           <p>
             Today {money(spend.todayUsd, apiEquivalent)} / {money(spend.caps.dailyUsd, apiEquivalent)} &middot; Month {money(spend.monthUsd, apiEquivalent)}
           </p>

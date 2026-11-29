@@ -135,7 +135,15 @@ button.danger { border-color: var(--danger); color: var(--danger); }
 .agent-owner { color: var(--agent-owner); }
 
 /* Urd's Well */
-main:has(.urds-well) { max-width: 1280px; }
+main:has(.urds-well) { max-width: none; }
+/* Skuld, Verdandi and Urd side by side; Verdandi has five columns, so it gets the most room. */
+.norns { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 3fr) minmax(220px, 1fr); gap: 12px; align-items: start; }
+.norns > .norn { margin: 0; min-width: 0; }
+.norns .board-columns { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+.norns .norn:nth-child(2) .board-columns { flex-direction: row; overflow-x: auto; }
+.norns .norn:nth-child(2) .board-column { flex: 1 1 0; min-width: 150px; }
+.norns .board-column, .norns .add-card { flex: none; min-width: 0; }
+@media (max-width: 1000px) { .norns { grid-template-columns: 1fr; } }
 .norn h2 { margin-bottom: 0; }
 .norn-subtitle { margin: 0 0 10px; font-style: italic; }
 .board-columns { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; flex-wrap: wrap; }

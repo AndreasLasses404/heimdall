@@ -19,11 +19,13 @@ const spend = (over: Partial<SpendSummary> = {}): SpendSummary => ({
 describe('Home', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-  it('labels spend as ≈ API-equivalent in subscription mode', async () => {
+  it('labels usage as ≈ API-equivalent and not billed in subscription mode', async () => {
     api.tasks.mockResolvedValue([]);
     api.spend.mockResolvedValue(spend());
     render(<Home />);
-    expect(await screen.findByText('Spend (≈ API-equivalent)')).toBeTruthy();
+    expect(await screen.findByText('Usage (≈ API-equivalent, not billed)')).toBeTruthy();
+    expect(screen.getByText('Billed to: your Pro subscription, no extra charges')).toBeTruthy();
+    expect(screen.queryByText('Spend')).toBeNull();
     expect(screen.getByText(/Today ≈\$1\.25 \/ ≈\$20\.00/)).toBeTruthy();
   });
 
@@ -34,6 +36,7 @@ describe('Home', () => {
     expect(await screen.findByText('Spend')).toBeTruthy();
     expect(screen.getByText(/Today \$1\.25 \/ \$20\.00/)).toBeTruthy();
     expect(screen.queryByText(/API-equivalent/)).toBeNull();
+    expect(screen.queryByText(/Billed to/)).toBeNull();
   });
 
   it('shows the latest Pro usage snapshot', async () => {
@@ -58,7 +61,7 @@ describe('Home', () => {
     cleanup();
     api.spend.mockResolvedValue(spend());
     render(<Home />);
-    await screen.findByText('Spend (≈ API-equivalent)');
+    await screen.findByText('Usage (≈ API-equivalent, not billed)');
     expect(screen.queryByText('Pro usage')).toBeNull();
   });
 
