@@ -1,13 +1,6 @@
-import { useState } from 'react';
+import { ConfirmButton } from './ConfirmButton.tsx';
 
 /** A Discard button that asks once more before calling onDiscard. */
 export function ConfirmDiscard({ onDiscard }: { onDiscard: () => void }) {
-  const [confirming, setConfirming] = useState(false);
-  if (!confirming) return <button className="danger" onClick={() => setConfirming(true)}>Discard</button>;
-  return (
-    <>
-      <button className="danger" onClick={() => { setConfirming(false); onDiscard(); }}>Confirm discard</button>
-      <button onClick={() => setConfirming(false)}>Cancel</button>
-    </>
-  );
+  return <ConfirmButton label="Discard" confirmLabel="Confirm discard" onConfirm={onDiscard} />;
 }

@@ -19,7 +19,9 @@ const config = (dir: string): HeimdallConfig => ({
   network: { defaultAllowedDomains: [], perRepo: {} },
 });
 
-describe('start', () => {
+// The first start() in a worker loads every module (≈2 s alone); with the full suite running in parallel that can
+// pass vitest's 5 s default. These tests check behaviour, not start-up speed.
+describe('start', { timeout: 20_000 }, () => {
   let dir: string;
   afterEach(() => { vi.restoreAllMocks(); rmSync(dir, { recursive: true, force: true }); });
 

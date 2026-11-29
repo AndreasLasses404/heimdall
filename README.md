@@ -100,6 +100,19 @@ Heimdall logs `Heimdall watching on http://localhost:4321`. It binds `127.0.0.1`
 
 Heimdall only runs while supervised: it is a foreground process you start and watch, not a daemon. Stopping it (Ctrl+C) interrupts running agents; on the next start, in-flight tasks are marked interrupted and can be resumed.
 
+## Urd's Well from the command line
+
+Urd's Well, the board in the dashboard (`#/well`), is Heimdall's to-do list. Add cards from any terminal, whether or not Heimdall is running:
+
+```bash
+npm link                     # once, from this repo: puts `heimdall` on your PATH
+heimdall well add --title "Short imperative title" --notes "Details"   # repo inferred from the checkout's origin
+heimdall well add --repo owner/name --title "…" --notes-file notes.md
+heimdall well list [--repo owner/name]
+```
+
+Cards can only be added for repos listed in `repos`. The command writes to `~/.heimdall/heimdall.db` (or `$HEIMDALL_HOME`). A running board picks the card up within a few seconds.
+
 ## Budgets and caps
 
 Amounts come from the SDK's `total_cost_usd`, an estimate at API list prices. In subscription mode you are not billed per token, so the UI labels every amount as **≈ API-equivalent**; the caps work unchanged and act as a usage brake.

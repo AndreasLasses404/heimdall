@@ -15,6 +15,7 @@ import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { GitHubClient } from '../../src/github/githubClient.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import { buildApp } from '../../src/server/app.ts';
+import { CardStore } from '../../src/well/cardStore.ts';
 
 const HOST = { host: 'localhost:4321' };
 
@@ -66,7 +67,7 @@ describe('http api', () => {
       listRepos: async () => ['o/r', 'o/other'],
       listOpenIssues: async () => [{ number: 1, title: 't', body: '', url: 'u', labels: [] }],
     } as unknown as GitHubClient;
-    app = await buildApp({ cfg, orchestrator, store, budget: new Budget(store, () => cfg.budgets), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
+    app = await buildApp({ cfg, orchestrator, store, cards: new CardStore(openDb(join(dir, 'h.db')), () => cfg.repos), budget: new Budget(store, () => cfg.budgets), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
   });
   afterEach(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -248,9 +249,9 @@ describe('http api', () => {
     expect(d.spend).toBe(0);
     expect(d.spendEstimated).toBe(false);
     expect(Array.isArray(d.transitions)).toBe(true);
-    expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json()[0].spend).toBe(0);
+    expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0].spend).toBe(0);
     store.recordCost({ taskId: 't1', runId: 'r', agent: 'thor', usd: 0.6, ts: new Date().toISOString(), estimated: true });
-    expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json()[0]).toMatchObject({ spend: 0.6, spendEstimated: true });
+    expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0]).toMatchObject({ spend: 0.6, spendEstimated: true });
     expect((await app.inject({ method: 'GET', url: '/api/tasks/t1/stream?afterSeq=-1', headers: HOST })).statusCode).toBe(400);
     expect((await app.inject({ method: 'GET', url: '/api/tasks/t1/stream?afterSeq=0', headers: HOST })).json()).toEqual([]);
     expect((await app.inject({ method: 'GET', url: '/api/repos/o/r/issues', headers: HOST })).json()).toHaveLength(1);

@@ -104,7 +104,11 @@ export class Orchestrator {
     await this.dispatch();
   }
 
-  async createTask(args: { repo: string; prompt?: string; issueNumber?: number }): Promise<Task> {
+  /** opts.beforeSave runs once the task's id exists and before it is saved; if it throws, nothing is saved or run. */
+  async createTask(
+    args: { repo: string; prompt?: string; issueNumber?: number },
+    opts: { beforeSave?: (taskId: string) => void } = {},
+  ): Promise<Task> {
     const id = randomUUID();
     let source: Task['source'] = { kind: 'prompt' };
     let prompt = args.prompt;
@@ -117,6 +121,7 @@ export class Orchestrator {
     if (!prompt) throw new Error('createTask needs a prompt or an issue');
     const { task, effects } = newTask({ id, repo: args.repo, source, prompt, now: this.iso() });
     return this.serialize(id, async () => {
+      opts.beforeSave?.(id);
       this.store.save(task, { type: 'created' });
       this.publishState(task);
       await this.execute(id, effects);

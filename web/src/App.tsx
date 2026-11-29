@@ -6,6 +6,7 @@ import { Home } from './views/Home.tsx';
 import { NewTask } from './views/NewTask.tsx';
 import { TaskView } from './views/TaskView.tsx';
 import { Settings } from './views/Settings.tsx';
+import { UrdsWell } from './views/UrdsWell.tsx';
 
 function useHash(): string {
   const [hash, setHash] = useState(location.hash || '#/');
@@ -36,13 +37,14 @@ export function App() {
   const closeCouncil = useCallback(() => { setCouncil(false); toggleRef.current?.focus(); }, [setCouncil]);
   const hash = useHash();
   const parts = hash.replace(/^#\/?/, '').split('/');
-  const route = parts[0] === 'new' ? 'new' : parts[0] === 'task' && parts[1] ? 'task' : parts[0] === 'settings' ? 'settings' : parts[0] === 'thor' ? 'thor' : parts[0] === 'forseti' ? 'forseti' : 'home';
+  const route = parts[0] === 'new' ? 'new' : parts[0] === 'task' && parts[1] ? 'task' : parts[0] === 'settings' ? 'settings' : parts[0] === 'thor' ? 'thor' : parts[0] === 'forseti' ? 'forseti' : parts[0] === 'well' ? 'well' : 'home';
   let view;
   if (route === 'new') view = <NewTask />;
   else if (route === 'task') view = <TaskView key={parts[1]} id={decodeURIComponent(parts[1])} />;
   else if (route === 'thor') view = <Thor />;
   else if (route === 'forseti') view = <Forseti />;
   else if (route === 'settings') view = <Settings />;
+  else if (route === 'well') view = <UrdsWell />;
   else view = <Home />;
   const current = (r: typeof route) => (route === r ? 'page' : undefined);
   return (
@@ -51,6 +53,7 @@ export function App() {
         <a href="#/" className="brand"><span className="rune" aria-hidden="true">ᚺ</span>Heimdall</a>
         <nav>
           <a href="#/" aria-current={current('home')}>Home</a>
+          <a href="#/well" aria-current={current('well')}>Urd's Well</a>
           <a href="#/new" aria-current={current('new')}>Saga</a>
           <a href="#/thor" aria-current={current('thor')}>Thor</a>
           <a href="#/forseti" aria-current={current('forseti')}>Forseti</a>

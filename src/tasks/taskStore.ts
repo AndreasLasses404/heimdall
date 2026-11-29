@@ -1,3 +1,4 @@
+import { decodeCursor, pageOf } from '../db/cursor.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Task, TaskEvent, TaskState, TransitionWithPayload } from './types.ts';
 
@@ -29,6 +30,8 @@ function parsePayload(json: string | null): unknown {
   if (json === null) return undefined;
   try { return JSON.parse(json); } catch { return undefined; }
 }
+
+export class InvalidCursor extends Error {}
 
 export class TaskStore {
   private db: DatabaseSync;
@@ -69,6 +72,32 @@ export class TaskStore {
       rows = this.db.prepare('SELECT json FROM tasks ORDER BY rowid').all() as typeof rows;
     }
     return rows.map((r) => parseTask(r.json));
+  }
+
+  // WHERE clause for page/count: optional state set and repo (the repo lives in the task's JSON).
+  private filter(q: { states?: TaskState[]; repo?: string }): { where: string; args: string[] } {
+    const parts: string[] = [];
+    const args: string[] = [];
+    if (q.states) {
+      parts.push(q.states.length === 0 ? '0' : `state IN (${q.states.map(() => '?').join(',')})`);
+      args.push(...q.states);
+    }
+    if (q.repo !== undefined) { parts.push("json_extract(json, '$.repo') = ?"); args.push(q.repo); }
+    return { where: parts.length ? `WHERE ${parts.join(' AND ')}` : '', args };
+  }
+
+  /** One page of tasks, newest first. An invalid cursor throws InvalidCursor. */
+  page(q: { states?: TaskState[]; repo?: string; limit: number; cursor?: string }): { items: Task[]; nextCursor?: string } {
+    const offset = decodeCursor(q.cursor);
+    if (offset === null) throw new InvalidCursor('cursor: invalid');
+    const { where, args } = this.filter(q);
+    return pageOf(offset, q.limit, (l, o) => (this.db.prepare(`SELECT json FROM tasks ${where} ORDER BY rowid DESC LIMIT ? OFFSET ?`)
+      .all(...args, l, o) as Array<{ json: string }>).map((r) => parseTask(r.json)));
+  }
+
+  count(q: { states?: TaskState[]; repo?: string }): number {
+    const { where, args } = this.filter(q);
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM tasks ${where}`).get(...args) as { n: number }).n;
   }
 
   save(task: Task, event: TaskEvent | { type: 'created' }): void {
