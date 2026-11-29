@@ -145,6 +145,11 @@ button.danger { border-color: var(--danger); color: var(--danger); }
 
 /* Urd's Well */
 main:has(.urds-well) { max-width: none; }
+main:has(.home) { max-width: 1280px; }
+/* Panels side by side; they wrap onto new lines when the window is too narrow. */
+.panel-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 18px; margin-bottom: 18px; }
+.panel-row > .panel { margin-bottom: 0; min-width: 0; }
+@media (max-width: 800px) { .panel-row { grid-auto-flow: row; } }
 /* Skuld, Verdandi and Urd side by side; Verdandi has five columns, so it gets the most room. */
 .norns { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 3fr) minmax(220px, 1fr); gap: 12px; align-items: start; }
 .norns > .norn { margin: 0; min-width: 0; }
