@@ -15,6 +15,7 @@ import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { GitHubClient } from '../../src/github/githubClient.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import { buildApp } from '../../src/server/app.ts';
+import { CardStore } from '../../src/well/cardStore.ts';
 
 const HOST = { host: 'localhost:4321' };
 
@@ -66,7 +67,7 @@ describe('http api', () => {
       listRepos: async () => ['o/r', 'o/other'],
       listOpenIssues: async () => [{ number: 1, title: 't', body: '', url: 'u', labels: [] }],
     } as unknown as GitHubClient;
-    app = await buildApp({ cfg, orchestrator, store, budget: new Budget(store, () => cfg.budgets), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
+    app = await buildApp({ cfg, orchestrator, store, cards: new CardStore(openDb(join(dir, 'h.db')), () => cfg.repos), budget: new Budget(store, () => cfg.budgets), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
   });
   afterEach(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 

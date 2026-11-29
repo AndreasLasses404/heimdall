@@ -15,11 +15,14 @@ import type { EventBus } from '../events/bus.ts';
 import { InvalidTransition } from '../tasks/types.ts';
 import { buildDialogue } from '../tasks/dialogue.ts';
 import type { Task, TaskEvent } from '../tasks/types.ts';
+import { CardInvalid, CardLinked, CardNotFound } from '../well/cardStore.ts';
+import type { CardStore } from '../well/cardStore.ts';
 
 export type AppDeps = {
   cfg: HeimdallConfig;
   orchestrator: Orchestrator;
   store: TaskStore;
+  cards: CardStore;
   budget: Budget;
   github: GitHubClient;
   bus: EventBus;
@@ -35,11 +38,20 @@ const extraUsd = z.object({ extraUsd: z.number().gt(0).max(100) });
 const effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 const agent = z.object({ model: z.string().min(1), effort, maxTurns: z.number().int().positive() }).strict();
 
-const createBody = z.object({
-  repo: repoName,
-  prompt: z.string().min(1).optional(),
-  issueNumber: z.number().int().positive().optional(),
-}).strict().refine((b) => b.prompt !== undefined || b.issueNumber !== undefined, 'prompt or issueNumber is required');
+const createBody = z.union([
+  // From a card: the repo and Saga's prompt come from the card.
+  z.object({ cardId: z.string().min(1) }).strict(),
+  z.object({
+    repo: repoName,
+    prompt: z.string().min(1).optional(),
+    issueNumber: z.number().int().positive().optional(),
+  }).strict().refine((b) => b.prompt !== undefined || b.issueNumber !== undefined, 'prompt or issueNumber is required'),
+]);
+const cardListQuery = z.object({
+  repo: repoName.optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  cursor: z.string().optional(),
+}).strict();
 
 const settingsBody = z.object({
   auth: z.enum(AUTH_MODES).optional(), // omitted: keep the current mode
@@ -69,7 +81,7 @@ function publicSettings(cfg: HeimdallConfig, runningToken: string) {
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const { cfg, orchestrator, store, budget, github, bus } = deps;
+  const { cfg, orchestrator, store, cards, budget, github, bus } = deps;
   const runningToken = cfg.githubToken;
   const app = Fastify({ logger: false });
   await app.register(websocket);
@@ -93,7 +105,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.setErrorHandler((err: unknown, _req, reply) => {
     if (err instanceof BadRequest) return reply.code(400).send({ error: err.message });
     if (err instanceof InvalidTransition) return reply.code(409).send({ error: err.message });
-    if (err instanceof NotFound) return reply.code(404).send({ error: err.message });
+    if (err instanceof NotFound || err instanceof CardNotFound) return reply.code(404).send({ error: err.message });
+    if (err instanceof CardInvalid) return reply.code(400).send({ error: err.message });
+    if (err instanceof CardLinked) return reply.code(409).send({ error: err.message });
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) return reply.code(status).send({ error: (err as Error).message });
     return reply.code(500).send({ error: (err as Error).message });
@@ -126,8 +140,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     store.list().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(withSpend));
   app.post('/api/tasks', async (req) => {
     const body = parse(createBody, req.body);
+    if ('cardId' in body) {
+      const card = cards.get(body.cardId);
+      if (!card) throw new CardNotFound(`unknown card ${body.cardId}`);
+      if (card.taskId) throw new CardLinked(`card ${card.id} was already sent to Saga`);
+      const prompt = card.notes ? `${card.title}\n\n${card.notes}` : card.title;
+      // linkTask only links an unlinked card, so of two concurrent sends exactly one creates a task.
+      return orchestrator.createTask({ repo: card.repo, prompt }, { beforeSave: (taskId) => cards.linkTask(card.id, taskId) });
+    }
     if (!cfg.repos.includes(body.repo)) throw new BadRequest(`repo ${body.repo} is not configured`);
     return orchestrator.createTask(body);
+  });
+
+  app.get('/api/cards', async (req) => cards.list(parse(cardListQuery, req.query)));
+  app.post('/api/cards', async (req, reply) => {
+    const card = cards.add(req.body, 'ui');
+    return reply.code(201).header('location', `/api/cards/${encodeURIComponent(card.id)}`).send(card);
+  });
+  app.patch<{ Params: { id: string } }>('/api/cards/:id', async (req) => cards.update(req.params.id, req.body));
+  app.delete<{ Params: { id: string } }>('/api/cards/:id', async (req, reply) => {
+    cards.remove(req.params.id);
+    return reply.code(204).send();
   });
   app.get<{ Params: { id: string } }>('/api/tasks/:id', async (req) => {
     const t = need(req.params.id);

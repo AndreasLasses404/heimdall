@@ -14,6 +14,7 @@ import type { AgentRunner } from './agents/runner.ts';
 import { EventBus } from './events/bus.ts';
 import { Orchestrator } from './orchestrator/orchestrator.ts';
 import { buildApp } from './server/app.ts';
+import { CardStore } from './well/cardStore.ts';
 import { preflight } from './guardrails/sandbox.ts';
 import { claudeLoginPresent } from './agents/claudeLogin.ts';
 
@@ -41,6 +42,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const cfg = overrides.cfg ?? loadConfig();
   const db = openDb(join(cfg.home, 'heimdall.db'));
   const store = new TaskStore(db);
+  const cards = new CardStore(db, () => cfg.repos);
   const budget = new Budget(store, () => cfg.budgets);
   const github = overrides.github ?? createGitHubClient(cfg.githubToken);
   const workspaces = new Workspaces(cfg.home, cfg.githubToken);
@@ -56,7 +58,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   }
 
   await orchestrator.boot();
-  const app = await buildApp({ cfg, orchestrator, store, budget, github, bus, saveConfig });
+  const app = await buildApp({ cfg, orchestrator, store, cards, budget, github, bus, saveConfig });
   await app.listen({ host: '127.0.0.1', port: cfg.port });
   // With port 0 the bound port differs; the Host guard reads cfg.port, so sync it.
   cfg.port = (app.server.address() as AddressInfo).port;

@@ -228,6 +228,22 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(logs).toEqual([]);
   });
 
+  it('createTask beforeSave throwing saves nothing and runs no agent', async () => {
+    let seen: string | undefined;
+    await expect(orch.createTask({ repo: REPO, prompt: 'p' }, { beforeSave: (id) => { seen = id; throw new Error('card already sent'); } }))
+      .rejects.toThrow('card already sent');
+    expect(seen).toMatch(/^[0-9a-f-]{36}$/);
+    expect(store.list()).toEqual([]);
+    expect(fake.specs).toEqual([]);
+  });
+
+  it('createTask beforeSave receives the id the task is saved under', async () => {
+    fake.script('saga', ok('saga-1', reply()));
+    let seen: string | undefined;
+    const t = await orch.createTask({ repo: REPO, prompt: 'p' }, { beforeSave: (id) => { seen = id; } });
+    expect(seen).toBe(t.id);
+  });
+
   it('a Saga reply with findings only lands in refinement_review with no questions and no task (F2)', async () => {
     fake.script('saga', ok('saga-1', { findings: 'This duplicates #3; I advise against it.' }));
     const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
