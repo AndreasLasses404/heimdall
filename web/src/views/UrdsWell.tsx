@@ -64,6 +64,45 @@ function ConfirmMove({ text, onConfirm, onCancel }: { text: string; onConfirm: (
   );
 }
 
+function AddCardDialog({ repos, initialRepo, onSubmit, onClose }: {
+  repos: string[]; initialRepo: string;
+  onSubmit: (card: { repo: string; title: string; notes?: string }) => Promise<unknown>; onClose: () => void;
+}) {
+  const [repo, setRepo] = useState(initialRepo);
+  const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const selected = repo || repos[0] || '';
+
+  const submit = () => {
+    const t = title.trim();
+    if (!t || !selected || busy) return;
+    setBusy(true);
+    setError('');
+    onSubmit({ repo: selected, title: t, ...(notes.trim() ? { notes } : {}) })
+      .catch((e: Error) => { setError(e.message); setBusy(false); });
+  };
+
+  return (
+    <div role="dialog" aria-label="Add card" className="panel add-card"
+      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+      <label>Repo for the new card
+        <select value={selected} onChange={(e) => setRepo(e.target.value)}>
+          {repos.map((r) => <option key={r} value={r}>{r}</option>)}
+        </select>
+      </label>
+      <label>Title<input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></label>
+      <label>Notes<textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row">
+        <button className="primary" disabled={!title.trim() || !selected || busy} onClick={submit}>Add</button>
+        <button onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 function ShowMore({ label, visible, onClick }: { label: string; visible: boolean; onClick: () => void }) {
   return visible ? <button onClick={onClick}>{label}</button> : null;
 }
@@ -73,14 +112,12 @@ export function UrdsWell() {
   const [filter, setFilter] = useState('');
   const { board, error: boardError, refresh, more } = useBoard(filter || undefined);
   const [error, setError] = useState('');
-  const [newRepo, setNewRepo] = useState('');
-  const [title, setTitle] = useState('');
-  const [notes, setNotes] = useState('');
+  const [adding, setAdding] = useState(false);
   const [dragged, setDragged] = useState<Dragged | undefined>(undefined);
   const [pending, setPending] = useState<{ move: Move; text: string } | undefined>(undefined);
 
   useEffect(() => {
-    api.repos().then((r) => { setRepos(r); setNewRepo((cur) => cur || r[0] || ''); }).catch((e: Error) => setError(e.message));
+    api.repos().then(setRepos).catch((e: Error) => setError(e.message));
   }, []);
 
   const act = (p: Promise<unknown>) => p.then(() => { setError(''); refresh(); }).catch((e: Error) => setError(e.message));
@@ -140,26 +177,24 @@ export function UrdsWell() {
     };
   };
 
-  const addCard = () => {
-    const t = title.trim();
-    if (!t || !newRepo) return;
-    act(api.addCard({ repo: newRepo, title: t, ...(notes.trim() ? { notes } : {}) }).then(() => { setTitle(''); setNotes(''); }));
-  };
+  // Rejects when the add fails, so the dialog can stay open and show the error.
+  const submitCard = (card: { repo: string; title: string; notes?: string }) =>
+    api.addCard(card).then(() => { setError(''); setAdding(false); refresh(); });
 
   return (
     <div className="urds-well">
-      <section className="panel">
-        <h2>Urd's Well</h2>
-        <p className="muted">Everything planned, across your repos. Drag a card to the next agent (or focus it and press Alt+←/→); you confirm before any agent starts. Alt+↑/↓ reorders Backlog and Queued.</p>
-        {(error || boardError) && <p className="error">{error || boardError}</p>}
-        {pending && <ConfirmMove text={pending.text} onConfirm={() => runMove(pending.move)} onCancel={() => setPending(undefined)} />}
+      <div className="well-toolbar">
+        <button className="primary" aria-haspopup="dialog" onClick={() => setAdding(true)}>Add card</button>
         <label>Show repo
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">All repos</option>
             {repos.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
-      </section>
+      </div>
+      {(error || boardError) && <p className="error">{error || boardError}</p>}
+      {pending && <ConfirmMove text={pending.text} onConfirm={() => runMove(pending.move)} onCancel={() => setPending(undefined)} />}
+      {adding && <AddCardDialog repos={repos} initialRepo={filter || repos[0] || ''} onSubmit={submitCard} onClose={() => setAdding(false)} />}
 
       <div className="norns" data-testid="norns">
       <Norn name="Skuld" stage="To Do" subtitle="what shall be">
@@ -193,17 +228,6 @@ export function UrdsWell() {
           ))}
         </Column>
         <ShowMore label="Show more backlog" visible={!!board?.skuld.nextCursor} onClick={showMore('skuld')} />
-        <div className="add-card">
-          <h3>Add card</h3>
-          <label>Repo for the new card
-            <select value={newRepo} onChange={(e) => setNewRepo(e.target.value)}>
-              {repos.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </label>
-          <label>Title<input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></label>
-          <label>Notes<textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
-          <button className="primary" disabled={!title.trim() || !newRepo} onClick={addCard}>Add card</button>
-        </div>
       </Norn>
 
       <Norn name="Verdandi" stage="In Progress" subtitle="what is becoming">

@@ -94,16 +94,99 @@ describe('UrdsWell', () => {
     });
   });
 
-  it('add card calls addCard with the form values and refreshes', async () => {
-    render(<UrdsWell />);
-    await screen.findByText('Alpha');
-    fireEvent.change(screen.getByLabelText('Repo for the new card'), { target: { value: 'o/s' } });
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Write docs' } });
-    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'the details' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
-    await waitFor(() => expect(api.addCard).toHaveBeenCalledWith({ repo: 'o/s', title: 'Write docs', notes: 'the details' }));
-    await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
-    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');
+  describe('Add card dialog', () => {
+    const openDialog = async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      await waitFor(() => expect(within(screen.getByLabelText('Show repo')).getAllByRole('option')).toHaveLength(3));
+      return openAgain();
+    };
+    const openAgain = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+      return within(screen.getByRole('dialog', { name: 'Add card' }));
+    };
+    const noDialog = () => expect(screen.queryByRole('dialog', { name: 'Add card' })).toBeNull();
+
+    it('has no top Urd\'s Well panel; the toolbar sits above the Norns, outside them', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      expect(screen.queryByRole('heading', { name: "Urd's Well" })).toBeNull();
+      expect(screen.queryByText(/Alt\+/)).toBeNull();
+      const row = screen.getByTestId('norns');
+      const button = screen.getByRole('button', { name: 'Add card' });
+      const filter = screen.getByLabelText('Show repo');
+      expect(row.contains(button)).toBe(false);
+      expect(row.contains(filter)).toBe(false);
+      expect(button.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(button.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Show more done' })).toBeTruthy();
+      noDialog();
+    });
+
+    it('opens from the toolbar, lists every repo and calls addCard with the form values, then refreshes and closes', async () => {
+      const dialog = await openDialog();
+      const repo = dialog.getByLabelText('Repo for the new card') as HTMLSelectElement;
+      expect(Array.from(repo.options).map((o) => o.value)).toEqual(['o/r', 'o/s']);
+      expect(repo.value).toBe('o/r');
+      expect((dialog.getByLabelText('Title') as HTMLInputElement).maxLength).toBe(200);
+      expect((dialog.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(repo, { target: { value: 'o/s' } });
+      fireEvent.change(dialog.getByLabelText('Title'), { target: { value: '  ' } });
+      expect((dialog.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Write docs' } });
+      fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: 'the details' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(api.addCard).toHaveBeenCalledWith({ repo: 'o/s', title: 'Write docs', notes: 'the details' }));
+      await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
+      noDialog();
+      // Reopening starts with empty fields.
+      const again = openAgain();
+      expect((again.getByLabelText('Title') as HTMLInputElement).value).toBe('');
+      expect((again.getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('');
+    });
+
+    it('leaves notes out when they are blank', async () => {
+      const dialog = await openDialog();
+      fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Just a title' } });
+      fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: '  ' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(api.addCard).toHaveBeenCalledWith({ repo: 'o/r', title: 'Just a title' }));
+    });
+
+    it('defaults to the active Show repo filter, otherwise the first repo', async () => {
+      const dialog = await openDialog();
+      expect((dialog.getByLabelText('Repo for the new card') as HTMLSelectElement).value).toBe('o/r');
+      fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+      fireEvent.change(screen.getByLabelText('Show repo'), { target: { value: 'o/s' } });
+      const filtered = openAgain();
+      expect((filtered.getByLabelText('Repo for the new card') as HTMLSelectElement).value).toBe('o/s');
+    });
+
+    it('Cancel and Escape close the dialog without adding', async () => {
+      const dialog = await openDialog();
+      fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Nope' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+      noDialog();
+      const second = openAgain();
+      fireEvent.change(second.getByLabelText('Title'), { target: { value: 'Nope' } });
+      fireEvent.keyDown(second.getByLabelText('Title'), { key: 'Escape' });
+      noDialog();
+      expect(api.addCard).not.toHaveBeenCalled();
+    });
+
+    it('a failed add keeps the dialog open with its values and shows the error inside it', async () => {
+      api.addCard.mockRejectedValueOnce(new Error('repo is locked'));
+      const dialog = await openDialog();
+      fireEvent.change(dialog.getByLabelText('Repo for the new card'), { target: { value: 'o/s' } });
+      fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Keep me' } });
+      fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: 'and me' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+      expect(await dialog.findByText('repo is locked')).toBeTruthy();
+      expect((dialog.getByLabelText('Title') as HTMLInputElement).value).toBe('Keep me');
+      expect((dialog.getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('and me');
+      expect((dialog.getByLabelText('Repo for the new card') as HTMLSelectElement).value).toBe('o/s');
+      expect(api.board).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('edit and delete (with confirm) call the API', async () => {
