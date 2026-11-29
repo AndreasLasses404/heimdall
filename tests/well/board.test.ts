@@ -19,8 +19,14 @@ describe('buildBoardItem', () => {
     expect(buildBoardItem(mk('t', 'refining', { refined }), card, 0).title).toBe('Refined');
     expect(buildBoardItem(mk('t', 'refining'), card, 0)).toMatchObject({ title: 'Card', cardId: 'c1' });
     expect(buildBoardItem(mk('t', 'refining'), undefined, 1.5)).toEqual({
-      taskId: 't', repo: 'o/r', title: 'o/r', state: 'refining', column: 'saga', needsYou: false, spend: 1.5,
+      taskId: 't', repo: 'o/r', title: 'o/r', state: 'refining', column: 'saga', needsYou: false, spend: 1.5, hasRefined: false,
     });
+  });
+
+  it('says whether Saga proposed a refined task, and carries the queue position', () => {
+    expect(buildBoardItem(mk('t', 'refinement_review', { refined }), undefined, 0).hasRefined).toBe(true);
+    expect(buildBoardItem(mk('t', 'queued', { refined, queuePosition: 3 }), undefined, 0)).toMatchObject({ queuePosition: 3 });
+    expect(buildBoardItem(mk('t', 'building'), undefined, 0)).not.toHaveProperty('queuePosition');
   });
 });
 

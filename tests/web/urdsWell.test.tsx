@@ -5,6 +5,7 @@ import type { Board, BoardItem, Card } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({
   board: vi.fn(), repos: vi.fn(), addCard: vi.fn(), updateCard: vi.fn(), deleteCard: vi.fn(), createTask: vi.fn(),
+  handoff: vi.fn(), decide: vi.fn(), queue: vi.fn(), reorder: vi.fn(),
 }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
@@ -18,15 +19,16 @@ const card = (id: string, title: string, position: number): Card => ({
   id, repo: 'o/r', title, notes: '', position, origin: 'ui', createdAt: NOW, updatedAt: NOW,
 });
 const item = (taskId: string, column: BoardItem['column'], extra: Partial<BoardItem> = {}): BoardItem => ({
-  taskId, repo: 'o/r', title: `Task ${taskId}`, state: 'building', column, needsYou: false, spend: 0, ...extra,
+  taskId, repo: 'o/r', title: `Task ${taskId}`, state: 'building', column, needsYou: false, spend: 0, hasRefined: false, ...extra,
 });
 const board = (over: Partial<Board> = {}): Board => ({
   skuld: { items: [card('A', 'Alpha', 1024), card('B', 'Beta', 2048), card('C', 'Gamma', 3072)] },
-  verdandi: { items: [item('t1', 'thor'), item('t2', 'saga', { needsYou: true, state: 'refinement_review' })] },
+  verdandi: { items: [item('t1', 'thor'), item('t2', 'saga', { needsYou: true, state: 'refinement_review', hasRefined: true })] },
   urd: { items: [item('t3', 'done', { state: 'merged' })], nextCursor: 'u2', collapsed: { discarded: 2, closed: 1 } },
   ...over,
 });
 const skuldCard = (title: string) => screen.getByText(title).closest('li') as HTMLElement;
+const taskCard = (id: string) => screen.getByRole('link', { name: `Task ${id}` }).closest('li') as HTMLElement;
 
 describe('UrdsWell', () => {
   beforeEach(() => {
@@ -120,13 +122,137 @@ describe('UrdsWell', () => {
     await waitFor(() => expect(api.updateCard).toHaveBeenCalledWith('A', { before: 'B', after: 'C' }));
   });
 
-  it('Verdandi and Urd cards are not draggable and link to the task', async () => {
+  it('running and done tasks are not draggable; tasks link to their view', async () => {
     render(<UrdsWell />);
     const t1 = await screen.findByRole('link', { name: 'Task t1' });
     expect(t1.getAttribute('href')).toBe('#/task/t1');
     expect(t1.closest('li')!.getAttribute('draggable')).not.toBe('true');
     expect(screen.getByRole('link', { name: 'Task t3' }).closest('li')!.getAttribute('draggable')).not.toBe('true');
+    expect(taskCard('t2').getAttribute('draggable')).toBe('true');
     expect(skuldCard('Alpha').getAttribute('draggable')).toBe('true');
+  });
+
+  describe('moving cards to the next agent', () => {
+    const dt = () => {
+      const data = new Map<string, string>();
+      return { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? '', effectAllowed: '', dropEffect: '' };
+    };
+    const column = (name: string) => screen.getByRole('region', { name });
+    const drag = (from: HTMLElement, to: HTMLElement) => {
+      const dataTransfer = dt();
+      fireEvent.dragStart(from, { dataTransfer });
+      fireEvent.dragOver(to, { dataTransfer });
+      fireEvent.drop(to, { dataTransfer });
+    };
+    const confirmBox = () => screen.getByRole('alertdialog', { name: 'Confirm move' });
+
+    it('while dragging, only the columns that take the card light up', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer: dt() });
+      expect(column('Saga').classList.contains('drop-ok')).toBe(true);
+      expect(column('Thor').classList.contains('drop-ok')).toBe(false);
+      fireEvent.dragEnd(skuldCard('Alpha'));
+      expect(column('Saga').classList.contains('drop-ok')).toBe(false);
+    });
+
+    it('a backlog card dropped on Saga is sent only after you confirm, and the board stays open', async () => {
+      location.hash = '#/well';
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      drag(skuldCard('Alpha'), column('Saga'));
+      expect(within(confirmBox()).getByText('Send “Alpha” to Saga? This starts a Saga run on your Pro usage.')).toBeTruthy();
+      expect(api.createTask).not.toHaveBeenCalled();
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Confirm' }));
+      await waitFor(() => expect(api.createTask).toHaveBeenCalledWith({ cardId: 'A' }));
+      await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
+      expect(location.hash).toBe('#/well');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('Cancel starts nothing', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      drag(skuldCard('Alpha'), column('Saga'));
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(api.createTask).not.toHaveBeenCalled();
+    });
+
+    it('a drop on a column that does not take the card does nothing', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      drag(skuldCard('Alpha'), column('Thor'));
+      drag(taskCard('t2'), column('Forseti'));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it("Saga's proposal dropped on Thor is handed off after you confirm", async () => {
+      api.handoff.mockResolvedValue({ id: 't2' });
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      drag(taskCard('t2'), column('Thor'));
+      expect(within(confirmBox()).getByText('Hand “Task t2” to Thor? This queues a Thor run on your Pro usage.')).toBeTruthy();
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Confirm' }));
+      await waitFor(() => expect(api.handoff).toHaveBeenCalledWith('t2'));
+    });
+
+    it('a task waiting for you dropped on Saga goes back to Saga; a failure shows the error', async () => {
+      api.board.mockResolvedValue(board({ verdandi: { items: [item('d1', 'forseti', { state: 'awaiting_decision', needsYou: true, hasRefined: true })] } }));
+      api.decide.mockRejectedValue(new Error('409 not now'));
+      render(<UrdsWell />);
+      await screen.findByText('Task d1');
+      drag(taskCard('d1'), column('Saga'));
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Confirm' }));
+      await waitFor(() => expect(api.decide).toHaveBeenCalledWith('d1', 'saga'));
+      expect(await screen.findByText('409 not now')).toBeTruthy();
+    });
+
+    it('Alt+ArrowRight and Alt+ArrowLeft move to the nearest column that takes the card', async () => {
+      api.board.mockResolvedValue(board({ verdandi: { items: [item('d1', 'forseti', { state: 'awaiting_decision', needsYou: true, hasRefined: true })] } }));
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      fireEvent.keyDown(skuldCard('Alpha'), { key: 'ArrowRight', altKey: true });
+      expect(within(confirmBox()).getByText(/Send “Alpha” to Saga\?/)).toBeTruthy();
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Cancel' }));
+      fireEvent.keyDown(taskCard('d1'), { key: 'ArrowLeft', altKey: true });
+      expect(within(confirmBox()).getByText(/Send “Task d1” to Thor\?/)).toBeTruthy();
+    });
+  });
+
+  describe('the queue', () => {
+    const queued = (id: string, queuePosition: number) => item(id, 'queued', { state: 'queued', hasRefined: true, queuePosition });
+    beforeEach(() => {
+      api.board.mockResolvedValue(board({ verdandi: { items: [queued('q2', 1), queued('q1', 0)] } }));
+      // The whole queue, across repos: the board may show only some of it.
+      api.queue.mockResolvedValue([{ id: 'q1' }, { id: 'qx' }, { id: 'q2' }]);
+      api.reorder.mockResolvedValue([]);
+    });
+
+    it('shows Queued in run order', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Task q1');
+      const names = within(screen.getByRole('region', { name: 'Queued' })).getAllByRole('link').map((a) => a.textContent);
+      expect(names).toEqual(['Task q1', 'Task q2']);
+    });
+
+    it('dropping a queued task on another reorders the whole queue, without a confirm', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Task q1');
+      const dataTransfer = { setData: () => {}, getData: () => '', effectAllowed: '', dropEffect: '' };
+      fireEvent.dragStart(taskCard('q2'), { dataTransfer });
+      fireEvent.dragOver(taskCard('q1'), { dataTransfer });
+      fireEvent.drop(taskCard('q1'), { dataTransfer });
+      await waitFor(() => expect(api.reorder).toHaveBeenCalledWith(['q2', 'q1', 'qx']));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('Alt+ArrowDown moves a queued task one place later', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Task q1');
+      fireEvent.keyDown(taskCard('q1'), { key: 'ArrowDown', altKey: true });
+      await waitFor(() => expect(api.reorder).toHaveBeenCalledWith(['qx', 'q1', 'q2']));
+    });
   });
 
   it('Needs you flag shows for needsYou items', async () => {
