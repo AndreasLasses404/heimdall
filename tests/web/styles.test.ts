@@ -14,6 +14,14 @@ describe('styles', () => {
     expect(rule('.sr-only')).toContain('clip');
   });
 
+  it('keeps the Council toggle fixed in the top right, above the drawer', () => {
+    const t = rule('.council-toggle');
+    expect(t).toMatch(/position:\s*fixed/);
+    expect(t).toMatch(/top:/);
+    expect(t).toMatch(/right:/);
+    expect(Number(/z-index:\s*(\d+)/.exec(t ?? '')?.[1])).toBeGreaterThan(Number(/z-index:\s*(\d+)/.exec(rule('.drawer') ?? '')?.[1]));
+  });
+
   it('has no backdrop rule: the drawer is non-modal', () => {
     expect(css).not.toContain('drawer-backdrop');
   });
