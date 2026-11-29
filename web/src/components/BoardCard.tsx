@@ -1,11 +1,44 @@
 import { useState } from 'react';
+import type { DragEvent, KeyboardEvent } from 'react';
 import type { BoardItem, Card } from '../api.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
 
-/** A task in Verdandi or Urd: read-only, moved by the agents and the owner's buttons, never by dragging. */
-export function TaskCard({ item }: { item: BoardItem }) {
+/** Alt+↑/↓ reorder within the column; Alt+←/→ move to the next agent. Only on the card itself, not its buttons. */
+export type CardKeys = { onKeyMove?: (direction: -1 | 1) => void; onKeyShift?: (direction: -1 | 1) => void };
+
+function onAltArrow(keys: CardKeys) {
+  return (e: KeyboardEvent<HTMLLIElement>) => {
+    if (!e.altKey || e.target !== e.currentTarget) return;
+    const map = { ArrowUp: [keys.onKeyMove, -1], ArrowDown: [keys.onKeyMove, 1], ArrowLeft: [keys.onKeyShift, -1], ArrowRight: [keys.onKeyShift, 1] } as const;
+    const hit = map[e.key as keyof typeof map];
+    if (!hit?.[0]) return;
+    e.preventDefault();
+    hit[0](hit[1]);
+  };
+}
+
+function startDrag(id: string, onDragStart: () => void) {
+  return (e: DragEvent<HTMLLIElement>) => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; onDragStart(); };
+}
+
+export type TaskCardActions = CardKeys & {
+  onDragStart: () => void;
+  onDragEnd: () => void;
+  /** Set when a card dropped here reorders (the queue); the drop then stays on this card. */
+  onDropHere?: () => void;
+};
+
+/** A task in Verdandi or Urd. Draggable when the owner can move it: to the next agent, or within the queue. */
+export function TaskCard({ item, actions }: { item: BoardItem; actions?: TaskCardActions }) {
   return (
-    <li className={`board-card${item.needsYou ? ' needs-you' : ''}`} tabIndex={0}>
+    <li
+      className={`board-card${item.needsYou ? ' needs-you' : ''}`} tabIndex={0} draggable={actions ? true : undefined}
+      onDragStart={actions && startDrag(item.taskId, actions.onDragStart)}
+      onDragEnd={actions?.onDragEnd}
+      onDragOver={actions?.onDropHere && ((e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; })}
+      onDrop={actions?.onDropHere && ((e) => { e.preventDefault(); e.stopPropagation(); actions.onDropHere!(); })}
+      onKeyDown={actions && onAltArrow(actions)}
+    >
       <a href={`#/task/${encodeURIComponent(item.taskId)}`}>{item.title}</a>
       <div className="row">
         <span className="badge">{item.repo}</span>
@@ -15,16 +48,16 @@ export function TaskCard({ item }: { item: BoardItem }) {
   );
 }
 
-export type SkuldCardActions = {
+export type SkuldCardActions = CardKeys & {
   onSave: (patch: { title: string; notes: string }) => void;
   onDelete: () => void;
   onSend: () => void;
-  onKeyMove: (direction: -1 | 1) => void;
   onDragStart: () => void;
+  onDragEnd: () => void;
   onDrop: () => void;
 };
 
-/** A Skuld card: editable, deletable, reorderable (drag or Alt+↑/↓) until it is sent to Saga. */
+/** A Skuld card: editable, deletable, reorderable (drag or Alt+↑/↓) until it is sent to Saga (button, drag or Alt+→). */
 export function SkuldCard({ card, actions }: { card: Card; actions: SkuldCardActions }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(card.title);
@@ -32,14 +65,11 @@ export function SkuldCard({ card, actions }: { card: Card; actions: SkuldCardAct
   return (
     <li
       className="board-card" tabIndex={0} draggable
-      onDragStart={(e) => { e.dataTransfer.setData('text/plain', card.id); e.dataTransfer.effectAllowed = 'move'; actions.onDragStart(); }}
+      onDragStart={startDrag(card.id, actions.onDragStart)}
+      onDragEnd={actions.onDragEnd}
       onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
       onDrop={(e) => { e.preventDefault(); actions.onDrop(); }}
-      onKeyDown={(e) => {
-        if (!e.altKey || e.target !== e.currentTarget) return;
-        if (e.key === 'ArrowUp') { e.preventDefault(); actions.onKeyMove(-1); }
-        if (e.key === 'ArrowDown') { e.preventDefault(); actions.onKeyMove(1); }
-      }}
+      onKeyDown={onAltArrow(actions)}
     >
       {editing ? (
         <>

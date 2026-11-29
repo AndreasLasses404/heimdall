@@ -7,6 +7,10 @@ import type { Card, Column } from './types.ts';
 /** A task as the board shows it, in Verdandi or Urd. */
 export type BoardItem = {
   taskId: string; cardId?: string; repo: string; title: string; state: TaskState; column: Column; needsYou: boolean; spend: number;
+  /** Saga has proposed a refined task, so Thor can build it. */
+  hasRefined: boolean;
+  /** Thor's run order, for queued tasks. */
+  queuePosition?: number;
 };
 type Section<T> = { items: T[]; nextCursor?: string };
 export type Board = {
@@ -28,6 +32,8 @@ export function buildBoardItem(task: Task, card: Card | undefined, spend: number
   return {
     taskId: task.id, ...(card ? { cardId: card.id } : {}), repo: task.repo,
     title: task.refined?.title ?? card?.title ?? task.repo, state: task.state, column, needsYou, spend,
+    hasRefined: task.refined !== undefined,
+    ...(task.state === 'queued' && task.queuePosition !== undefined ? { queuePosition: task.queuePosition } : {}),
   };
 }
 
