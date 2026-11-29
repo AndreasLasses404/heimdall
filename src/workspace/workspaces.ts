@@ -45,7 +45,10 @@ function dirName(repo: string): string {
   return `${owner}-${name}`;
 }
 
-const fileUrl = (dir: string): string => `file://${dir}`;
+// Where a PR's head is kept in the PR clone: outside refs/heads, so it can never be mistaken for a branch.
+const prRef = (n: number): string => `refs/heimdall/pr/${n}`;
+
+const fileUrl =(dir: string): string => `file://${dir}`;
 
 const BUNDLE_SIGNATURES = ['# v2 git bundle\n', '# v3 git bundle\n'];
 
@@ -303,6 +306,84 @@ export class Workspaces {
     if (hasTrusted) await this.local(trusted, ['worktree', 'remove', '--force', path]).catch(() => {});
     await rm(path, { recursive: true, force: true });
     if (hasTrusted) await this.local(trusted, ['worktree', 'prune']);
+  }
+
+  // ---- standalone PR reviews (read-only: nothing here ever pushes or writes under refs/heads) ----
+
+  private prCloneDir(repo: string): string {
+    return join(this.home, 'pr-trusted', dirName(repo));
+  }
+
+  private prLocks = new Map<string, Promise<unknown>>();
+
+  /** One git job at a time per PR clone, so concurrent fetches and worktree changes cannot collide. */
+  private withPrClone<T>(repo: string, job: () => Promise<T>): Promise<T> {
+    const prev = this.prLocks.get(repo) ?? Promise.resolve();
+    const next = prev.then(job, job);
+    const tail = next.catch(() => {});
+    this.prLocks.set(repo, tail);
+    void tail.then(() => { if (this.prLocks.get(repo) === tail) this.prLocks.delete(repo); });
+    return next;
+  }
+
+  /**
+   * Fetch PR `n`'s head (`refs/pull/<n>/head`, which exists for fork PRs too) and its base branch into the
+   * repo's PR clone, a Heimdall-owned trusted clone of its own (not Saga's mirror, not a task's clone).
+   * The fetch carries the token. Returns the head's full SHA; the PR head is only ever kept under refs/heimdall/pr.
+   */
+  prFetch(repo: string, n: number, base: string): Promise<{ sha: string }> {
+    return this.withPrClone(repo, async () => {
+      const dir = this.prCloneDir(repo);
+      if (!(await exists(join(dir, '.git')))) {
+        await rm(dir, { recursive: true, force: true });
+        await this.clone(repo, dir, ['--no-checkout']);
+      }
+      await this.remote(dir, [
+        'fetch', '-q', '--no-tags', 'origin',
+        `+refs/pull/${n}/head:${prRef(n)}`, `+refs/heads/${base}:refs/remotes/origin/${base}`,
+      ]);
+      const sha = (await this.local(dir, ['rev-parse', '--verify', `${prRef(n)}^{commit}`])).stdout.trim();
+      return { sha };
+    });
+  }
+
+  /** The diff Forseti reviews for a PR: the head against its merge base with the base branch. */
+  prDiff(repo: string, base: string, sha: string): Promise<string> {
+    return this.withPrClone(repo, async () =>
+      (await this.local(this.prCloneDir(repo), ['diff', `refs/remotes/origin/${base}...${sha}`])).stdout);
+  }
+
+  /** A fresh detached worktree of `sha`, created through the PR clone and keyed by the review id. */
+  prWorktree(repo: string, reviewId: string, sha: string): Promise<ReviewWorktree> {
+    return this.withPrClone(repo, async () => {
+      const dir = this.prCloneDir(repo);
+      const path = join(this.home, 'reviews', `pr-${reviewId}`, randomUUID());
+      await mkdir(join(path, '..'), { recursive: true });
+      await this.local(dir, ['worktree', 'add', '-q', '--detach', path, sha]);
+      return { path, gitDir: join(dir, '.git') };
+    });
+  }
+
+  /** Removed through the PR clone; nothing in the worktree (which Forseti wrote) is trusted. */
+  removePrWorktree(repo: string, path: string): Promise<void> {
+    return this.withPrClone(repo, async () => {
+      const dir = this.prCloneDir(repo);
+      const has = await exists(join(dir, '.git'));
+      if (has) await this.local(dir, ['worktree', 'remove', '--force', path]).catch(() => {});
+      await rm(path, { recursive: true, force: true });
+      if (has) await this.local(dir, ['worktree', 'prune']).catch(() => {});
+    });
+  }
+
+  /** The tmp dir of a standalone review's agent run. */
+  prTmpDir(reviewId: string): string {
+    return this.tmpDir(`pr-${reviewId}`);
+  }
+
+  /** Drop a review's scratch dirs (tmp and any worktree left behind). */
+  async removePrScratch(reviewId: string): Promise<void> {
+    await rm(join(this.home, 'reviews', `pr-${reviewId}`), { recursive: true, force: true });
+    await rm(join(this.home, 'tmp', `pr-${reviewId}`), { recursive: true, force: true });
   }
 
   async remove(taskId: string): Promise<void> {

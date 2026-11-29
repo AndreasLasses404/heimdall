@@ -71,4 +71,20 @@ export const migrations: string[] = [
   CREATE INDEX idx_cards_repo_position ON cards(repo, position);
   CREATE INDEX idx_cards_task ON cards(task_id);
   `,
+  `
+  CREATE TABLE pr_reviews (
+    id TEXT PRIMARY KEY,
+    repo TEXT NOT NULL,
+    pr_number INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    state TEXT NOT NULL,
+    reviewed_sha TEXT,
+    verdict TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_pr_reviews_repo_pr ON pr_reviews(repo, pr_number);
+  CREATE INDEX idx_pr_reviews_state ON pr_reviews(state);
+  `,
 ];

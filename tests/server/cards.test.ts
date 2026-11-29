@@ -8,6 +8,7 @@ import { TaskStore } from '../../src/tasks/taskStore.ts';
 import { Budget } from '../../src/budget/budget.ts';
 import { EventBus } from '../../src/events/bus.ts';
 import type { Task } from '../../src/tasks/types.ts';
+import type { PrReviews } from '../../src/reviews/prReviews.ts';
 import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { GitHubClient } from '../../src/github/githubClient.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
@@ -50,7 +51,7 @@ describe('cards api', () => {
       },
     } as unknown as Orchestrator;
     app = await buildApp({
-      cfg, orchestrator, store, cards, budget: new Budget(store, () => cfg.budgets),
+      cfg, orchestrator, reviews: {} as PrReviews, store, cards, budget: new Budget(store, () => cfg.budgets),
       github: {} as GitHubClient, bus: new EventBus(),
     });
   });

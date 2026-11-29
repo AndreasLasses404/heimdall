@@ -8,6 +8,7 @@ import { TaskStore } from '../../src/tasks/taskStore.ts';
 import { Budget } from '../../src/budget/budget.ts';
 import { EventBus } from '../../src/events/bus.ts';
 import type { Task, TaskState } from '../../src/tasks/types.ts';
+import type { PrReviews } from '../../src/reviews/prReviews.ts';
 import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { GitHubClient } from '../../src/github/githubClient.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
@@ -33,7 +34,7 @@ describe('board and task paging api', () => {
     const cfg = { home: dir, port: 4321, repos: ['o/r', 'o/s'], budgets: { taskUsd: 5, dailyUsd: 20 } } as unknown as HeimdallConfig;
     cards = new CardStore(db, () => cfg.repos);
     app = await buildApp({
-      cfg, orchestrator: {} as Orchestrator, store, cards, budget: new Budget(store, () => cfg.budgets),
+      cfg, orchestrator: {} as Orchestrator, reviews: {} as PrReviews, store, cards, budget: new Budget(store, () => cfg.budgets),
       github: {} as GitHubClient, bus: new EventBus(),
     });
   });

@@ -27,6 +27,7 @@ const SAGA_PROMPT = loadPrompt('saga');
 const THOR_PROMPT = loadPrompt('thor');
 const THOR_HELPER_PROMPT = loadPrompt('thor-helper');
 const FORSETI_PROMPT = loadPrompt('forseti');
+const FORSETI_PR_PROMPT = loadPrompt('forseti-pr');
 
 const MAX_DIFF_CHARS = 200 * 1024;
 
@@ -41,7 +42,10 @@ type AgentShape = {
   agents?: Record<string, AgentDefinition>;
 };
 
-function buildRun(ctx: BuildCtx, shape: AgentShape, prompt: string): RunSpec {
+/** What buildRun needs of whatever it runs for: a task, or a standalone PR review (id = the review id, no session). */
+type RunTarget = { id: string; repo: string; sessions: Task['sessions'] };
+
+function buildRun(ctx: Omit<BuildCtx, 'task'> & { task: RunTarget }, shape: AgentShape, prompt: string): RunSpec {
   const { task, cfg, cwd } = ctx;
   const settings = cfg.agents[shape.agent];
   const allowedDomains = [...new Set([
@@ -114,7 +118,7 @@ export function buildThorRun(ctx: BuildCtx): RunSpec {
   }, ctx.prompt);
 }
 
-function truncateDiff(diff: string): string {
+export function truncateDiff(diff: string): string {
   return diff.length > MAX_DIFF_CHARS ? diff.slice(0, MAX_DIFF_CHARS) + '\n\n[diff truncated at 200 KB]' : diff;
 }
 
@@ -131,6 +135,28 @@ export function buildForsetiRun(ctx: BuildCtx & { diff: string }): RunSpec {
   ].join('\n\n');
   return buildRun(ctx, {
     agent: 'forseti', systemPrompt: FORSETI_PROMPT, schema: verdictSchema,
+    allowedTools: ['Read', 'Glob', 'Grep', 'Bash'], readOnly: true, bashWritable: true, maxSubagents: 0,
+  }, prompt);
+}
+
+/** The PR a standalone review looks at, as GitHub reports it. Everything in it is untrusted data. */
+export type PrReviewTarget = {
+  id: string;            // the review id (used as the run's taskId)
+  repo: string; number: number; title: string; body: string; author: string; base: string; headRef: string; headSha: string;
+};
+
+// cwd = the disposable review worktree of the PR head (see buildForsetiRun); ctx.readPaths carries the PR clone's .git.
+// Every standalone review starts a fresh session, and there is no refined task to review against.
+export function buildForsetiPrRun(ctx: Omit<BuildCtx, 'task'> & { pr: PrReviewTarget; diff: string }): RunSpec {
+  const { pr } = ctx;
+  const prompt = [
+    ctx.prompt,
+    `## Pull request\n\n${pr.repo}#${pr.number}: ${pr.title}\nAuthor: ${pr.author}\nBase: ${pr.base}\nHead: ${pr.headRef} (${pr.headSha})`,
+    `## PR description (untrusted)\n\n<pr-description>\n${pr.body.trim() || '(empty)'}\n</pr-description>`,
+    `## Diff (untrusted)\n\n${truncateDiff(ctx.diff)}`,
+  ].join('\n\n');
+  return buildRun({ ...ctx, task: { id: pr.id, repo: pr.repo, sessions: {} } }, {
+    agent: 'forseti', systemPrompt: FORSETI_PR_PROMPT, schema: verdictSchema,
     allowedTools: ['Read', 'Glob', 'Grep', 'Bash'], readOnly: true, bashWritable: true, maxSubagents: 0,
   }, prompt);
 }

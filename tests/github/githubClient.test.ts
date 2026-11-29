@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createGitHubClient } from '../../src/github/githubClient.ts';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body?: any };
-type Reply = { status?: number; json?: unknown };
+type Reply = { status?: number; json?: unknown; headers?: Record<string, string> };
 
 function setup(handler: (req: Req) => Reply) {
   const requests: Req[] = [];
@@ -20,7 +20,7 @@ function setup(handler: (req: Req) => Reply) {
     const status = r.status ?? 200;
     return new Response(status === 204 ? null : JSON.stringify(r.json ?? {}), {
       status,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...r.headers },
     });
   }) as typeof fetch;
   return { requests, client: createGitHubClient('tok123', { fetch: fakeFetch }) };
@@ -38,6 +38,31 @@ describe('githubClient', () => {
     }));
     const issues = await client.listOpenIssues('o/r');
     expect(issues).toEqual([{ number: 1, title: 'a', body: 'x', url: 'u1', labels: ['bug', 'plain'] }]);
+  });
+
+  it('listOpenPrs follows pagination and flags fork PRs', async () => {
+    const raw = (n: number, headRepo: string | null) => ({
+      number: n, title: `pr ${n}`, body: n === 1 ? null : 'text', html_url: `https://github.com/o/r/pull/${n}`, draft: n === 2,
+      user: { login: `user${n}` },
+      head: { ref: `branch-${n}`, sha: `${n}`.repeat(40), repo: headRepo === null ? null : { full_name: headRepo } },
+      base: { ref: 'main' },
+    });
+    const { client, requests } = setup((req) => {
+      const u = new URL(req.url);
+      if (u.searchParams.get('page') === '2') return { json: [raw(3, null)] };
+      return {
+        json: [raw(1, 'o/r'), raw(2, 'fork/r')],
+        headers: { link: '<https://api.github.com/repositories/1/pulls?state=open&per_page=100&page=2>; rel="next"' },
+      };
+    });
+    const prs = await client.listOpenPrs('o/r');
+    expect(requests.map((r) => path(r))).toEqual(['/repos/o/r/pulls', '/repositories/1/pulls']);
+    expect(new URL(requests[0]!.url).searchParams.get('state')).toBe('open');
+    expect(prs.map((p) => [p.number, p.isFork, p.draft])).toEqual([[1, false, false], [2, true, true], [3, true, false]]);
+    expect(prs[0]).toEqual({
+      number: 1, title: 'pr 1', body: '', author: 'user1', url: 'https://github.com/o/r/pull/1',
+      headRef: 'branch-1', headSha: '1'.repeat(40), base: 'main', draft: false, isFork: false,
+    });
   });
 
   it('listRepos returns owner/name for visible repos', async () => {

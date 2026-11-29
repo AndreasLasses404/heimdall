@@ -9,6 +9,13 @@ export type PrDetails = {
   state: 'open' | 'closed'; merged: boolean; draft: boolean; mergeable: boolean | null; mergeableState: string;
   headSha: string; headRef: string; base: string; url: string; title: string;
 };
+/** An open PR as listed for the repo (any author, any head repo). */
+export type OpenPr = {
+  number: number; title: string; body: string; author: string; url: string; headRef: string; headSha: string; base: string;
+  draft: boolean;
+  /** The head lives in a different repo than the base (a fork PR). */
+  isFork: boolean;
+};
 export type { MergeMethod };
 export const MERGE_METHODS: readonly MergeMethod[] = ['squash', 'merge', 'rebase']; // in order of preference
 
@@ -26,6 +33,8 @@ export interface GitHubClient {
   postReview(repo: string, pr: number, body: string): Promise<void>;
   prState(repo: string, pr: number): Promise<PrState>;
   prDetails(repo: string, pr: number): Promise<PrDetails>;
+  /** All open PRs of the repo (paginated), whoever opened them. Read-only. */
+  listOpenPrs(repo: string): Promise<OpenPr[]>;
   /** The merge methods the repo allows, in preference order (squash, merge, rebase). */
   allowedMergeMethods(repo: string): Promise<MergeMethod[]>;
   /** PUT /pulls/{n}/merge. GitHub refuses (409) when the PR head is no longer `sha`. Returns the merge commit's SHA. */
@@ -137,6 +146,15 @@ export function createGitHubClient(token: string, opts: { fetch?: typeof fetch }
         mergeable: data.mergeable ?? null, mergeableState: data.mergeable_state,
         headSha: data.head.sha, headRef: data.head.ref, base: data.base.ref, url: data.html_url, title: data.title,
       };
+    },
+    async listOpenPrs(repo) {
+      const items = await octokit.paginate(octokit.rest.pulls.list, { ...split(repo), state: 'open', per_page: 100 });
+      return items.map((p) => ({
+        number: p.number, title: p.title, body: p.body ?? '', author: p.user?.login ?? '', url: p.html_url,
+        headRef: p.head.ref, headSha: p.head.sha, base: p.base.ref, draft: Boolean(p.draft),
+        // A PR whose fork was deleted has no head repo: that is a fork PR too.
+        isFork: (p.head.repo?.full_name ?? '') !== repo,
+      }));
     },
     async allowedMergeMethods(repo) {
       const { data } = await octokit.rest.repos.get(split(repo));
