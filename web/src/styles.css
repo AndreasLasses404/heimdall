@@ -73,6 +73,15 @@ button.danger { border-color: var(--danger); color: var(--danger); }
 .msg pre { margin: 0; white-space: pre-wrap; font-family: inherit; }
 .msg.owner { border-left: 3px solid var(--accent); }
 .msg.saga { border-left: 3px solid var(--rune); }
+.saga-callout, .saga-ready { padding: 6px 10px; margin: 6px 0; border: 1px solid var(--warn); border-left-width: 3px; border-radius: 4px; }
+.saga-callout > strong, .saga-ready > strong { display: block; font-weight: 700; }
+.saga-callout > strong { color: var(--warn); }
+.saga-callout ol { margin: 4px 0 0; padding-left: 20px; }
+.saga-ready { border-color: var(--accent); }
+.saga-ready > strong { color: var(--accent); }
+.saga-summary { margin: 4px 0; }
+.saga-findings > summary { cursor: pointer; }
+.saga-findings pre { margin: 4px 0; white-space: pre-wrap; font-family: inherit; }
 .stream-pane { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 8px; height: 420px; overflow: auto; }
 .run-title { font-family: var(--serif); font-weight: 700; margin: 8px 0 4px; border-bottom: 1px solid var(--border); }
 .event { margin: 2px 0; }

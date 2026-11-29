@@ -59,7 +59,7 @@ export function TaskView({ id }: { id: string }) {
 
       <section className="panel">
         <h3>Saga</h3>
-        <Conversation entries={task.conversation} />
+        <Conversation entries={task.conversation} awaitingOwner={task.state === 'refinement_review'} />
         {task.state === 'refinement_review' && (
           <div>
             <textarea rows={3} value={reply} aria-label="Feedback for Saga"

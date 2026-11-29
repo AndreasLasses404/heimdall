@@ -121,16 +121,30 @@ describe('Council drawer', () => {
     fireEvent.click(toggle());
     const rows = await screen.findAllByRole('listitem').then(() => document.querySelectorAll('.exchange'));
     expect(rows).toHaveLength(3);
-    const head = rows[0]!.querySelector('.exchange-head')!;
+    // The API returns oldest first; the drawer shows newest first.
+    const head = rows[2]!.querySelector('.exchange-head')!;
     expect(head.querySelector('[aria-hidden=true]')!.textContent).toBe('→');
     expect(head.querySelector('.sr-only')!.textContent).toBe('to');
     expect(head.querySelector('[aria-label]')).toBeNull();
-    expect(rows[0]!.querySelector('.agent-saga')).toBeTruthy();
-    expect(rows[0]!.textContent).toContain('Brief for Thor');
-    expect(rows[0]!.textContent).toContain('Do the login');
-    expect(rows[0]!.textContent).toContain('form works');
+    expect(rows[2]!.querySelector('.agent-saga')).toBeTruthy();
+    expect(rows[2]!.textContent).toContain('Brief for Thor');
+    expect(rows[2]!.textContent).toContain('Do the login');
+    expect(rows[2]!.textContent).toContain('form works');
     expect(rows[1]!.className).toContain('tone-warn');
-    expect(rows[2]!.querySelector('.exchange-head')!.textContent).toMatch(/^You/);
+    expect(rows[0]!.querySelector('.exchange-head')!.textContent).toMatch(/^You/);
+  });
+
+  it('lists exchanges newest first without mutating the entries', async () => {
+    location.hash = '#/task/t1';
+    api.tasks.mockResolvedValue([mkTask('t1')]);
+    const fetched = [...entries];
+    api.dialogue.mockResolvedValue(fetched);
+    render(<App />);
+    fireEvent.click(toggle());
+    const rows = await screen.findAllByRole('listitem').then(() => document.querySelectorAll('.exchange'));
+    expect(rows[0]!.textContent).toContain(fetched[fetched.length - 1]!.title);
+    expect(rows[rows.length - 1]!.textContent).toContain(fetched[0]!.title);
+    expect(fetched.map((e) => e.title)).toEqual(entries.map((e) => e.title));
   });
 
   it('ignores a slow response for the previous task and clears old entries on switch', async () => {

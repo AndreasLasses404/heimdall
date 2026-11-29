@@ -22,6 +22,7 @@ export const sagaReplySchema: Record<string, unknown> = {
   type: 'object',
   properties: {
     findings: str,
+    summary: str,
     questions: strList,
     refinedTask: refinedTaskSchema,
   },
