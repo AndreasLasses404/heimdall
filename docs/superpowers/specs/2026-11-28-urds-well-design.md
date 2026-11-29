@@ -20,7 +20,7 @@ Heimdall isn't only for improving Heimdall, so every card names the repository i
 - A board tab, **Urd's Well**, with three column groups, each with its Norn as a small subtitle over plain column names:
   - **Skuld** ("what shall be"): Backlog.
   - **Verdandi** ("what is becoming"): Saga (refining / your review) → Queued → Thor → Forseti → Awaiting your merge.
-  - **Urd** ("what was"): Done (approved and merged), with discarded and closed collapsed.
+  - **Urd** ("what was"): Done (merged), with discarded and closed collapsed. Approved-but-unmerged tasks sit in Verdandi's "Awaiting your merge".
 - Adding, editing and deleting cards by hand, and reordering Skuld by dragging.
 - A "Send to Saga" action on a Skuld card that creates the task with the card's text as Saga's prompt.
 - A `heimdall well` command that adds and lists cards with the server running or not.
@@ -140,7 +140,7 @@ Paging: `limit` defaults to 50, max 200, with an opaque cursor. Urd is always pa
 
 ### Live board updates
 
-- The server emits a websocket `state` event after each card change made through the API.
+- The view refetches `/api/board` after each of its own card actions, and on websocket `state` events (task changes).
 - For CLI writes the server never sees, the Urd's Well view also refetches `/api/board` every 5 s while it's visible (`document.visibilityState`).
 
 ### Board UI
