@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -139,6 +139,14 @@ describe('heimdall well', () => {
     await run(['well', 'list']);
     await run(['nope']);
     expect([...out, ...err].join('\n')).not.toContain(TOKEN);
+  });
+
+  it('bin runs through a symlink, as npm link installs it', () => {
+    const link = join(root, 'heimdall');
+    symlinkSync(BIN, link);
+    const r = spawnSync(process.execPath, [link, 'nope'], { env: { ...process.env, HEIMDALL_HOME: home }, encoding: 'utf8' });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/Usage/);
   });
 
   it('bin runs as a child process', () => {

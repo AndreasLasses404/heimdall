@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // The heimdall command line: Urd's Well cards, with or without the server running.
+import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { ConfigError } from '../config/config.ts';
 import { CardInvalid } from '../well/cardStore.ts';
@@ -34,7 +35,8 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Compare real paths: `npm link` runs this file through a symlink, and Node resolves the symlink for import.meta.url only.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const code = await runCli(process.argv.slice(2), {
     env: process.env, cwd: process.cwd(),
     out: (s) => process.stdout.write(`${s}\n`), err: (s) => process.stderr.write(`${s}\n`),
