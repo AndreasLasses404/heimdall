@@ -72,8 +72,13 @@ main { max-width: 960px; width: 100%; margin: 0 auto; padding: var(--council-h) 
 .setting-title { margin: 0; font-weight: 600; }
 .setting-help { margin: 2px 0 6px; font-size: 13px; max-width: 640px; }
 .setting > input:not([type=checkbox]), .setting > select { display: block; width: 100%; max-width: 420px; }
-.agent-settings { border: 1px solid var(--border); border-radius: 4px; padding: 10px 14px 0; margin: 0 0 12px; }
+.agent-settings { border: 1px solid var(--border); border-radius: 4px; padding: 6px 12px 10px; margin: 0 0 10px; }
 .agent-settings legend { padding: 0 6px; }
+/* Model, Effort and Max turns side by side. */
+.agent-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.agent-fields .setting { margin: 0; }
+.agent-fields .setting > input, .agent-fields .setting > select { max-width: none; }
+@media (max-width: 640px) { .agent-fields { grid-template-columns: 1fr; } }
 label { display: block; margin: 8px 0; }
 label.check { margin: 2px 0; }
 input, select, textarea, button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 5px 10px; }

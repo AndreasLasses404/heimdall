@@ -71,16 +71,32 @@ describe('Settings', () => {
       expect(help(screen.getByRole('group', { name: 'Repos' }))).toMatch(/token/);
     });
 
-    it('groups each agent under its name and job, with Model, Effort and Max turns explained', async () => {
+    it('groups each agent under its name and job, with titled fields in one compact row and no descriptions', async () => {
       render(<Settings />);
       const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
-      for (const title of ['Model', 'Effort', 'Max turns']) expect(help(within(thor).getByLabelText(title)), title).not.toBe('');
+      for (const title of ['Model', 'Effort', 'Max turns']) expect(help(within(thor).getByLabelText(title)), title).toBe('');
       expect((within(thor).getByLabelText('Max turns') as HTMLInputElement).value).toBe('200');
-      // The help shows each agent's real default.
-      expect(help(within(thor).getByLabelText('Max turns'))).toMatch(/Default 200/);
-      const saga = screen.getByRole('group', { name: 'Saga — Refines tasks' });
-      expect(help(within(saga).getByLabelText('Max turns'))).toMatch(/Default 30/);
+      expect(thor.querySelector('.agent-fields')?.children).toHaveLength(3);
+      expect(screen.getByRole('group', { name: 'Saga — Refines tasks' })).toBeTruthy();
       expect(screen.getByRole('group', { name: 'Forseti — Reviews PRs' })).toBeTruthy();
+    });
+
+    it('picks the model from a dropdown, keeping a configured model that is not in the list', async () => {
+      api.settings.mockResolvedValue({ ...cfg, agents: { ...cfg.agents, thor: { ...cfg.agents.thor, model: 'claude-sonnet-5-5' } } });
+      api.saveSettings.mockResolvedValue({ ...cfg, restartRequired: false });
+      render(<Settings />);
+      const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
+      const model = within(thor).getByLabelText('Model') as HTMLSelectElement;
+      expect(model.tagName).toBe('SELECT');
+      expect(model.value).toBe('claude-sonnet-5-5');
+      expect([...model.options].map((o) => o.value)).toEqual(expect.arrayContaining(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']));
+      // Saga's configured model 'm' is unknown: it stays selectable so saving doesn't silently change it.
+      const saga = within(screen.getByRole('group', { name: 'Saga — Refines tasks' })).getByLabelText('Model') as HTMLSelectElement;
+      expect(saga.value).toBe('m');
+      fireEvent.change(model, { target: { value: 'claude-opus-5-5' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+      await screen.findByText('Saved.');
+      expect(api.saveSettings.mock.calls[0]![0].agents).toMatchObject({ thor: { model: 'claude-opus-5-5' }, saga: { model: 'm' } });
     });
 
     it('still saves an edited agent setting', async () => {

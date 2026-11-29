@@ -1,18 +1,18 @@
 import type { ReactNode } from 'react';
 
 /** The props that tie a control to its setting's title and description. */
-export type SettingControl = { id: string; 'aria-describedby': string };
+export type SettingControl = { id: string; 'aria-describedby'?: string };
 
-/** One setting: a title, a short description, and the control, which renders with the given ids. */
+/** One setting: a title, an optional short description, and the control, which renders with the given ids. */
 export function Setting({ id, title, help, children }: {
-  id: string; title: string; help: string; children: (control: SettingControl) => ReactNode;
+  id: string; title: string; help?: string; children: (control: SettingControl) => ReactNode;
 }) {
   const helpId = `${id}-help`;
   return (
     <div className="setting">
       <label htmlFor={id} className="setting-title">{title}</label>
-      <p id={helpId} className="setting-help muted">{help}</p>
-      {children({ id, 'aria-describedby': helpId })}
+      {help && <p id={helpId} className="setting-help muted">{help}</p>}
+      {children(help ? { id, 'aria-describedby': helpId } : { id })}
     </div>
   );
 }

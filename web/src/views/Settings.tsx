@@ -4,10 +4,12 @@ import type { Settings as S } from '../api.ts';
 import { AGENTS as AGENT_INFO } from '../agents.ts';
 import { HELP } from '../settingsHelp.ts';
 import { Setting, SettingGroup } from '../components/Setting.tsx';
-import { DEFAULT_AGENTS } from '../../../src/config/defaults.ts';
+import { MODELS } from '../../../src/config/defaults.ts';
 import type { AgentSettings } from '../../../src/config/defaults.ts';
 
 const AGENTS = ['saga', 'thor', 'forseti'] as const;
+/** The offered models, plus the configured one when it is not among them, so saving never changes it silently. */
+const modelOptions = (current: string) => (MODELS.some((m) => m.id === current) ? MODELS : [...MODELS, { id: current, label: current }]);
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
@@ -74,19 +76,25 @@ export function Settings() {
         {AGENTS.map((a) => (
           <fieldset key={a} className="agent-settings">
             <legend><span className="agent-name">{AGENT_INFO[a].name}</span> — {AGENT_INFO[a].job}</legend>
-            <Setting id={`${a}-model`} title="Model" help={HELP.model(DEFAULT_AGENTS[a])}>
-              {(c) => <input {...c} value={s.agents[a].model} onChange={(e) => setAgent(a, { model: e.target.value })} />}
-            </Setting>
-            <Setting id={`${a}-effort`} title="Effort" help={HELP.effort(DEFAULT_AGENTS[a])}>
-              {(c) => (
-                <select {...c} value={s.agents[a].effort} onChange={(e) => setAgent(a, { effort: e.target.value as (typeof EFFORTS)[number] })}>
-                  {EFFORTS.map((x) => <option key={x}>{x}</option>)}
-                </select>
-              )}
-            </Setting>
-            <Setting id={`${a}-maxTurns`} title="Max turns" help={HELP.maxTurns(DEFAULT_AGENTS[a])}>
-              {(c) => <input {...c} type="number" min="1" value={s.agents[a].maxTurns} onChange={(e) => setAgent(a, { maxTurns: Number(e.target.value) })} />}
-            </Setting>
+            <div className="agent-fields">
+              <Setting id={`${a}-model`} title="Model">
+                {(c) => (
+                  <select {...c} value={s.agents[a].model} onChange={(e) => setAgent(a, { model: e.target.value })}>
+                    {modelOptions(s.agents[a].model).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                  </select>
+                )}
+              </Setting>
+              <Setting id={`${a}-effort`} title="Effort">
+                {(c) => (
+                  <select {...c} value={s.agents[a].effort} onChange={(e) => setAgent(a, { effort: e.target.value as (typeof EFFORTS)[number] })}>
+                    {EFFORTS.map((x) => <option key={x}>{x}</option>)}
+                  </select>
+                )}
+              </Setting>
+              <Setting id={`${a}-maxTurns`} title="Max turns">
+                {(c) => <input {...c} type="number" min="1" value={s.agents[a].maxTurns} onChange={(e) => setAgent(a, { maxTurns: Number(e.target.value) })} />}
+              </Setting>
+            </div>
           </fieldset>
         ))}
       </SettingGroup>

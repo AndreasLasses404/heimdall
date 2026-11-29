@@ -5,6 +5,13 @@ export type AgentSettings = { model: string; effort: Effort; maxTurns: number };
 
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 
+/** The models offered on the Settings page, strongest first. The config file may name any other model. */
+export const MODELS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+  { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
+];
+
 export const DEFAULT_AGENTS: Readonly<Record<AgentName, AgentSettings>> = {
   saga: { model: DEFAULT_MODEL, effort: 'high', maxTurns: 30 },
   thor: { model: DEFAULT_MODEL, effort: 'high', maxTurns: 200 },
