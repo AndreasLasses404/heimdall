@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { git, gitEnv, gitTimeoutMs } from '../../src/workspace/git.ts';
+import {
+  configureGitGroups, git, gitEnv, gitTimeoutMs, killAllGit, readProcStat, reapGitGroups, resetGitForTests,
+} from '../../src/workspace/git.ts';
+import type { GitGroupRecord } from '../../src/workspace/git.ts';
 
 // Plain git, outside Heimdall's wrapper: this is how an agent would plant config in its workspace.
 const raw = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' });
@@ -106,6 +109,121 @@ describe('git (Heimdall-side, untrusted repo config)', () => {
     const pid = Number(readFileSync(pidFile, 'utf8'));
     const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
     await vi.waitFor(() => { if (alive()) throw new Error(`child ${pid} still running`); }, { timeout: 2000 });
+  });
+
+  describe('killAllGit', () => {
+    let bin: string;
+    let pidFile: string;
+    let saved: string | undefined;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const standIn = (body: string) => {
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, 'git'), 0o755);
+    };
+
+    beforeEach(() => {
+      resetGitForTests();
+      bin = join(root, 'bin');
+      mkdirSync(bin);
+      pidFile = join(root, 'child.pid');
+      saved = process.env.PATH;
+      process.env.PATH = `${bin}:${saved}`;
+    });
+    afterEach(() => {
+      process.env.PATH = saved;
+      killAllGit();
+      resetGitForTests();
+    });
+
+    it('killAllGit_LiveGit_KillsItsWholeGroupAndRejects', async () => {
+      standIn(`sleep 60 &\necho $! > "${pidFile}"\nwait`);
+      const running = git(repo, ['status'], { timeoutMs: 30_000 });
+      const settled = running.then(() => 'resolved', (e: Error) => e.message);
+      await vi.waitFor(() => { if (!existsSync(pidFile) || !readFileSync(pidFile, 'utf8').trim()) throw new Error('not started'); }, { timeout: 2000 });
+      const pid = Number(readFileSync(pidFile, 'utf8'));
+      expect(alive(pid)).toBe(true);
+
+      killAllGit();
+
+      expect(await settled).toContain('shutting down');
+      await vi.waitFor(() => { if (alive(pid)) throw new Error(`child ${pid} still running`); }, { timeout: 2000 });
+    });
+
+    it('git_AfterKillAllGit_RejectsAtOnceWithoutSpawning', async () => {
+      standIn(`echo ran > "${marker}"`);
+      killAllGit();
+      await expect(git(repo, ['status'])).rejects.toThrow(/shutting down/);
+      expect(existsSync(marker)).toBe(false);
+    });
+
+    it('git_LiveChild_IsRecordedWithStartTimeAndRemovedOnClose', async () => {
+      const file = join(root, 'git-groups.json');
+      configureGitGroups(file);
+      standIn(`sleep 60 &\necho $! > "${pidFile}"\nwait`);
+      const running = git(repo, ['status'], { timeoutMs: 30_000 });
+      const settled = running.catch(() => {});
+      await vi.waitFor(() => { if (!existsSync(file) || JSON.parse(readFileSync(file, 'utf8')).length === 0) throw new Error('not recorded'); }, { timeout: 2000 });
+      const [rec] = JSON.parse(readFileSync(file, 'utf8')) as GitGroupRecord[];
+      expect(readProcStat(rec!.pid)).toMatchObject({ start: rec!.start, pgrp: rec!.pid });
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+
+      process.kill(-rec!.pid, 'SIGKILL');
+      await settled;
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([]);
+    });
+
+    it('git_WithoutConfiguredFile_WritesNoFile', async () => {
+      await git(repo, ['status']);
+      expect(readdirSync(root).filter((f) => f.includes('git-groups'))).toEqual([]);
+    });
+  });
+
+  describe('reapGitGroups', () => {
+    const spawned: number[] = [];
+    afterEach(() => { for (const pid of spawned) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } } spawned.length = 0; });
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const detached = () => {
+      const c = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+      c.unref();
+      spawned.push(c.pid!);
+      return c;
+    };
+    const exited = (c: ReturnType<typeof detached>) => new Promise<void>((res) => c.once('exit', () => res()));
+
+    it('reapGitGroups_RecordedGroupWithMatchingStartTime_IsKilledAndFileCleared', async () => {
+      const file = join(root, 'git-groups.json');
+      const c = detached();
+      const stat = readProcStat(c.pid!)!;
+      writeFileSync(file, JSON.stringify([{ pid: c.pid, start: stat.start }]));
+      const logs: string[] = [];
+
+      reapGitGroups(file, (m) => logs.push(m));
+
+      await exited(c);
+      expect(alive(c.pid!)).toBe(false);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toContain(String(c.pid));
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([]);
+    });
+
+    it('reapGitGroups_StartTimeDiffers_KillsNothing', () => {
+      const file = join(root, 'git-groups.json');
+      const c = detached();
+      const stat = readProcStat(c.pid!)!;
+      writeFileSync(file, JSON.stringify([{ pid: c.pid, start: String(Number(stat.start) + 1) }, { pid: 2 ** 22 + 12345, start: '1' }]));
+      const logs: string[] = [];
+
+      reapGitGroups(file, (m) => logs.push(m));
+
+      expect(alive(c.pid!)).toBe(true);
+      expect(logs).toEqual([]);
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([]);
+    });
+
+    it('reapGitGroups_NoFile_IsANoOp', () => {
+      reapGitGroups(join(root, 'absent.json'), () => { throw new Error('must not log'); });
+      expect(existsSync(join(root, 'absent.json'))).toBe(false);
+    });
   });
 
   it('git_InheritedGitEnv_IsIgnored', async () => {

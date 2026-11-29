@@ -376,6 +376,11 @@ export class Orchestrator {
       this.patch(taskId, { prNumber });
       this.followUp(taskId, { type: 'pr_ready', prNumber });
     } catch (e) {
+      if (this.shuttingDown) {
+        // Shutdown killed git: not a failure. The task keeps its running state and the next boot marks it interrupted.
+        this.log(`task ${taskId}: push interrupted by shutdown: ${message(e)}`);
+        return;
+      }
       // The workspace is deliberately kept so the owner can inspect or retry.
       this.followUp(taskId, { type: 'run_failed', error: message(e) });
     }
@@ -467,6 +472,11 @@ export class Orchestrator {
       void finished.finally(() => this.finishing.delete(finished));
     } catch (e) {
       if (cleanup) await cleanup().catch(() => {});
+      if (this.shuttingDown) {
+        // Shutdown killed git: not a failure. The task keeps its running state and the next boot marks it interrupted.
+        this.log(`task ${taskId}: ${agent} run interrupted by shutdown: ${message(e)}`);
+        return;
+      }
       this.followUp(taskId, { type: 'run_failed', error: message(e) });
     }
   }

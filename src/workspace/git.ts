@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 export type GitOptions = { token?: string; timeoutMs?: number };
 export type GitRunner = (cwd: string, args: string[], opts?: GitOptions) => Promise<{ stdout: string }>;
@@ -53,6 +54,116 @@ export function gitArgs(args: string[]): string[] {
 
 const MAX_OUTPUT = 64 * 1024 * 1024;
 
+// ---- live git process groups ----
+// Every git is its own session/process-group leader (pgid == pid), so Ctrl-C never reaches it. Heimdall therefore
+// tracks the groups itself: killAllGit() ends them on shutdown, and a file under the Heimdall home lets the next
+// start reap groups orphaned by a crash or kill -9.
+
+type Live = { start: string | undefined; kill: (why: Error) => void };
+const live = new Map<number, Live>();
+let shuttingDown = false;
+let groupsFile: string | undefined;
+
+export type GitGroupRecord = { pid: number; start: string };
+
+/**
+ * Process start time (field 22 of /proc/<pid>/stat, clock ticks since boot) and process group (field 5).
+ * Field 2 (comm) sits in parentheses and may contain spaces, so split after the last ')'.
+ */
+export function readProcStat(pid: number): { start: string; pgrp: number } | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const rest = stat.slice(stat.lastIndexOf(')') + 2).trim().split(' '); // rest[0] is field 3
+    const start = rest[19];
+    const pgrp = Number(rest[2]);
+    return start === undefined || start === '' || !Number.isInteger(pgrp) ? undefined : { start, pgrp };
+  } catch {
+    return undefined;
+  }
+}
+
+function writeJson(file: string, records: GitGroupRecord[]): void {
+  try {
+    // Synchronous (the file is tiny) so a kill -9 right after spawn still leaves the record; rename avoids a torn file.
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(records), { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch {
+    // Best effort: the registry file must never make git itself fail.
+  }
+}
+
+function writeGroups(): void {
+  if (!groupsFile) return;
+  const records: GitGroupRecord[] = [];
+  for (const [pid, l] of live) if (l.start !== undefined) records.push({ pid, start: l.start });
+  writeJson(groupsFile, records);
+}
+
+function killPid(pid: number): void {
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // already gone
+  }
+}
+
+/**
+ * Configures where live git groups are recorded and (re-)arms git(), which a previous killAllGit() disabled.
+ * Called once from start(); without it git() works but writes no file.
+ */
+export function configureGitGroups(file: string | undefined): void {
+  groupsFile = file;
+  shuttingDown = false;
+}
+
+/** SIGKILLs every live git process group; afterwards git() rejects at once until configureGitGroups() re-arms it. */
+export function killAllGit(): void {
+  shuttingDown = true;
+  const entries = [...live];
+  live.clear();
+  for (const [pid, l] of entries) {
+    killPid(pid);
+    l.kill(new Error('git was killed: Heimdall is shutting down'));
+  }
+  writeGroups();
+}
+
+/** Test-only: forget every tracked group, drop the file path and re-arm git(). */
+export function resetGitForTests(): void {
+  live.clear();
+  shuttingDown = false;
+  groupsFile = undefined;
+}
+
+/**
+ * Kills git groups a previous Heimdall left behind (crash, kill -9) and clears the file. An entry is only killed
+ * when the pid still has the recorded start time and leads its own group: a reused pid never matches.
+ */
+export function reapGitGroups(file: string, log: (message: string) => void): void {
+  let raw: string;
+  try {
+    raw = readFileSync(file, 'utf8');
+  } catch {
+    return; // nothing recorded
+  }
+  let records: unknown;
+  try {
+    records = JSON.parse(raw);
+  } catch {
+    records = [];
+  }
+  for (const r of Array.isArray(records) ? records : []) {
+    const { pid, start } = (r ?? {}) as Partial<GitGroupRecord>;
+    if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 1 || typeof start !== 'string') continue;
+    const stat = readProcStat(pid);
+    if (!stat || stat.start !== start || stat.pgrp !== pid) continue;
+    killPid(pid);
+    log(`killed git process group ${pid} left over from a previous run`);
+  }
+  writeJson(file, []);
+}
+
 /**
  * Runs git in its own process group, so a timeout kills git and every child it started (index-pack,
  * upload-pack, rev-list…) instead of orphaning them.
@@ -60,6 +171,7 @@ const MAX_OUTPUT = 64 * 1024 * 1024;
 export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise<{ stdout: string }> {
   const timeout = opts.timeoutMs ?? gitTimeoutMs(args);
   const full = gitArgs(args);
+  if (shuttingDown) return Promise.reject(new Error('git refused: Heimdall is shutting down'));
   return new Promise((resolve, reject) => {
     const child = spawn('git', full, { cwd, env: gitEnv(process.env, opts.token), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const out: Buffer[] = [];
@@ -74,6 +186,12 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
         // already gone
       }
     };
+    const pid = child.pid;
+    if (pid !== undefined) {
+      // If the child already exited, /proc has no entry and nothing gets recorded (it can't be orphaned either).
+      live.set(pid, { start: readProcStat(pid)?.start, kill: killGroup });
+      writeGroups();
+    }
     const timer = setTimeout(() => {
       const sub = args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c') ?? 'command';
       killGroup(new Error(`git ${sub} timed out after ${timeout / 1000}s`));
@@ -88,6 +206,7 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
     child.on('error', (e) => killGroup(e));
     child.on('close', (code) => {
       clearTimeout(timer);
+      if (pid !== undefined && live.delete(pid)) writeGroups();
       if (failure) reject(failure);
       else if (code !== 0) reject(new Error(`Command failed: git ${full.join(' ')}\n${Buffer.concat(err).toString()}`));
       else resolve({ stdout: Buffer.concat(out).toString() });
