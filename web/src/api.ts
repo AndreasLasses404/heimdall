@@ -4,6 +4,8 @@ import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import type { Issue } from '../../src/github/githubClient.ts';
 import type { AuthMode, HeimdallConfig } from '../../src/config/config.ts';
 import type { RateLimitSnapshot } from '../../src/orchestrator/orchestrator.ts';
+import type { Card } from '../../src/well/types.ts';
+import type { Board, BoardItem, BoardQuery } from '../../src/well/board.ts';
 
 export type TaskWithSpend = Task & { spend: number; spendEstimated?: boolean };
 export type Transition = TransitionWithPayload;
@@ -14,7 +16,8 @@ export type SpendSummary = {
 };
 export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'repos' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
 export type SettingsUpdate = Omit<Settings, 'port' | 'restartRequired'> & { githubToken?: string };
-export type { Task, TaskEvent, DialogueEntry, StreamEvent, Issue, AuthMode, RateLimitSnapshot };
+export type { Task, TaskEvent, DialogueEntry, StreamEvent, Issue, AuthMode, RateLimitSnapshot, Card, Board, BoardItem, BoardQuery };
+export type CardPatch = { title?: string; notes?: string; before?: string; after?: string };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -43,7 +46,11 @@ export const api = {
   task: (id: string) => call<TaskDetail>('GET', `/api/tasks/${enc(id)}`),
   dialogue: (id: string) => call<DialogueEntry[]>('GET', `/api/tasks/${enc(id)}/dialogue`),
   stream: (id: string) => call<StreamEvent[]>('GET', `/api/tasks/${enc(id)}/stream`),
-  createTask: (b: { repo: string; prompt?: string; issueNumber?: number }) => call<Task>('POST', '/api/tasks', b),
+  createTask: (b: { repo: string; prompt?: string; issueNumber?: number } | { cardId: string }) => call<Task>('POST', '/api/tasks', b),
+  board: (q: BoardQuery = {}) => call<Board>('GET', `/api/board${query(q)}`),
+  addCard: (b: { repo: string; title: string; notes?: string }) => call<Card>('POST', '/api/cards', b),
+  updateCard: (id: string, patch: CardPatch) => call<Card>('PATCH', `/api/cards/${enc(id)}`, patch),
+  deleteCard: (id: string) => call<unknown>('DELETE', `/api/cards/${enc(id)}`),
   message: (id: string, text: string) => call<Task>('POST', `/api/tasks/${enc(id)}/message`, { text }),
   handoff: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/handoff`, {}),
   decide: (id: string, choice: 'saga' | 'thor' | 'discard', notes?: string) =>
