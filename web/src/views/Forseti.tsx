@@ -1,8 +1,12 @@
 import { MAX_FIX_ROUNDS } from '../../../src/tasks/types.ts';
 import type { Finding } from '../../../src/tasks/types.ts';
 import { LiveRun } from '../components/LiveRun.tsx';
+import { PullRequests } from '../components/PullRequests.tsx';
+import { api } from '../api.ts';
+import type { ReviewWithSpend } from '../api.ts';
 import { newestFirst, taskLabel } from '../tasks.ts';
 import { useTasks } from '../useTasks.ts';
+import { useEffect, useState } from 'react';
 
 const SEVERITIES: Finding['severity'][] = ['blocker', 'major', 'minor'];
 
@@ -10,9 +14,14 @@ export function Forseti() {
   const { tasks, error } = useTasks();
   const reviewing = tasks.filter((t) => t.state === 'reviewing');
   const recent = newestFirst(tasks).flatMap((t) => (t.lastVerdict ? [{ t, v: t.lastVerdict }] : []));
+  const [reviews, setReviews] = useState<ReviewWithSpend[]>([]);
+  useEffect(() => {
+    api.reviews().then(setReviews).catch(() => {});
+  }, []);
   return (
     <div>
       {error && <p className="error">{error}</p>}
+      <PullRequests />
       <section className="panel">
         <h3>In review</h3>
         {reviewing.length === 0 && <p className="muted">Nothing is in review.</p>}
@@ -37,6 +46,18 @@ export function Forseti() {
             </div>
           );
         })}
+      </section>
+      <section className="panel">
+        <h3>Recent PR reviews</h3>
+        {reviews.length === 0 && <p className="muted">No pull request has been reviewed yet.</p>}
+        {reviews.map((r) => (
+          <div key={r.id} className="item">
+            <a href={`#/review/${encodeURIComponent(r.id)}`}>{r.repo}#{r.prNumber} {r.title}</a>{' '}
+            <span className={`badge ${r.verdict ? `verdict-${r.verdict.verdict}` : ''}`}>{r.verdict ? r.verdict.verdict : r.state}</span>
+            {r.verdict && <div>{r.verdict.summary}</div>}
+            {r.error && <div className="error">{r.error}</div>}
+          </div>
+        ))}
       </section>
     </div>
   );
