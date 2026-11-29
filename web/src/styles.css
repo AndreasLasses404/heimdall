@@ -182,7 +182,7 @@ main:has(.home) { max-width: 1280px; }
 .norns .board-columns { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
 .norns .norn:nth-child(2) .board-columns { flex-direction: row; overflow-x: auto; }
 .norns .norn:nth-child(2) .board-column { flex: 1 1 0; min-width: 150px; }
-.norns .board-column, .norns .add-card { flex: none; min-width: 0; }
+.norns .board-column { flex: none; min-width: 0; }
 @media (max-width: 1000px) { .norns { grid-template-columns: 1fr; } }
 .norn h2 { margin-bottom: 0; }
 .norn-subtitle { margin: 0 0 10px; font-style: italic; }
@@ -195,4 +195,5 @@ main:has(.home) { max-width: 1280px; }
 .confirm-move { border: 2px solid var(--accent); }
 .board-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .card-notes { white-space: pre-wrap; max-height: 6em; overflow: hidden; margin: 4px 0; }
-.add-card { flex: 1 1 260px; min-width: 240px; }
+.well-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.add-card { border: 2px solid var(--accent); max-width: 480px; }
