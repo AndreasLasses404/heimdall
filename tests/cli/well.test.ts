@@ -103,6 +103,35 @@ describe('heimdall well', () => {
     expect(err.join('\n')).toMatch(/Config file not found/);
   });
 
+  it('import-todo adds cards with origin import in file order', async () => {
+    const fixture = fileURLToPath(new URL('../fixtures/todo-2026-11-28.md', import.meta.url));
+    expect(await run(['well', 'import-todo', fixture, '--repo', 'o/r'])).toBe(0);
+    const cards = stored();
+    expect(cards).toHaveLength(17);
+    expect(cards.every((c) => c.origin === 'import' && c.repo === 'o/r')).toBe(true);
+    expect(cards[0]!.title).toBe("PRIORITY 1: Urd's Well (task board)");
+    expect(cards.at(-1)!.title).toMatch(/^Heimdall's git doesn't inherit proxy or CA env vars/);
+    expect(out.join('\n')).toBe('Imported 17 cards into o/r');
+  });
+
+  it('import-todo refuses a second run for the same repo', async () => {
+    const fixture = fileURLToPath(new URL('../fixtures/todo-2026-11-28.md', import.meta.url));
+    await run(['well', 'import-todo', fixture, '--repo', 'o/r']);
+    expect(await run(['well', 'import-todo', fixture, '--repo', 'o/r'])).toBe(2);
+    expect(err.join('\n')).toMatch(/already imported/);
+    expect(stored()).toHaveLength(17);
+    expect(await run(['well', 'import-todo', fixture])).toBe(2);
+    expect(await run(['well', 'import-todo', '--repo', 'o/s'])).toBe(2);
+  });
+
+  it('import-todo adds nothing when one item is invalid', async () => {
+    const f = join(root, 'todo.md');
+    writeFileSync(f, `## S\n- [ ] **Fine.**\n- [ ] **Too long.** ${'x'.repeat(20_001)}\n`);
+    expect(await run(['well', 'import-todo', f, '--repo', 'o/r'])).toBe(2);
+    expect(err.join('\n')).toMatch(/notes/);
+    expect(stored()).toEqual([]);
+  });
+
   it('output never contains the token', async () => {
     await run(['well', 'add', '--repo', 'o/r', '--title', 't']);
     await run(['well', 'add', '--title', 'x']);

@@ -6,6 +6,7 @@ import type { HeimdallConfig } from '../config/config.ts';
 import { openDb } from '../db/db.ts';
 import { git } from '../workspace/git.ts';
 import { CardStore } from '../well/cardStore.ts';
+import { parseTodo } from '../well/importTodo.ts';
 
 export type CliIo = { env: NodeJS.ProcessEnv; cwd: string; out: (s: string) => void; err: (s: string) => void };
 
@@ -61,14 +62,30 @@ async function list(args: string[], io: CliIo): Promise<number> {
   return 0;
 }
 
+async function importTodo(args: string[], io: CliIo): Promise<number> {
+  const { values, positionals } = parseArgs({ args, strict: true, allowPositionals: true, options: { repo: { type: 'string' } } });
+  const [file, ...extra] = positionals;
+  if (file === undefined || extra.length > 0) throw new UsageError('give exactly one file to import');
+  if (values.repo === undefined) throw new UsageError('--repo is required for import-todo');
+  const repo = values.repo;
+  const cards = open(loadConfig(io.env));
+  if (cards.hasOrigin(repo, 'import')) throw new UsageError(`${repo} was already imported; the import runs once`);
+  const items = parseTodo(readFileSync(file, 'utf8'));
+  const added = cards.addAll(items.map((i) => ({ repo, ...i })), 'import');
+  io.out(`Imported ${added.length} cards into ${repo}`);
+  return 0;
+}
+
 export const WELL_USAGE = [
   'heimdall well add --title <title> [--repo owner/name] [--notes <text> | --notes-file <path>]',
   'heimdall well list [--repo owner/name]',
+  'heimdall well import-todo <file> --repo owner/name   (one time)',
 ];
 
 export async function well(args: string[], io: CliIo): Promise<number> {
   const [cmd, ...rest] = args;
   if (cmd === 'add') return add(rest, io);
   if (cmd === 'list') return list(rest, io);
+  if (cmd === 'import-todo') return importTodo(rest, io);
   throw new UsageError(`unknown well command: ${cmd ?? '(none)'}`);
 }

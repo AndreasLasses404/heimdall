@@ -76,12 +76,23 @@ export class CardStore {
   }
 
   add(input: unknown, origin: CardOrigin): Card {
+    return this.addAll([input], origin)[0]!;
+  }
+
+  /** Adds every card or none: all inputs are validated first, then inserted in one transaction, in order. */
+  addAll(inputs: unknown[], origin: CardOrigin): Card[] {
     const allowed = this.repos();
     const schema = newCardSchema.refine((c) => allowed.includes(c.repo), {
       path: ['repo'], message: `must be one of the configured repos: ${allowed.join(', ') || '(none)'}`,
     });
-    const c = parse(schema, input);
-    return this.tx(() => {
+    const valid = inputs.map((input, i) => {
+      try {
+        return parse(schema, input);
+      } catch (e) {
+        throw inputs.length > 1 && e instanceof CardInvalid ? new CardInvalid(`item ${i + 1}: ${e.message}`) : e;
+      }
+    });
+    return this.tx(() => valid.map((c) => {
       const last = this.db.prepare('SELECT MAX(position) AS p FROM cards WHERE repo = ?').get(c.repo) as { p: number | null };
       const ts = this.now();
       const id = randomUUID();
@@ -89,7 +100,7 @@ export class CardStore {
         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
         .run(id, c.repo, c.title, c.notes, positionBetween(last.p ?? undefined), origin, ts, ts);
       return toCard(this.need(id));
-    });
+    }));
   }
 
   get(id: string): Card | undefined {
