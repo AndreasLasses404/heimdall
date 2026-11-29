@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { start } from '../src/main.ts';
@@ -7,6 +8,13 @@ import type { HeimdallConfig } from '../src/config/config.ts';
 import { FakeGitHub } from './fakes/fakeGitHub.ts';
 import { FakeRunner } from './fakes/fakeRunner.ts';
 import { Orchestrator } from '../src/orchestrator/orchestrator.ts';
+import { git, killAllGit, readProcStat } from '../src/workspace/git.ts';
+
+// Spy that still runs the real thing, so stop() really kills git while the order is recorded.
+vi.mock('../src/workspace/git.ts', async (orig) => {
+  const actual = await orig<typeof import('../src/workspace/git.ts')>();
+  return { ...actual, killAllGit: vi.fn(actual.killAllGit) };
+});
 
 const config = (dir: string): HeimdallConfig => ({
   home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription', repos: ['o/r'],
@@ -49,11 +57,49 @@ describe('start', { timeout: 20_000 }, () => {
     const h = await start({ cfg: config(dir), github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: () => {} });
     const order: string[] = [];
     const abortAll = vi.spyOn(Orchestrator.prototype, 'abortAll').mockImplementation(async () => { order.push('abortAll'); });
+    const reviewsAbortAll = vi.spyOn(h.reviews, 'abortAll').mockImplementation(async () => { order.push('reviews.abortAll'); });
+    const kill = vi.mocked(killAllGit);
+    kill.mockClear();
+    kill.mockImplementationOnce(() => { order.push('killAllGit'); });
     const close = h.app.close.bind(h.app);
     vi.spyOn(h.app, 'close').mockImplementation((async () => { order.push('close'); await close(); }) as never);
     await h.stop();
     expect(abortAll).toHaveBeenCalledOnce();
-    expect(order).toEqual(['abortAll', 'close']);
+    expect(reviewsAbortAll).toHaveBeenCalledOnce();
+    expect(order).toEqual(['abortAll', 'reviews.abortAll', 'killAllGit', 'close']);
+  });
+
+  it('stop() kills live git groups: git() then refuses to run', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+    const h = await start({ cfg: config(dir), github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: () => {} });
+    await h.stop();
+    await expect(git(dir, ['--version'])).rejects.toThrow(/shutting down/);
+  });
+
+  it('start() reaps git groups a previous run left behind, before booting, and logs each', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+    const orphan = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+    orphan.unref();
+    const stale = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+    stale.unref();
+    const exited = new Promise<void>((res) => orphan.once('exit', () => res()));
+    const file = join(dir, 'git-groups.json');
+    writeFileSync(file, JSON.stringify([
+      { pid: orphan.pid, start: readProcStat(orphan.pid!)!.start },
+      { pid: stale.pid, start: '1' }, // pid reused by something else: must survive
+    ]));
+    const logs: string[] = [];
+    try {
+      const h = await start({ cfg: config(dir), github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: (m) => logs.push(m) });
+      await h.stop();
+      await exited;
+      expect(logs.filter((l) => l.includes('git process group'))).toEqual([expect.stringContaining(String(orphan.pid))]);
+      expect(() => process.kill(stale.pid!, 0)).not.toThrow();
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([]);
+    } finally {
+      try { process.kill(-stale.pid!, 'SIGKILL'); } catch { /* gone */ }
+      try { process.kill(-orphan.pid!, 'SIGKILL'); } catch { /* gone */ }
+    }
   });
 
   it('listens on an ephemeral port, serves the API, and stop() closes the server and clears the interval', async () => {

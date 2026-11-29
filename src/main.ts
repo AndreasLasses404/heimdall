@@ -9,6 +9,7 @@ import { Budget } from './budget/budget.ts';
 import { createGitHubClient } from './github/githubClient.ts';
 import type { GitHubClient } from './github/githubClient.ts';
 import { Workspaces } from './workspace/workspaces.ts';
+import { configureGitGroups, killAllGit, reapGitGroups } from './workspace/git.ts';
 import { createSdkRunner } from './agents/runner.ts';
 import type { AgentRunner } from './agents/runner.ts';
 import { EventBus } from './events/bus.ts';
@@ -61,6 +62,10 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   }
 
   const reviews = new PrReviews({ cfg, store, reviews: new PrReviewStore(db), budget, github, workspaces, runner, bus, log });
+  // Kill git groups a crashed or kill -9'd Heimdall left behind, before anything starts new ones.
+  const groupsFile = join(cfg.home, 'git-groups.json');
+  reapGitGroups(groupsFile, (m) => log(m));
+  configureGitGroups(groupsFile);
   reviews.boot();
   await orchestrator.boot();
   const app = await buildApp({ cfg, orchestrator, reviews, store, cards, budget, github, bus, saveConfig });
@@ -80,6 +85,8 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
     clearInterval(timer);
     await orchestrator.abortAll();
     await reviews.abortAll();
+    // Only now: Forseti's finishRun cleanup runs git while abortAll() is awaited. Pushes are not awaited, so kill them here.
+    killAllGit();
     await app.close();
     db.close();
   })());

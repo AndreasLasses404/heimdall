@@ -612,6 +612,26 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(callsOf('openPr')).toHaveLength(0);
   });
 
+  it('a push that fails because abortAll killed git queues no run_failed: the task stays reviewing for boot to interrupt', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((res) => { open = res; });
+    let entered = false;
+    workspaces.push = async () => { entered = true; await gate; throw new Error('git was killed: Heimdall is shutting down'); };
+    const saved = vi.spyOn(store, 'save');
+    fake.script('thor', ok('thor-1', report));
+    const id = await handOff();
+    await until(() => entered);
+
+    const shutdown = orch.abortAll();
+    open();
+    await shutdown;
+    await until(() => logs.some((l) => l.includes('push interrupted by shutdown')));
+    await new Promise((r) => setTimeout(r, 50)); // a (wrong) run_failed follow-up would have landed by now
+    expect(task(id).state).toBe('reviewing');
+    expect(saved.mock.calls.some(([, ev]) => (ev as { type?: string } | undefined)?.type === 'run_failed')).toBe(false);
+    expect(callsOf('openPr')).toHaveLength(0);
+  });
+
   it('Thor without commits → run_failed("Thor made no commits")', async () => {
     thorWork = undefined;
     fake.script('thor', ok('thor-1', report));
