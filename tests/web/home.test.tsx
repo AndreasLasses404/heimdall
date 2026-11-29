@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, within } from '@testing-library/react';
 import type { SpendSummary } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({ tasks: vi.fn(), spend: vi.fn(), reorder: vi.fn() }));
@@ -37,6 +37,20 @@ describe('Home', () => {
     expect(screen.getByText(/Today \$1\.25 \/ \$20\.00/)).toBeTruthy();
     expect(screen.queryByText(/API-equivalent/)).toBeNull();
     expect(screen.queryByText(/Billed to/)).toBeNull();
+  });
+
+  it('lays the panels out in three rows: usage, then work in flight, then all tasks', async () => {
+    api.tasks.mockResolvedValue([]);
+    api.spend.mockResolvedValue(spend({
+      rateLimits: [{ status: 'allowed', rateLimitType: 'five_hour', utilization: 0.1, resetsAt: RESETS, observedAt: '2026-11-27T10:00:00Z' }],
+    }));
+    render(<Home />);
+    await screen.findByText('Pro usage');
+    const headings = (row: string) => within(screen.getByTestId(row)).getAllByRole('heading').map((h) => h.textContent);
+    expect(headings('home-usage')).toEqual(['Usage (≈ API-equivalent, not billed)', 'Pro usage']);
+    expect(headings('home-work')).toEqual(['Running', 'Needs you', 'Queue']);
+    expect(headings('home-all')).toEqual(['All tasks']);
+    for (const row of ['home-usage', 'home-work', 'home-all']) expect(screen.getByTestId(row).classList.contains('panel-row')).toBe(true);
   });
 
   it('shows the latest Pro usage snapshot', async () => {

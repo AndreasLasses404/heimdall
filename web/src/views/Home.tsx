@@ -35,50 +35,56 @@ export function Home() {
   const apiEquivalent = spend?.auth === 'subscription';
 
   return (
-    <div>
+    <div className="home">
       {error && <p className="error">{error}</p>}
-      {spend && (
+      <div className="panel-row" data-testid="home-usage">
+        {spend && (
+          <section className="panel">
+            <h3 title={apiEquivalent ? API_EQUIVALENT_HINT : undefined}>{apiEquivalent ? 'Usage (≈ API-equivalent, not billed)' : 'Spend'}</h3>
+            {apiEquivalent && <p className="muted">Billed to: your Pro subscription, no extra charges</p>}
+            <p>
+              Today {money(spend.todayUsd, apiEquivalent)} / {money(spend.caps.dailyUsd, apiEquivalent)} &middot; Month {money(spend.monthUsd, apiEquivalent)}
+            </p>
+          </section>
+        )}
+        {spend && spend.rateLimits.length > 0 && <RateLimitPanel limits={spend.rateLimits} />}
+      </div>
+      <div className="panel-row" data-testid="home-work">
         <section className="panel">
-          <h3 title={apiEquivalent ? API_EQUIVALENT_HINT : undefined}>{apiEquivalent ? 'Usage (≈ API-equivalent, not billed)' : 'Spend'}</h3>
-          {apiEquivalent && <p className="muted">Billed to: your Pro subscription, no extra charges</p>}
-          <p>
-            Today {money(spend.todayUsd, apiEquivalent)} / {money(spend.caps.dailyUsd, apiEquivalent)} &middot; Month {money(spend.monthUsd, apiEquivalent)}
-          </p>
+          <h3>Running</h3>
+          {current.length === 0 && <p className="muted">Nothing running.</p>}
+          {current.map((t) => (
+            <div key={t.id} className="item">
+              <a href={`#/task/${t.id}`}>{taskLabel(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} apiEquivalent={apiEquivalent} />
+              <div className="last-line">{lastLine[t.id] ?? ''}</div>
+            </div>
+          ))}
         </section>
-      )}
-      {spend && spend.rateLimits.length > 0 && <RateLimitPanel limits={spend.rateLimits} />}
-      <section className="panel">
-        <h3>Running</h3>
-        {current.length === 0 && <p className="muted">Nothing running.</p>}
-        {current.map((t) => (
-          <div key={t.id} className="item">
-            <a href={`#/task/${t.id}`}>{taskLabel(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} apiEquivalent={apiEquivalent} />
-            <div className="last-line">{lastLine[t.id] ?? ''}</div>
-          </div>
-        ))}
-      </section>
-      <section className="panel">
-        <h3>Needs you</h3>
-        {needsYou.length === 0 && <p className="muted">All clear.</p>}
-        {needsYou.map((t) => (
-          <div key={t.id} className="item">
-            <a href={`#/task/${t.id}`}>{taskLabel(t)}</a> <span className="badge needs">needs you</span>{' '}
-            <span className="badge">{t.state}</span>
-          </div>
-        ))}
-      </section>
-      <section className="panel">
-        <h3>Queue</h3>
-        <QueueList queue={queueOf(tasks)} onChanged={refreshTasks} onError={setError} />
-      </section>
-      <section className="panel">
-        <h3>All tasks</h3>
-        {tasks.map((t) => (
-          <div key={t.id} className="item">
-            <a href={`#/task/${t.id}`}>{taskLabel(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} apiEquivalent={apiEquivalent} />
-          </div>
-        ))}
-      </section>
+        <section className="panel">
+          <h3>Needs you</h3>
+          {needsYou.length === 0 && <p className="muted">All clear.</p>}
+          {needsYou.map((t) => (
+            <div key={t.id} className="item">
+              <a href={`#/task/${t.id}`}>{taskLabel(t)}</a> <span className="badge needs">needs you</span>{' '}
+              <span className="badge">{t.state}</span>
+            </div>
+          ))}
+        </section>
+        <section className="panel">
+          <h3>Queue</h3>
+          <QueueList queue={queueOf(tasks)} onChanged={refreshTasks} onError={setError} />
+        </section>
+      </div>
+      <div className="panel-row" data-testid="home-all">
+        <section className="panel">
+          <h3>All tasks</h3>
+          {tasks.map((t) => (
+            <div key={t.id} className="item">
+              <a href={`#/task/${t.id}`}>{taskLabel(t)}</a> <span className="badge">{t.state}</span> <CostBadge spend={t.spend} estimated={t.spendEstimated} apiEquivalent={apiEquivalent} />
+            </div>
+          ))}
+        </section>
+      </div>
     </div>
   );
 }
