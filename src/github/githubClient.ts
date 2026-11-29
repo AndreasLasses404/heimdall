@@ -1,7 +1,16 @@
 import { Octokit } from '@octokit/rest';
+import type { MergeMethod } from '../tasks/types.ts';
 
 export type Issue = { number: number; title: string; body: string; url: string; labels: string[] };
 export type PrState = { state: 'open' | 'closed'; merged: boolean };
+
+/** A PR as GitHub reports it right now. `mergeable` is null while GitHub is still computing it. */
+export type PrDetails = {
+  state: 'open' | 'closed'; merged: boolean; draft: boolean; mergeable: boolean | null; mergeableState: string;
+  headSha: string; headRef: string; base: string; url: string; title: string;
+};
+export type { MergeMethod };
+export const MERGE_METHODS: readonly MergeMethod[] = ['squash', 'merge', 'rebase']; // in order of preference
 
 export interface GitHubClient {
   listRepos(): Promise<string[]>;
@@ -16,6 +25,11 @@ export interface GitHubClient {
   updatePrBody(repo: string, pr: number, body: string): Promise<void>;
   postReview(repo: string, pr: number, body: string): Promise<void>;
   prState(repo: string, pr: number): Promise<PrState>;
+  prDetails(repo: string, pr: number): Promise<PrDetails>;
+  /** The merge methods the repo allows, in preference order (squash, merge, rebase). */
+  allowedMergeMethods(repo: string): Promise<MergeMethod[]>;
+  /** PUT /pulls/{n}/merge. GitHub refuses (409) when the PR head is no longer `sha`. Returns the merge commit's SHA. */
+  mergePullRequest(repo: string, pr: number, args: { method: MergeMethod; sha: string }): Promise<{ sha: string }>;
   closePr(repo: string, pr: number): Promise<void>;
   deleteBranch(repo: string, branch: string): Promise<void>;
 }
@@ -115,6 +129,25 @@ export function createGitHubClient(token: string, opts: { fetch?: typeof fetch }
     async prState(repo, pr) {
       const { data } = await octokit.rest.pulls.get({ ...split(repo), pull_number: pr });
       return { state: data.state as 'open' | 'closed', merged: Boolean(data.merged) };
+    },
+    async prDetails(repo, pr) {
+      const { data } = await octokit.rest.pulls.get({ ...split(repo), pull_number: pr });
+      return {
+        state: data.state as 'open' | 'closed', merged: Boolean(data.merged), draft: Boolean(data.draft),
+        mergeable: data.mergeable ?? null, mergeableState: data.mergeable_state,
+        headSha: data.head.sha, headRef: data.head.ref, base: data.base.ref, url: data.html_url, title: data.title,
+      };
+    },
+    async allowedMergeMethods(repo) {
+      const { data } = await octokit.rest.repos.get(split(repo));
+      const allowed: Record<MergeMethod, boolean | undefined> = {
+        squash: data.allow_squash_merge, merge: data.allow_merge_commit, rebase: data.allow_rebase_merge,
+      };
+      return MERGE_METHODS.filter((m) => allowed[m]);
+    },
+    async mergePullRequest(repo, pr, args) {
+      const { data } = await octokit.rest.pulls.merge({ ...split(repo), pull_number: pr, merge_method: args.method, sha: args.sha });
+      return { sha: data.sha };
     },
     async closePr(repo, pr) {
       await octokit.rest.pulls.update({ ...split(repo), pull_number: pr, state: 'closed' });

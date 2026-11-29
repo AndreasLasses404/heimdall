@@ -170,6 +170,11 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (!RUNNING.includes(s)) return bad();
       return decide('interrupted', [{ kind: 'release_thor' }]);
 
+    // The merge itself is done by Heimdall's trusted side on the owner's request; this only records it.
+    case 'merge_done':
+      if (s !== 'approved') return bad();
+      return to({ state: 'merged' }, [{ kind: 'release_thor' }]);
+
     case 'pr_closed': {
       if (task.prNumber === undefined || TERMINAL.includes(s)) return bad();
       const effects: Effect[] = [];

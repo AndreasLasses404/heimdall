@@ -118,4 +118,52 @@ describe('githubClient', () => {
     const { client } = setup(() => ({ json: { state: 'closed', merged: true } }));
     expect(await client.prState('o/r', 4)).toEqual({ state: 'closed', merged: true });
   });
+
+  describe('merging', () => {
+    const rawPr = {
+      number: 4, state: 'open', merged: false, draft: false, mergeable: true, mergeable_state: 'clean', title: 'Add flag',
+      html_url: 'https://github.com/o/r/pull/4', head: { sha: 'a'.repeat(40), ref: 'heimdall/1-x' }, base: { ref: 'main' },
+    };
+
+    it('prDetails maps the PR fields', async () => {
+      const { client, requests } = setup(() => ({ json: rawPr }));
+      expect(await client.prDetails('o/r', 4)).toEqual({
+        state: 'open', merged: false, draft: false, mergeable: true, mergeableState: 'clean', headSha: 'a'.repeat(40),
+        headRef: 'heimdall/1-x', base: 'main', url: 'https://github.com/o/r/pull/4', title: 'Add flag',
+      });
+      expect(requests[0].method).toBe('GET');
+      expect(path(requests[0])).toBe('/repos/o/r/pulls/4');
+    });
+
+    it('prDetails reports mergeable null (still computing) as null and a missing draft as false', async () => {
+      const { draft: _draft, ...noDraft } = rawPr;
+      const { client } = setup(() => ({ json: { ...noDraft, mergeable: null, mergeable_state: 'unknown' } }));
+      expect(await client.prDetails('o/r', 4)).toMatchObject({ mergeable: null, mergeableState: 'unknown', draft: false });
+    });
+
+    it('allowedMergeMethods lists the allowed methods in the order squash, merge, rebase', async () => {
+      const { client, requests } = setup(() => ({ json: { allow_squash_merge: false, allow_merge_commit: true, allow_rebase_merge: true } }));
+      expect(await client.allowedMergeMethods('o/r')).toEqual(['merge', 'rebase']);
+      expect(path(requests[0])).toBe('/repos/o/r');
+    });
+
+    it('allowedMergeMethods is empty when the repo allows none', async () => {
+      const { client } = setup(() => ({ json: { allow_squash_merge: false, allow_merge_commit: false, allow_rebase_merge: false } }));
+      expect(await client.allowedMergeMethods('o/r')).toEqual([]);
+    });
+
+    it('mergePullRequest PUTs merge_method and sha and returns the merge commit sha', async () => {
+      const { client, requests } = setup(() => ({ json: { merged: true, sha: 'b'.repeat(40), message: 'Pull Request successfully merged' } }));
+      expect(await client.mergePullRequest('o/r', 4, { method: 'squash', sha: 'a'.repeat(40) })).toEqual({ sha: 'b'.repeat(40) });
+      expect(requests[0].method).toBe('PUT');
+      expect(path(requests[0])).toBe('/repos/o/r/pulls/4/merge');
+      expect(requests[0].body).toEqual({ merge_method: 'squash', sha: 'a'.repeat(40) });
+    });
+
+    it('mergePullRequest surfaces GitHub errors with their status', async () => {
+      const { client } = setup(() => ({ status: 409, json: { message: 'Head branch was modified. Review and try the merge again.' } }));
+      await expect(client.mergePullRequest('o/r', 4, { method: 'merge', sha: 'a'.repeat(40) }))
+        .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Head branch was modified') });
+    });
+  });
 });

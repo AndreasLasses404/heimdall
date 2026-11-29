@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { DragEvent, KeyboardEvent } from 'react';
 import type { BoardItem, Card } from '../api.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
+import { MergeButton } from './MergeButton.tsx';
 
 /** Alt+↑/↓ reorder within the column; Alt+←/→ move to the next agent. Only on the card itself, not its buttons. */
 export type CardKeys = { onKeyMove?: (direction: -1 | 1) => void; onKeyShift?: (direction: -1 | 1) => void };
@@ -29,7 +30,7 @@ export type TaskCardActions = CardKeys & {
 };
 
 /** A task in Verdandi or Urd. Draggable when the owner can move it: to the next agent, or within the queue. */
-export function TaskCard({ item, actions }: { item: BoardItem; actions?: TaskCardActions }) {
+export function TaskCard({ item, actions, onMerged }: { item: BoardItem; actions?: TaskCardActions; onMerged?: () => void }) {
   return (
     <li
       className={`board-card${item.needsYou ? ' needs-you' : ''}`} tabIndex={0} draggable={actions ? true : undefined}
@@ -43,6 +44,7 @@ export function TaskCard({ item, actions }: { item: BoardItem; actions?: TaskCar
       <div className="row">
         <span className="badge">{item.repo}</span>
         {item.needsYou && <span className="badge needs">Needs you</span>}
+        {onMerged && <MergeButton taskId={item.taskId} onMerged={onMerged} />}
       </div>
     </li>
   );

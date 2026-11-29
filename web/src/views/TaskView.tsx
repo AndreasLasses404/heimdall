@@ -8,6 +8,7 @@ import { Timeline } from '../components/Timeline.tsx';
 import { Conversation } from '../components/Conversation.tsx';
 import { DecisionPanel } from '../components/DecisionPanel.tsx';
 import { ConfirmDiscard } from '../components/ConfirmDiscard.tsx';
+import { MergeButton } from '../components/MergeButton.tsx';
 
 const RUNNING = ['refining', 'building', 'reviewing'];
 
@@ -55,6 +56,7 @@ export function TaskView({ id }: { id: string }) {
           {task.branch && <a href={`${gh}/tree/${task.branch}`} target="_blank" rel="noreferrer">{task.branch}</a>}
         </p>
         {stoppable && <button className="danger" onClick={() => act(api.stop(id))}>Stop</button>}
+        {task.state === 'approved' && <MergeButton taskId={id} onMerged={load} />}
       </section>
 
       <section className="panel">

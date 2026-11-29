@@ -16,7 +16,7 @@ import { git } from '../../src/workspace/git.ts';
 import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../../src/agents/runner.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import type { RefinedTask, SagaReply, Task, ThorReport, Verdict } from '../../src/tasks/types.ts';
-import { InvalidTransition } from '../../src/tasks/types.ts';
+import { InvalidTransition, MergeRefused } from '../../src/tasks/types.ts';
 import { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { Deps } from '../../src/orchestrator/orchestrator.ts';
 import { FakeGitHub } from '../fakes/fakeGitHub.ts';
@@ -63,6 +63,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   let bus: EventBus;
   let published: StreamEvent[];
   let logs: string[];
+  let sleeps: number[]; // delays the orchestrator asked for (it never really sleeps in tests)
   let preflightResult: { ok: true } | { ok: false; missing: string[] };
   let orch: Orchestrator;
   // Every git call Heimdall's Workspaces makes, in order.
@@ -124,6 +125,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     const deps: Deps = {
       cfg: cfg(), store, budget, github: gh, workspaces, runner: committingRunner(over.runner ?? fake), bus,
       preflight: () => preflightResult, log: (msg) => { sink.push(msg); }, ...(over.now ? { now: over.now } : {}),
+      sleep: async (ms) => { sleeps.push(ms); },
     };
     return new Orchestrator(deps);
   };
@@ -149,6 +151,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     published = [];
     bus.subscribe((ev) => { published.push(ev); });
     logs = [];
+    sleeps = [];
     thorWork = (cwd) => commitWork(cwd);
     pendingWork = new Set();
     preflightResult = { ok: true };
@@ -1004,6 +1007,192 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
       await inState(t.id, 'refinement_review');
       expect(orch.rateLimits().map((l) => [l.rateLimitType, l.status])).toEqual([['five_hour', 'rejected'], ['seven_day', 'allowed']]);
+    });
+  });
+
+  describe('merging (owner-triggered)', () => {
+    const trustedThorSha = async (id: string) => (await git(trustedDir(id), ['rev-parse', 'refs/heimdall/thor'])).stdout.trim();
+    const merges = () => callsOf('mergePullRequest');
+
+    /** A task approved by Forseti, whose PR GitHub reports at the commit Forseti reviewed. */
+    const approvedTask = async () => {
+      fake.script('thor', ok('thor-1', report)).script('forseti', ok('forseti-1', verdict('approve')));
+      const id = await handOff();
+      await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+      gh.seedPr(REPO, task(id).prNumber!, { headSha: task(id).reviewedSha });
+      return id;
+    };
+    const refused = async (id: string, reason: RegExp, statusCode = 409) => {
+      const err = await orch.merge(id).then(() => undefined, (e: unknown) => e);
+      expect(err).toBeInstanceOf(MergeRefused);
+      expect((err as MergeRefused).message).toMatch(reason);
+      expect((err as MergeRefused).statusCode).toBe(statusCode);
+      expect(merges()).toHaveLength(0);
+      expect(task(id).state).toBe('approved');
+    };
+
+    it('records the full SHA of refs/heimdall/thor when Forseti starts, and nothing merges on the happy path', async () => {
+      const id = await approvedTask();
+      expect(task(id).reviewedSha).toMatch(/^[0-9a-f]{40}$/);
+      expect(task(id).reviewedSha).toBe(await trustedThorSha(id));
+      expect((await git(root, ['ls-remote', bare, `refs/heads/${task(id).branch}`])).stdout).toContain(task(id).reviewedSha!);
+      expect(merges()).toHaveLength(0);
+    });
+
+    it('overwrites reviewedSha on every review, and fix loops never merge', async () => {
+      fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report));
+      fake.script('forseti', ok('f-1', verdict('fix'))).script('forseti', ok('f-2', verdict('approve')));
+      const id = await handOff();
+      await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 2);
+      expect(task(id).fixRound).toBe(1);
+      expect(task(id).reviewedSha).toBe(await trustedThorSha(id));
+      const commits = Number((await git(trustedDir(id), ['rev-list', '--count', 'refs/heimdall/thor'])).stdout);
+      expect(commits).toBeGreaterThanOrEqual(3); // base + Thor's work in two rounds
+      expect(merges()).toHaveLength(0);
+    });
+
+    it('merges the reviewed commit with squash, records merge_done and says so in the stream; a later poll changes nothing', async () => {
+      const id = await approvedTask();
+      const t = task(id);
+      const done = await orch.merge(id);
+      expect(done.state).toBe('merged');
+      expect(merges()).toHaveLength(1);
+      expect(merges()[0].args).toEqual([REPO, t.prNumber, { method: 'squash', sha: t.reviewedSha }]);
+      expect(store.transitions(id).at(-1)).toMatchObject({ event: 'merge_done', fromState: 'approved', toState: 'merged', payload: { method: 'squash', base: 'main' } });
+      const text = `Thor merged PR #${t.prNumber} into main (squash)`;
+      expect(published.some((e) => e.kind === 'state' && (e.payload as { message?: string }).message === text)).toBe(true);
+      await orch.pollPrs();
+      expect(task(id).state).toBe('merged');
+      expect(merges()).toHaveLength(1);
+      expect(logs).toEqual([]);
+    });
+
+    it('uses the first allowed of squash, merge, rebase', async () => {
+      const id = await approvedTask();
+      gh.allowMergeMethods(REPO, ['rebase', 'merge']);
+      await orch.merge(id);
+      expect(merges()[0].args[2]).toMatchObject({ method: 'merge' });
+    });
+
+    it('refuses when the repo allows no merge method', async () => {
+      const id = await approvedTask();
+      gh.allowMergeMethods(REPO, []);
+      await refused(id, /allows no merge method/);
+    });
+
+    it('refuses a task that is not approved', async () => {
+      const pr = await gh.openPr(REPO, { branch: 'heimdall/9-x', base: 'main', title: 'x', body: '' });
+      store.save({
+        id: 'r', repo: REPO, state: 'reviewing', source: { kind: 'prompt' }, fixRound: 0, sessions: {}, handoffCount: 1, conversation: [],
+        createdAt: 'x', updatedAt: 'x', prNumber: pr, reviewedSha: 'a'.repeat(40),
+      }, { type: 'created' });
+      await expect(orch.merge('r')).rejects.toThrow(/not approved/);
+      expect(merges()).toHaveLength(0);
+      expect(task('r').state).toBe('reviewing');
+    });
+
+    it("refuses when Forseti's latest verdict is not an approval", async () => {
+      const id = await approvedTask();
+      store.update({ ...task(id), lastVerdict: verdict('fix') });
+      await refused(id, /verdict is not an approval/);
+    });
+
+    it('refuses when the PR head moved since the review', async () => {
+      const id = await approvedTask();
+      gh.seedPr(REPO, task(id).prNumber!, { headSha: 'c'.repeat(40) });
+      await refused(id, /head moved since Forseti's review/);
+    });
+
+    it('refuses a task without a recorded reviewedSha (approved before this was tracked)', async () => {
+      const id = await approvedTask();
+      store.update({ ...task(id), reviewedSha: undefined });
+      await refused(id, /did not record which commit Forseti reviewed.*merge on GitHub/);
+    });
+
+    it.each([
+      ['dirty', /merge conflicts/],
+      ['blocked', /blocked by branch protection or required checks/],
+      ['behind', /behind main/],
+    ])('refuses mergeable state %s', async (mergeableState, reason) => {
+      const id = await approvedTask();
+      gh.seedPr(REPO, task(id).prNumber!, { mergeableState, mergeable: mergeableState === 'dirty' ? false : true });
+      await refused(id, reason);
+    });
+
+    it('refuses a draft, a closed and an already merged PR', async () => {
+      const id = await approvedTask();
+      gh.seedPr(REPO, task(id).prNumber!, { draft: true });
+      await refused(id, /is a draft/);
+      gh.seedPr(REPO, task(id).prNumber!, { draft: false });
+      gh.closePrExternally(REPO, task(id).prNumber!);
+      await refused(id, /is closed/);
+      gh.mergePr(REPO, task(id).prNumber!);
+      await refused(id, /already merged/);
+    });
+
+    it.each(['clean', 'has_hooks', 'unstable'])('merges a PR whose mergeable state is %s', async (mergeableState) => {
+      const id = await approvedTask();
+      gh.seedPr(REPO, task(id).prNumber!, { mergeableState });
+      expect((await orch.merge(id)).state).toBe('merged');
+    });
+
+    it('re-reads a PR whose mergeability is still being computed (up to 3 times, without really sleeping)', async () => {
+      const id = await approvedTask();
+      gh.seedPr(REPO, task(id).prNumber!, { nullReads: 2 });
+      expect((await orch.merge(id)).state).toBe('merged');
+      expect(sleeps).toHaveLength(2);
+      expect(callsOf('prDetails')).toHaveLength(3);
+    });
+
+    it('refuses when mergeability is still unknown after 3 re-reads', async () => {
+      const id = await approvedTask();
+      gh.seedPr(REPO, task(id).prNumber!, { nullReads: 99 });
+      await refused(id, /GitHub is still checking mergeability; try again/);
+      expect(sleeps).toHaveLength(3);
+      expect(callsOf('prDetails')).toHaveLength(4);
+    });
+
+    it('a GitHub 403 on the merge says the token needs write access, and the task stays approved', async () => {
+      const id = await approvedTask();
+      gh.failNext('mergePullRequest', Object.assign(new Error('Resource not accessible by personal access token'), { status: 403 }));
+      const err = await orch.merge(id).then(() => undefined, (e: unknown) => e);
+      expect(err).toBeInstanceOf(MergeRefused);
+      expect((err as MergeRefused).statusCode).toBe(403);
+      expect((err as MergeRefused).message).toMatch(/write access to Contents and Pull requests/);
+      expect(task(id).state).toBe('approved');
+    });
+
+    it.each([405, 409])('a GitHub %s on the merge is a 409 carrying GitHub\'s message', async (status) => {
+      const id = await approvedTask();
+      gh.failNext('mergePullRequest', Object.assign(new Error('Base branch was modified'), { status }));
+      const err = await orch.merge(id).then(() => undefined, (e: unknown) => e);
+      expect(err).toBeInstanceOf(MergeRefused);
+      expect((err as MergeRefused).statusCode).toBe(409);
+      expect((err as MergeRefused).message).toContain('Base branch was modified');
+      expect(task(id).state).toBe('approved');
+    });
+
+    it('mergePreview describes the merge and never merges', async () => {
+      const id = await approvedTask();
+      gh.seedPr(REPO, task(id).prNumber!, { mergeableState: 'unstable' });
+      const p = await orch.mergePreview(id);
+      expect(p).toMatchObject({
+        ok: true, prNumber: task(id).prNumber, title: 'Add verbose flag', base: 'main', head: task(id).branch, method: 'squash',
+        mergeableState: 'unstable', url: `https://github.com/${REPO}/pull/${task(id).prNumber}`,
+      });
+      expect(p.reason).toBeUndefined();
+      gh.seedPr(REPO, task(id).prNumber!, { mergeableState: 'blocked' });
+      expect(await orch.mergePreview(id)).toMatchObject({ ok: false, mergeableState: 'blocked', reason: expect.stringMatching(/blocked/) });
+      expect(merges()).toHaveLength(0);
+      expect(task(id).state).toBe('approved');
+    });
+
+    it('a merge racing a poll of the same PR ends merged exactly once', async () => {
+      const id = await approvedTask();
+      await Promise.all([orch.merge(id), orch.pollPrs()]);
+      await orch.pollPrs();
+      expect(task(id).state).toBe('merged');
+      expect(store.transitions(id).filter((t) => t.toState === 'merged')).toHaveLength(1);
     });
   });
 });

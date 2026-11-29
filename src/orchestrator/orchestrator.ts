@@ -13,13 +13,38 @@ import { preflight } from '../guardrails/sandbox.ts';
 import { estimateUsd } from '../budget/pricing.ts';
 import type { EventBus } from '../events/bus.ts';
 import { holdsThor, newTask, renderFindings, renderRefinedTask, transition } from '../tasks/stateMachine.ts';
-import type { Effect, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
+import { MergeRefused } from '../tasks/types.ts';
+import type { Effect, MergeMethod, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
+import { MERGE_METHODS } from '../github/githubClient.ts';
 
 export type Deps = {
   cfg: HeimdallConfig; store: TaskStore; budget: Budget; github: GitHubClient; workspaces: Workspaces;
   runner: AgentRunner; bus: EventBus; now?: () => Date; preflight?: typeof preflight;
   log?: (message: string) => void;
+  /** Waits between re-reads of a PR whose mergeability GitHub is still computing (default: a real timer). Tests inject a no-op. */
+  sleep?: (ms: number) => Promise<void>;
 };
+
+/** What the owner is shown before confirming a merge. Never merges; `reason` says why it is not ok. */
+export type MergePreview = {
+  prNumber?: number; url?: string; title?: string; base?: string; head?: string;
+  method?: MergeMethod; mergeableState?: string; ok: boolean; reason?: string;
+};
+
+// GitHub's mergeable_state values that mean the PR may be merged: unstable only has non-required checks failing or pending.
+const MERGEABLE_STATES: readonly string[] = ['clean', 'has_hooks', 'unstable'];
+const MERGEABILITY_RETRIES = 3;
+const MERGEABILITY_DELAY_MS = 1500;
+
+function mergeStateReason(state: string, base: string): string {
+  switch (state) {
+    case 'dirty': return `The PR has merge conflicts with ${base}; resolve them first`;
+    case 'blocked': return 'The merge is blocked by branch protection or required checks (a required check, review or approval is missing; Forseti\'s review does not count as an approval on GitHub)';
+    case 'behind': return `The PR branch is behind ${base}; update it first`;
+    case 'draft': return 'The PR is a draft';
+    default: return `GitHub reports the PR's mergeable state as "${state}", which Heimdall will not merge`;
+  }
+}
 
 /** The latest claude.ai subscription rate-limit info any run reported for one window, and when Heimdall saw it. */
 export type RateLimitSnapshot = SDKRateLimitInfo & { observedAt: string };
@@ -70,6 +95,7 @@ export class Orchestrator {
   private now: () => Date;
   private preflight: typeof preflight;
   private log: (message: string) => void;
+  private sleep: (ms: number) => Promise<void>;
 
   private chains = new Map<string, Promise<unknown>>();
   private runs = new Map<string, RunHandle>();
@@ -93,6 +119,7 @@ export class Orchestrator {
     this.now = deps.now ?? (() => new Date());
     this.preflight = deps.preflight ?? preflight;
     this.log = deps.log ?? ((m) => console.error(`[heimdall] ${m}`));
+    this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   // ---- public API ----
@@ -141,6 +168,83 @@ export class Orchestrator {
       this.budget.raiseTask(taskId, extraUsd);
       return this.apply(taskId, event);
     });
+  }
+
+  /** Read-only: what a merge would do and whether it would be allowed right now. Never merges. */
+  async mergePreview(taskId: string): Promise<MergePreview> {
+    return (await this.checkMerge(this.task(taskId))).preview;
+  }
+
+  /**
+   * The owner's Merge: the only place Heimdall merges. Every condition is re-checked here (the preview is never
+   * trusted), inside the task's serialization, and GitHub is asked to merge exactly the commit Forseti reviewed.
+   * Throws MergeRefused (task stays approved) when a condition fails or GitHub refuses.
+   */
+  merge(taskId: string): Promise<Task> {
+    return this.serialize(taskId, async () => {
+      const task = this.task(taskId);
+      const { preview, reviewedSha } = await this.checkMerge(task);
+      if (!preview.ok) throw new MergeRefused(preview.reason ?? 'Heimdall will not merge this PR');
+      const { prNumber, base, method } = preview as MergePreview & { prNumber: number; base: string; method: MergeMethod };
+      let merged: { sha: string };
+      try {
+        merged = await this.github.mergePullRequest(task.repo, prNumber, { method, sha: reviewedSha! });
+      } catch (e) {
+        throw this.mergeError(prNumber, e);
+      }
+      const done = await this.apply(taskId, { type: 'merge_done', sha: merged.sha, method, base });
+      this.emitHeimdall(taskId, { kind: 'state', payload: { taskId, message: `Thor merged PR #${prNumber} into ${base} (${method})` } });
+      return done;
+    });
+  }
+
+  /** The one place that decides whether a merge may happen: the preview and the merge itself both use it. */
+  private async checkMerge(task: Task): Promise<{ preview: MergePreview; reviewedSha?: string }> {
+    const preview: MergePreview = { ok: false, prNumber: task.prNumber };
+    const refuse = (reason: string) => ({ preview: { ...preview, ok: false, reason }, reviewedSha: task.reviewedSha });
+    if (task.prNumber === undefined) return refuse(`The task has no PR to merge (state: ${task.state})`);
+    let pr;
+    let method: MergeMethod | undefined;
+    try {
+      pr = await this.github.prDetails(task.repo, task.prNumber);
+      for (let i = 0; pr.mergeable === null && pr.state === 'open' && !pr.merged && i < MERGEABILITY_RETRIES; i++) {
+        await this.sleep(MERGEABILITY_DELAY_MS);
+        pr = await this.github.prDetails(task.repo, task.prNumber);
+      }
+      const allowed = await this.github.allowedMergeMethods(task.repo);
+      method = MERGE_METHODS.find((m) => allowed.includes(m));
+    } catch (e) {
+      return refuse(`Could not read PR #${task.prNumber} from GitHub: ${message(e)}`);
+    }
+    Object.assign(preview, {
+      url: pr.url, title: pr.title, base: pr.base, head: pr.headRef, method, mergeableState: pr.mergeableState,
+    });
+
+    if (task.state !== 'approved') return refuse(`The task is not approved (state: ${task.state})`);
+    if (task.lastVerdict?.verdict !== 'approve') return refuse("Forseti's latest verdict is not an approval");
+    if (!task.reviewedSha) {
+      return refuse('Heimdall did not record which commit Forseti reviewed (the task was approved before it tracked that), so it will not merge it: merge on GitHub');
+    }
+    if (pr.merged) return refuse(`PR #${task.prNumber} is already merged`);
+    if (pr.state !== 'open') return refuse(`PR #${task.prNumber} is closed`);
+    if (pr.draft) return refuse(`PR #${task.prNumber} is a draft`);
+    if (pr.headSha !== task.reviewedSha) {
+      return refuse(`The PR's head moved since Forseti's review (reviewed ${task.reviewedSha.slice(0, 7)}, now ${pr.headSha.slice(0, 7)}): merge on GitHub or have it reviewed again`);
+    }
+    if (pr.mergeable === null) return refuse('GitHub is still checking mergeability; try again');
+    if (pr.mergeable !== true || !MERGEABLE_STATES.includes(pr.mergeableState)) {
+      return refuse(mergeStateReason(pr.mergeableState, pr.base));
+    }
+    if (!method) return refuse('The repo allows no merge method (squash, merge and rebase are all disabled), so Heimdall cannot merge it');
+    return { preview: { ...preview, ok: true }, reviewedSha: task.reviewedSha };
+  }
+
+  private mergeError(prNumber: number, e: unknown): MergeRefused {
+    const status = (e as { status?: number } | null)?.status;
+    if (status === 403) {
+      return new MergeRefused(`GitHub refused the merge of PR #${prNumber} (403): the token needs write access to Contents and Pull requests on this repo`, 403);
+    }
+    return new MergeRefused(`GitHub refused to merge PR #${prNumber}${status ? ` (${status})` : ''}: ${message(e)}`);
   }
 
   async pollPrs(): Promise<void> {
@@ -328,6 +432,8 @@ export class Orchestrator {
         const cwd = await this.thorWorkspace(task);
         spec = buildThorRun(ctx(cwd, this.task(taskId)));
       } else {
+        // Remember exactly which commit Forseti reviews: the owner's Merge is allowed only while the PR is still at it.
+        this.patch(taskId, { reviewedSha: await this.workspaces.reviewedSha(taskId) });
         const review = await this.workspaces.reviewWorktree(taskId);
         cleanup = () => this.workspaces.removeReviewWorktree(taskId, review.path);
         const diff = await this.workspaces.reviewDiff(taskId);

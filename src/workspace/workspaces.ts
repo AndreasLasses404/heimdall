@@ -281,6 +281,12 @@ export class Workspaces {
     return (await this.local(trusted, ['diff', `${BASE_REF}...${THOR_REF}`])).stdout;
   }
 
+  /** The full commit SHA of Thor's imported work (refs/heimdall/thor) in the trusted clone: what Forseti reviews. */
+  async reviewedSha(taskId: string): Promise<string> {
+    const trusted = await this.requireTrusted(taskId);
+    return (await this.local(trusted, ['rev-parse', '--verify', `${THOR_REF}^{commit}`])).stdout.trim();
+  }
+
   /** A fresh worktree of Thor's imported work, unique per run, outside every other agent's reach. */
   async reviewWorktree(taskId: string): Promise<ReviewWorktree> {
     const trusted = await this.requireTrusted(taskId);

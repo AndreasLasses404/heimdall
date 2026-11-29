@@ -12,7 +12,7 @@ import type { TaskStore } from '../tasks/taskStore.ts';
 import type { Budget } from '../budget/budget.ts';
 import type { GitHubClient } from '../github/githubClient.ts';
 import type { EventBus } from '../events/bus.ts';
-import { InvalidTransition } from '../tasks/types.ts';
+import { InvalidTransition, MergeRefused } from '../tasks/types.ts';
 import { buildDialogue } from '../tasks/dialogue.ts';
 import type { Task, TaskEvent } from '../tasks/types.ts';
 import { CardInvalid, CardLinked, CardNotFound } from '../well/cardStore.ts';
@@ -113,6 +113,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.setErrorHandler((err: unknown, _req, reply) => {
     if (err instanceof BadRequest) return reply.code(400).send({ error: err.message });
     if (err instanceof InvalidTransition) return reply.code(409).send({ error: err.message });
+    if (err instanceof MergeRefused) return reply.code(err.statusCode).send({ error: err.message });
     if (err instanceof NotFound || err instanceof CardNotFound) return reply.code(404).send({ error: err.message });
     if (err instanceof CardInvalid || err instanceof InvalidCursor) return reply.code(400).send({ error: err.message });
     if (err instanceof CardLinked) return reply.code(409).send({ error: err.message });
@@ -198,6 +199,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.post<{ Params: { id: string } }>('/api/tasks/:id/stop', async (req) =>
     sendEvent(req.params.id, { type: 'owner_stop' }));
+  // Preview never merges. POST is the owner's press on Merge: the only way a PR is merged.
+  app.get<{ Params: { id: string } }>('/api/tasks/:id/merge', async (req) => {
+    need(req.params.id);
+    return orchestrator.mergePreview(req.params.id);
+  });
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/merge', async (req) => {
+    need(req.params.id);
+    return orchestrator.merge(req.params.id);
+  });
   app.post<{ Params: { id: string } }>('/api/tasks/:id/budget', async (req) => {
     const b = parse(extraUsd, req.body);
     need(req.params.id);

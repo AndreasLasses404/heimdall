@@ -297,6 +297,22 @@ describe('transition table', () => {
   it('pr_closed without prNumber throws', () => {
     expect(() => run(base('reviewing'), { type: 'pr_closed', merged: true })).toThrow(InvalidTransition);
   });
+
+  it('merge_done in approved → merged with only release_thor (no effect merges)', () => {
+    const r = run(base('approved', { prNumber: 7 }), { type: 'merge_done', sha: 'abc', method: 'squash' });
+    expect(r.task.state).toBe('merged');
+    expect(r.task.updatedAt).toBe(LATER);
+    expect(kinds(r)).toEqual(['release_thor']);
+  });
+  it.each([
+    'refining', 'refinement_review', 'queued', 'building', 'reviewing', 'awaiting_decision', 'paused_budget', 'merged', 'closed', 'discarded',
+  ] as const)('merge_done in %s throws', (state) => {
+    expect(() => run(base(state, { prNumber: 7 }), { type: 'merge_done', sha: 'abc', method: 'merge' })).toThrow(InvalidTransition);
+  });
+  it('a merged task takes no pr_closed after merge_done', () => {
+    const merged = run(base('approved', { prNumber: 7 }), { type: 'merge_done', sha: 'abc', method: 'rebase' }).task;
+    expect(() => run(merged, { type: 'pr_closed', merged: true })).toThrow(InvalidTransition);
+  });
 });
 
 describe('scenarios', () => {

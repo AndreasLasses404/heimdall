@@ -9,7 +9,7 @@ import { TaskStore } from '../../src/tasks/taskStore.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import { Budget } from '../../src/budget/budget.ts';
 import { EventBus } from '../../src/events/bus.ts';
-import { InvalidTransition } from '../../src/tasks/types.ts';
+import { InvalidTransition, MergeRefused } from '../../src/tasks/types.ts';
 import type { Task, TaskEvent } from '../../src/tasks/types.ts';
 import type { Orchestrator } from '../../src/orchestrator/orchestrator.ts';
 import type { GitHubClient } from '../../src/github/githubClient.ts';
@@ -33,6 +33,8 @@ describe('http api', () => {
   let bus: EventBus;
   let cfg: HeimdallConfig;
   let sent: Array<{ id: string; event: TaskEvent }>;
+  let merged: string[];
+  let previews: string[];
   let saved: HeimdallConfig[];
   let failWith: Error | undefined;
   let rateLimits: Array<Record<string, unknown>>;
@@ -42,7 +44,7 @@ describe('http api', () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-app-'));
     store = new TaskStore(openDb(join(dir, 'h.db')));
     bus = new EventBus();
-    sent = []; saved = []; failWith = undefined; rateLimits = []; env = {};
+    sent = []; merged = []; previews = []; saved = []; failWith = undefined; rateLimits = []; env = {};
     cfg = {
       home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription', anthropicApiKey: 'sk-SECRET', repos: ['o/r'],
       agents: {
@@ -61,6 +63,12 @@ describe('http api', () => {
         return store.get(id)!;
       },
       raiseBudget: async (id: string) => store.get(id)!,
+      mergePreview: async (id: string) => { previews.push(id); return { prNumber: 7, ok: true, method: 'squash', base: 'main' }; },
+      merge: async (id: string) => {
+        if (failWith) throw failWith;
+        merged.push(id);
+        return store.get(id)!;
+      },
       rateLimits: () => rateLimits,
     } as unknown as Orchestrator;
     const github = {
@@ -80,6 +88,39 @@ describe('http api', () => {
     expect(ok.json().id).toBe('new');
     const other = await app.inject({ method: 'POST', url: '/api/tasks', headers: HOST, payload: { repo: 'evil/r', prompt: 'x' } });
     expect(other.statusCode).toBe(400);
+  });
+
+  it('GET /merge returns the orchestrator preview without merging; unknown task is 404', async () => {
+    store.insert(mkTask('t1', 'approved', { prNumber: 7 }));
+    const r = await app.inject({ method: 'GET', url: '/api/tasks/t1/merge', headers: HOST });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ prNumber: 7, ok: true, method: 'squash', base: 'main' });
+    expect(previews).toEqual(['t1']);
+    expect(merged).toEqual([]);
+    expect((await app.inject({ method: 'GET', url: '/api/tasks/nope/merge', headers: HOST })).statusCode).toBe(404);
+  });
+
+  it('POST /merge merges through the orchestrator; unknown task is 404', async () => {
+    store.insert(mkTask('t1', 'approved', { prNumber: 7 }));
+    const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/merge', headers: HOST });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().id).toBe('t1');
+    expect(merged).toEqual(['t1']);
+    expect((await app.inject({ method: 'POST', url: '/api/tasks/nope/merge', headers: HOST })).statusCode).toBe(404);
+    expect(merged).toEqual(['t1']);
+  });
+
+  it('POST /merge answers a refusal with 409 and its reason, and a token problem with 403', async () => {
+    store.insert(mkTask('t1', 'approved'));
+    failWith = new MergeRefused("The PR's head moved since Forseti's review");
+    const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/merge', headers: HOST });
+    expect(r.statusCode).toBe(409);
+    expect(r.json()).toEqual({ error: "The PR's head moved since Forseti's review" });
+    failWith = new MergeRefused('the token needs write access to Contents and Pull requests', 403);
+    const forbidden = await app.inject({ method: 'POST', url: '/api/tasks/t1/merge', headers: HOST });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json().error).toContain('Contents and Pull requests');
+    expect(merged).toEqual([]);
   });
 
   it('invalid transition returns 409 and unknown task 404', async () => {

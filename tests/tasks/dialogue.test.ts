@@ -155,6 +155,16 @@ describe('buildDialogue', () => {
     expect(out[3]).toMatchObject({ body: 'ship it', tone: 'ok' });
   });
 
+  it('merge_done is Thor merging: an ok entry naming the PR, the base and the method', () => {
+    const [e] = buildDialogue(mk({ state: 'merged', prNumber: 7 }), [
+      tr('merge_done', { type: 'merge_done', sha: 'abcdef1234567', method: 'squash', base: 'main' }),
+    ]);
+    expect(e).toMatchObject({ from: 'thor', kind: 'merge_done', tone: 'ok' });
+    expect(e!.title).toContain('#7');
+    expect(e!.title).toContain('main');
+    expect(e!.title).toContain('squash');
+  });
+
   it('the fallback goes to the last payload-less row even when a later row has a payload', () => {
     const out = buildDialogue(mk({ lastReport: report }), [
       tr('thor_finished'), tr('thor_finished', { type: 'thor_finished', report: { ...report, summary: 'second' } }),

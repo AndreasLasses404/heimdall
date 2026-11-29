@@ -6,7 +6,7 @@ A local agent orchestrator. Heimdall is deterministic code (not an LLM) that coo
 - **Thor** implements it (up to 3 sub-agents per run) and pushes a `heimdall/<issue>-<slug>` branch and PR.
 - **Forseti** reviews the PR and posts a COMMENT review with a verdict.
 
-Nobody merges except you. Heimdall never force-pushes and never pushes a default branch.
+Nothing is merged unless you press Merge and confirm: Heimdall merges a PR only on that press, and only if Forseti approved it, GitHub reports it mergeable and it is still at the commit Forseti reviewed. Heimdall never force-pushes and never pushes a default branch.
 
 ## Prerequisites
 
@@ -28,7 +28,9 @@ Create a **fine-grained personal access token** with exactly these permissions, 
 | Issues | Read and write |
 | Metadata | Read |
 
-Recommended: enable branch protection on each repo's default branch (require a PR, no force pushes) so only you can merge.
+The Merge button uses these same permissions (Contents and Pull requests, both write); nothing more is needed. Heimdall picks the first merge method the repo allows (squash, merge, rebase).
+
+Recommended: enable branch protection on each repo's default branch (require a PR, no force pushes) so nothing lands without you. Note that Forseti's review is a COMMENT review, which GitHub does not count as an approval, and you cannot approve your own PR: a rule requiring approving reviews will make GitHub report the PR as blocked, so Heimdall will refuse to merge it (merge it on GitHub instead, or drop that rule). Required status checks work as usual: Heimdall merges only when GitHub reports the PR `clean`, `has_hooks` or `unstable` (only non-required checks failing or pending).
 
 The token never enters an agent's environment or any repo an agent can write. Per task, Heimdall keeps its own clone under `~/.heimdall/trusted/<task>`, which no agent can write; Heimdall never runs git as itself against Thor's workspace: his HEAD leaves it only as a bundle that git writes from inside a bubblewrap jail that sees nothing but the workspace (no network, no home, no other repos). The bundle is checked in a throwaway quarantine repo (size cap 500 MB, 2-minute timeout), and only an accepted commit reaches the trusted clone. Pushes, diffs and Forseti's review worktree come only from there. Heimdall's own git ignores your `~/.gitconfig` and the system config.
 
