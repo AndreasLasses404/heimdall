@@ -122,7 +122,7 @@ any running state ─owner: stop─▶ stopped
   - `re_refine` → always `awaiting_decision` immediately, without waiting for the cap.
   - `approve` → `approved`; dashboard notifies the owner the PR is ready for review/merge.
 - **Back to Saga after a PR exists** (owner's decision): the branch, PR and workspace are **kept**. Saga resumes her conversation with the owner, seeded with Forseti's findings. On re-handoff, the new refined task is posted as a **new comment** on the issue (and noted on the PR), Thor continues on the same branch/PR with the revised task — reusing or reverting earlier commits as he judges — and the fix-round counter **resets to 0**.
-- **Discard** closes the PR, deletes the remote branch and the local workspace, and labels the issue (e.g. `heimdall:abandoned`) instead of closing it, so history is kept.
+- **Discard** closes the PR, deletes the remote branch and the local workspace, and — only if the task was handed off to Thor at least once — labels the issue (e.g. `heimdall:abandoned`) instead of closing it, so history is kept. Discarding during the first refinement leaves the issue untouched. The label is never removed.
 
 ## 7. GitHub integration
 
