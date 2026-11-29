@@ -34,9 +34,10 @@ main { max-width: 960px; width: 100%; margin: 0 auto; padding: var(--council-h) 
   background: var(--panel); border-right: 1px solid var(--border);
 }
 .sidebar::after { content: ""; position: absolute; top: 0; bottom: 0; right: -3px; width: 3px; background: var(--bifrost); opacity: .85; }
-.sidebar nav { display: flex; flex-direction: column; gap: 4px; }
-.sidebar nav a { display: block; padding: 6px 10px; border-radius: 4px; font-family: var(--serif); font-size: 16px; text-decoration: none; color: var(--muted); letter-spacing: .03em; }
-.sidebar nav a:hover, .sidebar nav a[aria-current=page] { color: var(--accent); }
+.sidebar nav { display: flex; flex: 1; flex-direction: column; gap: 10px; }
+.sidebar nav a { display: block; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); font-family: var(--serif); font-size: 16px; text-decoration: none; color: var(--muted); letter-spacing: .03em; }
+.sidebar nav a:hover, .sidebar nav a[aria-current=page] { color: var(--accent); border-color: var(--accent); }
+.sidebar nav .nav-bottom { margin-top: auto; }
 .sidebar nav a[aria-current=page] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .nav-label { display: block; }
 .nav-job { display: block; font-family: system-ui, sans-serif; font-size: 12px; letter-spacing: 0; color: var(--muted); }
@@ -45,6 +46,7 @@ main { max-width: 960px; width: 100%; margin: 0 auto; padding: var(--council-h) 
   .sidebar { position: relative; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--border); padding-right: 110px; }
   .sidebar::after { top: auto; left: 0; right: 0; bottom: -3px; width: auto; height: 3px; }
   .sidebar nav { flex-direction: row; flex-wrap: wrap; }
+  .sidebar nav .nav-bottom { margin-top: 0; }
 }
 .brand { display: flex; align-items: center; gap: 8px; font-family: var(--serif); font-size: 20px; font-weight: 700; letter-spacing: .08em; text-decoration: none; color: var(--fg); }
 .brand .rune { font-family: var(--runic); color: var(--rune); font-size: 22px; }

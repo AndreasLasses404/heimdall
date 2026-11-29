@@ -20,14 +20,14 @@ function useHash(): string {
 
 type Route = 'home' | 'well' | 'new' | 'thor' | 'forseti' | 'settings' | 'task';
 
-/** The sidebar, top to bottom. Each agent says its job in a few words. */
-const NAV: Array<{ route: Route; href: string; label: string; job?: string }> = [
+/** The sidebar, top to bottom. Each agent says its job in a few words; Settings sits apart at the bottom. */
+const NAV: Array<{ route: Route; href: string; label: string; job?: string; bottom?: boolean }> = [
   { route: 'home', href: '#/', label: 'Home' },
   { route: 'well', href: '#/well', label: "Urd's Well" },
   { route: 'new', href: '#/new', label: 'Saga', job: 'Refines tasks' },
   { route: 'thor', href: '#/thor', label: 'Thor', job: 'Writes the code' },
   { route: 'forseti', href: '#/forseti', label: 'Forseti', job: 'Reviews PRs' },
-  { route: 'settings', href: '#/settings', label: 'Settings' },
+  { route: 'settings', href: '#/settings', label: 'Settings', bottom: true },
 ];
 
 const COUNCIL_KEY = 'heimdall.council.open';
@@ -65,7 +65,7 @@ export function App() {
         <a href="#/" className="brand"><span className="rune" aria-hidden="true">ᚺ</span>Heimdall</a>
         <nav>
           {NAV.map((n) => (
-            <a key={n.route} href={n.href} aria-current={current(n.route)}
+            <a key={n.route} href={n.href} aria-current={current(n.route)} className={n.bottom ? 'nav-bottom' : undefined}
               {...(n.job ? { 'aria-label': n.label, 'aria-describedby': `nav-job-${n.route}` } : {})}>
               <span className="nav-label">{n.label}</span>
               {n.job && <small id={`nav-job-${n.route}`} className="nav-job">{n.job}</small>}

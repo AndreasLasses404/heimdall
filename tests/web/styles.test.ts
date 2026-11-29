@@ -22,6 +22,13 @@ describe('styles', () => {
     expect(Number(/z-index:\s*(\d+)/.exec(t ?? '')?.[1])).toBeGreaterThan(Number(/z-index:\s*(\d+)/.exec(rule('.drawer') ?? '')?.[1]));
   });
 
+  it('outlines each sidebar link as a button, spaces them, and pushes Settings to the bottom', () => {
+    expect(rule('.sidebar nav a')).toMatch(/border:\s*1px solid/);
+    expect(rule('.sidebar nav')).toMatch(/gap:\s*1\dpx/);
+    expect(rule('.sidebar nav .nav-bottom')).toMatch(/margin-top:\s*auto/);
+    expect(rule('.sidebar nav')).toMatch(/flex:\s*1/);
+  });
+
   it('has no backdrop rule: the drawer is non-modal', () => {
     expect(css).not.toContain('drawer-backdrop');
   });

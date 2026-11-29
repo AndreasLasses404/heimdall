@@ -55,6 +55,12 @@ describe('App navigation', () => {
     expect(within(sidebar).getByRole('link', { name: 'Heimdall' })).toBeTruthy();
   });
 
+  it('Nav_SettingsSitsAtTheBottomOnItsOwn', () => {
+    render(<App />);
+    expect(screen.getByRole('link', { name: 'Settings' }).classList.contains('nav-bottom')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Forseti' }).classList.contains('nav-bottom')).toBe(false);
+  });
+
   it('Nav_EachAgentHasAShortJobDescription', () => {
     render(<App />);
     const desc = (name: string) => {
