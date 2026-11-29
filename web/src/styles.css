@@ -66,7 +66,14 @@ main { max-width: 960px; width: 100%; margin: 0 auto; padding: var(--council-h) 
 .badge { display: inline-block; padding: 0 8px; border-radius: 3px; border: 1px solid var(--border); font-size: 12px; letter-spacing: .02em; }
 .badge.needs, .badge.cost.warn { border-color: var(--warn); color: var(--warn); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-.agent-name { width: 70px; font-family: var(--serif); }
+.agent-name { font-family: var(--serif); font-weight: 700; }
+/* Settings: a title, a short description, then the control. */
+.setting { margin: 0 0 14px; }
+.setting-title { margin: 0; font-weight: 600; }
+.setting-help { margin: 2px 0 6px; font-size: 13px; max-width: 640px; }
+.setting > input:not([type=checkbox]), .setting > select { display: block; width: 100%; max-width: 420px; }
+.agent-settings { border: 1px solid var(--border); border-radius: 4px; padding: 10px 14px 0; margin: 0 0 12px; }
+.agent-settings legend { padding: 0 6px; }
 label { display: block; margin: 8px 0; }
 label.check { margin: 2px 0; }
 input, select, textarea, button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 5px 10px; }

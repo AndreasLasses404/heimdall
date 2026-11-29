@@ -1,0 +1,29 @@
+import type { ReactNode } from 'react';
+
+/** The props that tie a control to its setting's title and description. */
+export type SettingControl = { id: string; 'aria-describedby': string };
+
+/** One setting: a title, a short description, and the control, which renders with the given ids. */
+export function Setting({ id, title, help, children }: {
+  id: string; title: string; help: string; children: (control: SettingControl) => ReactNode;
+}) {
+  const helpId = `${id}-help`;
+  return (
+    <div className="setting">
+      <label htmlFor={id} className="setting-title">{title}</label>
+      <p id={helpId} className="setting-help muted">{help}</p>
+      {children({ id, 'aria-describedby': helpId })}
+    </div>
+  );
+}
+
+/** A panel of settings with a title and a description for the group as a whole. */
+export function SettingGroup({ id, title, help, children }: { id: string; title: string; help: string; children: ReactNode }) {
+  return (
+    <section className="panel" role="group" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}>
+      <h3 id={`${id}-title`}>{title}</h3>
+      <p id={`${id}-help`} className="setting-help muted">{help}</p>
+      {children}
+    </section>
+  );
+}

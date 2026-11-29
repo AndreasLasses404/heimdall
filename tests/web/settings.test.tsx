@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import type { Settings as S } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({ settings: vi.fn(), githubRepos: vi.fn(), saveSettings: vi.fn() }));
@@ -50,5 +50,47 @@ describe('Settings', () => {
     expect(await screen.findByText('Saved.')).toBeTruthy();
     expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ auth: 'apiKey' }));
     expect(api.saveSettings.mock.calls[0]![0]).not.toHaveProperty('anthropicApiKey');
+  });
+
+  describe('explains every setting', () => {
+    const help = (control: HTMLElement) => {
+      const id = control.getAttribute('aria-describedby');
+      return id ? document.getElementById(id)?.textContent ?? '' : '';
+    };
+
+    it('gives each top-level setting a title and a short description', async () => {
+      render(<Settings />);
+      await screen.findByLabelText('Agent authentication');
+      for (const title of ['Agent authentication', 'GitHub token', 'Per task', 'Per day', 'Default allowed domains']) {
+        expect(help(screen.getByLabelText(title)), title).not.toBe('');
+      }
+      expect(help(screen.getByLabelText('Agent authentication'))).toMatch(/no extra charges/);
+      expect(help(screen.getByLabelText('Per task'))).toMatch(/not a bill/);
+      // Section-level settings carry their description too.
+      expect(screen.getByRole('group', { name: 'Repos' }).getAttribute('aria-describedby')).toBeTruthy();
+      expect(help(screen.getByRole('group', { name: 'Repos' }))).toMatch(/token/);
+    });
+
+    it('groups each agent under its name and job, with Model, Effort and Max turns explained', async () => {
+      render(<Settings />);
+      const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
+      for (const title of ['Model', 'Effort', 'Max turns']) expect(help(within(thor).getByLabelText(title)), title).not.toBe('');
+      expect((within(thor).getByLabelText('Max turns') as HTMLInputElement).value).toBe('200');
+      // The help shows each agent's real default.
+      expect(help(within(thor).getByLabelText('Max turns'))).toMatch(/Default 200/);
+      const saga = screen.getByRole('group', { name: 'Saga — Refines tasks' });
+      expect(help(within(saga).getByLabelText('Max turns'))).toMatch(/Default 30/);
+      expect(screen.getByRole('group', { name: 'Forseti — Reviews PRs' })).toBeTruthy();
+    });
+
+    it('still saves an edited agent setting', async () => {
+      api.saveSettings.mockResolvedValue({ ...cfg, restartRequired: false });
+      render(<Settings />);
+      const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
+      fireEvent.change(within(thor).getByLabelText('Max turns'), { target: { value: '150' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+      await screen.findByText('Saved.');
+      expect(api.saveSettings.mock.calls[0]![0].agents.thor.maxTurns).toBe(150);
+    });
   });
 });

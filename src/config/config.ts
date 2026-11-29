@@ -2,11 +2,12 @@ import { readFileSync, writeFileSync, statSync, mkdirSync, chmodSync, existsSync
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
+import { DEFAULT_AGENTS, DEFAULT_ALLOWED_DOMAINS, DEFAULT_BUDGETS } from './defaults.ts';
+import type { AgentName, AgentSettings } from './defaults.ts';
 
-export type AgentName = 'saga' | 'thor' | 'forseti';
+export type { AgentName, AgentSettings } from './defaults.ts';
 export const AUTH_MODES = ['subscription', 'apiKey'] as const;
 export type AuthMode = (typeof AUTH_MODES)[number];
-export type AgentSettings = { model: string; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; maxTurns: number };
 export type HeimdallConfig = {
   home: string;
   port: number;
@@ -39,23 +40,14 @@ const fileSchema = z.object({
   }).partial().optional(),
 });
 
-const MODEL = 'claude-opus-5-5';
-
 function defaults() {
   return {
     port: 4321,
     auth: 'subscription' as AuthMode,
-    agents: {
-      saga: { model: MODEL, effort: 'high', maxTurns: 30 },
-      thor: { model: MODEL, effort: 'high', maxTurns: 200 },
-      forseti: { model: MODEL, effort: 'high', maxTurns: 60 },
-    } as Record<AgentName, AgentSettings>,
-    budgets: { taskUsd: 5, dailyUsd: 20 },
+    agents: structuredClone(DEFAULT_AGENTS) as Record<AgentName, AgentSettings>,
+    budgets: { ...DEFAULT_BUDGETS },
     network: {
-      defaultAllowedDomains: [
-        'registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org',
-        'proxy.golang.org', 'crates.io', 'static.crates.io',
-      ],
+      defaultAllowedDomains: [...DEFAULT_ALLOWED_DOMAINS],
       perRepo: {} as Record<string, string[]>,
     },
   };

@@ -7,6 +7,7 @@ import { NewTask } from './views/NewTask.tsx';
 import { TaskView } from './views/TaskView.tsx';
 import { Settings } from './views/Settings.tsx';
 import { UrdsWell } from './views/UrdsWell.tsx';
+import { AGENTS } from './agents.ts';
 
 function useHash(): string {
   const [hash, setHash] = useState(location.hash || '#/');
@@ -24,9 +25,9 @@ type Route = 'home' | 'well' | 'new' | 'thor' | 'forseti' | 'settings' | 'task';
 const NAV: Array<{ route: Route; href: string; label: string; job?: string; bottom?: boolean }> = [
   { route: 'home', href: '#/', label: 'Home' },
   { route: 'well', href: '#/well', label: "Urd's Well" },
-  { route: 'new', href: '#/new', label: 'Saga', job: 'Refines tasks' },
-  { route: 'thor', href: '#/thor', label: 'Thor', job: 'Writes the code' },
-  { route: 'forseti', href: '#/forseti', label: 'Forseti', job: 'Reviews PRs' },
+  { route: 'new', href: '#/new', label: AGENTS.saga.name, job: AGENTS.saga.job },
+  { route: 'thor', href: '#/thor', label: AGENTS.thor.name, job: AGENTS.thor.job },
+  { route: 'forseti', href: '#/forseti', label: AGENTS.forseti.name, job: AGENTS.forseti.job },
   { route: 'settings', href: '#/settings', label: 'Settings', bottom: true },
 ];
 
