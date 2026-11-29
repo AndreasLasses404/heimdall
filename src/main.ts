@@ -15,6 +15,8 @@ import { EventBus } from './events/bus.ts';
 import { Orchestrator } from './orchestrator/orchestrator.ts';
 import { buildApp } from './server/app.ts';
 import { CardStore } from './well/cardStore.ts';
+import { PrReviewStore } from './reviews/prReviewStore.ts';
+import { PrReviews } from './reviews/prReviews.ts';
 import { preflight } from './guardrails/sandbox.ts';
 import { claudeLoginPresent } from './agents/claudeLogin.ts';
 
@@ -31,6 +33,7 @@ export type StartOverrides = {
 export type Heimdall = {
   app: Awaited<ReturnType<typeof buildApp>>;
   orchestrator: Orchestrator;
+  reviews: PrReviews;
   store: TaskStore;
   budget: Budget;
   url: string;
@@ -57,8 +60,10 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
     log('warning: no Claude Code login found (~/.claude/.credentials.json). Agents authenticate with your Claude subscription: run `claude` once and log in, then start a task.');
   }
 
+  const reviews = new PrReviews({ cfg, store, reviews: new PrReviewStore(db), budget, github, workspaces, runner, bus, log });
+  reviews.boot();
   await orchestrator.boot();
-  const app = await buildApp({ cfg, orchestrator, store, cards, budget, github, bus, saveConfig });
+  const app = await buildApp({ cfg, orchestrator, reviews, store, cards, budget, github, bus, saveConfig });
   await app.listen({ host: '127.0.0.1', port: cfg.port });
   // With port 0 the bound port differs; the Host guard reads cfg.port, so sync it.
   cfg.port = (app.server.address() as AddressInfo).port;
@@ -74,10 +79,11 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const stop = () => (stopped ??= (async () => {
     clearInterval(timer);
     await orchestrator.abortAll();
+    await reviews.abortAll();
     await app.close();
     db.close();
   })());
-  return { app, orchestrator, store, budget, url, stop };
+  return { app, orchestrator, reviews, store, budget, url, stop };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -1,13 +1,19 @@
 import type { Task, TaskEvent, TransitionWithPayload } from '../../src/tasks/types.ts';
 import type { DialogueEntry } from '../../src/tasks/dialogue.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
-import type { Issue } from '../../src/github/githubClient.ts';
+import type { Issue, OpenPr } from '../../src/github/githubClient.ts';
+import type { PrReview } from '../../src/reviews/prReviewStore.ts';
 import type { AuthMode, HeimdallConfig } from '../../src/config/config.ts';
 import type { MergePreview, RateLimitSnapshot } from '../../src/orchestrator/orchestrator.ts';
 import type { Card } from '../../src/well/types.ts';
 import type { Board, BoardItem, BoardQuery } from '../../src/well/board.ts';
 
-export type TaskWithSpend = Task & { spend: number; spendEstimated?: boolean };
+export type ReviewWithSpend = PrReview & { spend: number; spendEstimated?: boolean };
+/** The latest standalone review of a PR, as the PR list summarises it. */
+export type PrReviewSummary = Pick<PrReview, 'id' | 'state' | 'verdict' | 'reviewedSha'>;
+/** An open PR from /api/repos/:owner/:name/pulls. `taskId`/`heimdall`: it belongs to a Heimdall task. */
+export type PullRequest = Omit<OpenPr, 'body'> & { taskId?: string; heimdall?: boolean; review?: PrReviewSummary };
+export type TaskWithSpend =Task & { spend: number; spendEstimated?: boolean };
 export type Transition = TransitionWithPayload;
 export type TaskDetail = TaskWithSpend & { transitions: Transition[] };
 export type SpendSummary = {
@@ -63,6 +69,13 @@ export const api = {
   reorder: (taskIds: string[]) => call<Task[]>('POST', '/api/queue/reorder', { taskIds }),
   spend: () => call<SpendSummary>('GET', '/api/spend'),
   raiseDaily: (extraUsd: number) => call<SpendSummary>('POST', '/api/spend/raise-daily', { extraUsd }),
+  // Open PRs of a configured repo, and read-only standalone Forseti reviews of them.
+  pulls: (repo: string) => call<PullRequest[]>('GET', `/api/repos/${repo.split('/').map(enc).join('/')}/pulls`),
+  reviews: () => call<ReviewWithSpend[]>('GET', '/api/reviews'),
+  review: (id: string) => call<ReviewWithSpend>('GET', `/api/reviews/${enc(id)}`),
+  reviewStream: (id: string) => call<StreamEvent[]>('GET', `/api/reviews/${enc(id)}/stream`),
+  startReview: (repo: string, prNumber: number) => call<ReviewWithSpend>('POST', '/api/reviews', { repo, prNumber }),
+  stopReview: (id: string) => call<ReviewWithSpend>('POST', `/api/reviews/${enc(id)}/stop`, {}),
   settings: () => call<Settings>('GET', '/api/settings'),
   saveSettings: (s: SettingsUpdate) => call<Settings>('PUT', '/api/settings', s),
 };

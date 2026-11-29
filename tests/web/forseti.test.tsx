@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, within } from '@testing-library/react';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { render, screen, cleanup, within, fireEvent, waitFor } from '@testing-library/react';
 import { mkTask } from './helpers.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 
-const api = vi.hoisted(() => ({ tasks: vi.fn(), stream: vi.fn() }));
+const api = vi.hoisted(() => ({
+  tasks: vi.fn(), stream: vi.fn(), repos: vi.fn(), pulls: vi.fn(), reviews: vi.fn(), review: vi.fn(), reviewStream: vi.fn(),
+  startReview: vi.fn(), stopReview: vi.fn(), spend: vi.fn(),
+}));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({ ...(await orig<typeof import('../../web/src/ws.ts')>()), useEventStream: () => {} }));
 const { Forseti } = await import('../../web/src/views/Forseti.tsx');
@@ -13,6 +16,12 @@ const ev = (agent: StreamEvent['agent'], text: string): StreamEvent =>
   ({ taskId: 'r1', runId: `r-${agent}`, agent, seq: 1, ts: 'x', kind: 'text', payload: { text } });
 
 describe('Forseti page', () => {
+  beforeEach(() => {
+    api.repos.mockResolvedValue(['o/r']);
+    api.pulls.mockResolvedValue([]);
+    api.reviews.mockResolvedValue([]);
+    api.reviewStream.mockResolvedValue([]);
+  });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
   it('shows plain empty states', async () => {
@@ -52,5 +61,73 @@ describe('Forseti page', () => {
     expect(within(sec).getByText('No findings')).toBeTruthy();
     expect(within(sec).getByText('fix round 1/2')).toBeTruthy();
     expect(within(sec).getByRole('link', { name: 'PR #8' }).getAttribute('href')).toBe('https://github.com/o/r/pull/8');
+  });
+
+  describe('Pull requests section', () => {
+    const SHA = 'a'.repeat(40);
+    const pr = (number: number, extra: Record<string, unknown> = {}) => ({
+      number, title: `Title ${number}`, author: `user${number}`, url: `https://github.com/o/r/pull/${number}`,
+      headRef: `b${number}`, headSha: SHA, base: 'main', draft: false, isFork: false, ...extra,
+    });
+
+    it('lists open PRs with badges; Review is shown, and hidden for Heimdall task PRs which link to the task', async () => {
+      api.tasks.mockResolvedValue([]);
+      api.pulls.mockResolvedValue([
+        pr(1, { draft: true, isFork: true }),
+        pr(2, { taskId: 't-9' }),
+        pr(3, { review: { id: 'rv1', state: 'done', verdict: { verdict: 'fix', summary: 's', findings: [] }, reviewedSha: SHA } }),
+        pr(4, { review: { id: 'rv2', state: 'done', verdict: { verdict: 'approve', summary: 's', findings: [] }, reviewedSha: 'b'.repeat(40) } }),
+      ]);
+      render(<Forseti />);
+      const sec = (await screen.findByRole('heading', { name: 'Pull requests' })).closest('section')!;
+      await within(sec).findByText(/Title 1/);
+      expect(api.pulls).toHaveBeenCalledWith('o/r');
+      const items = Array.from(sec.querySelectorAll('.item')) as HTMLElement[];
+      expect(items).toHaveLength(4);
+      expect(within(items[0]!).getByText('draft')).toBeTruthy();
+      expect(within(items[0]!).getByText('fork')).toBeTruthy();
+      expect(within(items[0]!).getByText('user1', { exact: false })).toBeTruthy();
+      expect(within(items[0]!).getByRole('button', { name: 'Review' })).toBeTruthy();
+      expect(within(items[1]!).queryByRole('button', { name: 'Review' })).toBeNull();
+      expect(within(items[1]!).getByRole('link', { name: 'Heimdall task' }).getAttribute('href')).toBe('#/task/t-9');
+      expect(within(items[2]!).getByText('fix').className).toContain('verdict-fix');
+      expect(within(items[2]!).queryByText('head moved')).toBeNull();
+      expect(within(items[3]!).getByText('approve')).toBeTruthy();
+      expect(within(items[3]!).getByText('head moved')).toBeTruthy();
+      expect(within(items[3]!).getByRole('button', { name: 'Review' })).toBeTruthy();
+    });
+
+    it('starts a review and shows its live output', async () => {
+      api.tasks.mockResolvedValue([]);
+      api.pulls.mockResolvedValue([pr(5)]);
+      api.startReview.mockResolvedValue({ id: 'rv9', repo: 'o/r', prNumber: 5, state: 'running' });
+      api.review.mockResolvedValue({ id: 'rv9', state: 'running' });
+      api.reviewStream.mockResolvedValue([{ taskId: 'rv9', runId: 'x', agent: 'forseti', seq: 1, ts: 'x', kind: 'text', payload: { text: 'reading the PR' } }]);
+      render(<Forseti />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+      expect(await screen.findByText('reading the PR')).toBeTruthy();
+      expect(api.startReview).toHaveBeenCalledWith('o/r', 5);
+      await waitFor(() => expect((screen.getByRole('button', { name: 'Review' }) as HTMLButtonElement).disabled).toBe(true));
+    });
+
+    it('shows a refusal from the server', async () => {
+      api.tasks.mockResolvedValue([]);
+      api.pulls.mockResolvedValue([pr(6)]);
+      api.startReview.mockRejectedValue(new Error('Another PR review is already running'));
+      render(<Forseti />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+      expect(await screen.findByText('Another PR review is already running')).toBeTruthy();
+    });
+  });
+
+  it('links recent PR reviews to their detail page', async () => {
+    api.tasks.mockResolvedValue([]);
+    api.reviews.mockResolvedValue([{
+      id: 'rv1', repo: 'o/r', prNumber: 3, title: 'Fix it', state: 'done',
+      verdict: { verdict: 'approve', summary: 'All good', findings: [] }, createdAt: 'x', updatedAt: 'x', spend: 0.1,
+    }]);
+    render(<Forseti />);
+    const link = await screen.findByRole('link', { name: /o\/r#3 Fix it/ });
+    expect(link.getAttribute('href')).toBe('#/review/rv1');
   });
 });

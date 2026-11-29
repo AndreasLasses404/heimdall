@@ -1,13 +1,13 @@
 import { assertHeimdallBranch } from '../../src/github/githubClient.ts';
 import { MERGE_METHODS } from '../../src/github/githubClient.ts';
-import type { GitHubClient, Issue, MergeMethod, PrDetails, PrState } from '../../src/github/githubClient.ts';
+import type { GitHubClient, Issue, MergeMethod, OpenPr, PrDetails, PrState } from '../../src/github/githubClient.ts';
 
 type FakePr = {
   number: number; branch: string; base: string; title: string; body: string; state: 'open' | 'closed'; merged: boolean; reviews: string[];
-  headSha: string; mergeable: boolean | null; mergeableState: string; draft: boolean;
+  headSha: string; mergeable: boolean | null; mergeableState: string; draft: boolean; author: string; isFork: boolean;
   nullReads: number; // prDetails reports `mergeable: null` this many more times (GitHub still computing)
 };
-export type PrSeed = Partial<Pick<FakePr, 'headSha' | 'mergeable' | 'mergeableState' | 'draft'>> & { nullReads?: number };
+export type PrSeed = Partial<Pick<FakePr, 'headSha' | 'mergeable' | 'mergeableState' | 'draft' | 'author' | 'isFork' | 'title' | 'body'>> & { nullReads?: number };
 const fakeSha = (n: number) => n.toString(16).padStart(40, '0');
 const httpError = (status: number, message: string) => Object.assign(new Error(message), { status });
 type FakeIssue = Issue & { comments: string[] };
@@ -44,6 +44,17 @@ export class FakeGitHub implements GitHubClient {
     Object.assign(pr, rest);
     if (nullReads !== undefined) pr.nullReads = nullReads;
   }
+  /** An open PR somebody else opened (not through openPr): returns its number. */
+  seedForeignPr(repo: string, s: { title?: string; body?: string; author?: string; branch?: string; base?: string } & PrSeed = {}): number {
+    const n = this.number(repo);
+    const { nullReads, title, body, author, branch, base, ...rest } = s;
+    this.list(this.prs, repo).push({
+      number: n, branch: branch ?? `feature/${n}`, base: base ?? 'main', title: title ?? `PR ${n}`, body: body ?? '', state: 'open', merged: false,
+      reviews: [], headSha: fakeSha(0xe00 + n), mergeable: true, mergeableState: 'clean', draft: false, author: author ?? 'someone', isFork: false,
+      nullReads: nullReads ?? 0, ...rest,
+    });
+    return n;
+  }
   allowMergeMethods(repo: string, methods: MergeMethod[]): void {
     this.mergeMethods.set(repo, methods);
   }
@@ -79,7 +90,7 @@ export class FakeGitHub implements GitHubClient {
     return this.enter('openPr', [repo, args], () => {
       const existing = this.list(this.prs, repo).find((p) => p.branch === args.branch && p.state === 'open');
       if (existing) return existing.number;
-      const pr: FakePr = { number: this.number(repo), ...args, state: 'open', merged: false, reviews: [], headSha: fakeSha(0xf00 + this.peek(repo)), mergeable: true, mergeableState: 'clean', draft: false, nullReads: 0 };
+      const pr: FakePr = { number: this.number(repo), ...args, state: 'open', merged: false, reviews: [], headSha: fakeSha(0xf00 + this.peek(repo)), mergeable: true, mergeableState: 'clean', draft: false, author: 'heimdall', isFork: false, nullReads: 0 };
       this.list(this.prs, repo).push(pr);
       return pr.number;
     });
@@ -99,6 +110,12 @@ export class FakeGitHub implements GitHubClient {
         headSha: p.headSha, headRef: p.branch, base: p.base, url: `https://github.com/${repo}/pull/${p.number}`, title: p.title,
       };
     });
+  }
+  async listOpenPrs(repo: string): Promise<OpenPr[]> {
+    return this.enter('listOpenPrs', [repo], () => this.list(this.prs, repo).filter((p) => p.state === 'open').map((p) => ({
+      number: p.number, title: p.title, body: p.body, author: p.author, url: `https://github.com/${repo}/pull/${p.number}`,
+      headRef: p.branch, headSha: p.headSha, base: p.base, draft: p.draft, isFork: p.isFork,
+    })));
   }
   async allowedMergeMethods(repo: string): Promise<MergeMethod[]> {
     return this.enter('allowedMergeMethods', [repo], () => MERGE_METHODS.filter((m) => (this.mergeMethods.get(repo) ?? MERGE_METHODS).includes(m)));

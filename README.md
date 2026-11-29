@@ -28,6 +28,8 @@ Create a **fine-grained personal access token** with exactly these permissions, 
 | Issues | Read and write |
 | Metadata | Read |
 
+Reviewing PRs that Heimdall did not open (the Pull requests section of the Forseti tab) needs read access to **Contents** and **Pull requests** on that repo, which the permissions above already include, and the repo must be in `repos`. Heimdall fetches the PR head (`refs/pull/<n>/head`) and its base branch into its own clone under `~/.heimdall/pr-trusted/<owner>-<repo>`, and Forseti reads a throwaway worktree of it in the read-only sandbox. Standalone reviews post nothing to GitHub: no comment, review, label or status check, and nothing is pushed. The verdict and findings stay in Heimdall.
+
 The Merge button uses these same permissions (Contents and Pull requests, both write); nothing more is needed. Heimdall picks the first merge method the repo allows (squash, merge, rebase).
 
 Recommended: enable branch protection on each repo's default branch (require a PR, no force pushes) so nothing lands without you. Note that Forseti's review is a COMMENT review, which GitHub does not count as an approval, and you cannot approve your own PR: a rule requiring approving reviews will make GitHub report the PR as blocked, so Heimdall will refuse to merge it (merge it on GitHub instead, or drop that rule). Required status checks work as usual: Heimdall merges only when GitHub reports the PR `clean`, `has_hooks` or `unstable` (only non-required checks failing or pending).

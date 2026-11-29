@@ -19,10 +19,15 @@ import { CardInvalid, CardLinked, CardNotFound } from '../well/cardStore.ts';
 import type { CardStore } from '../well/cardStore.ts';
 import { buildBoard } from '../well/board.ts';
 import { InvalidCursor } from '../tasks/taskStore.ts';
+import { BRANCH_PREFIX } from '../github/githubClient.ts';
+import { ReviewBadRequest, ReviewConflict, ReviewNotFound } from '../reviews/prReviews.ts';
+import type { PrReview } from '../reviews/prReviewStore.ts';
+import type { PrReviews } from '../reviews/prReviews.ts';
 
 export type AppDeps = {
   cfg: HeimdallConfig;
   orchestrator: Orchestrator;
+  reviews: PrReviews;
   store: TaskStore;
   cards: CardStore;
   budget: Budget;
@@ -89,7 +94,7 @@ function publicSettings(cfg: HeimdallConfig, runningToken: string) {
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const { cfg, orchestrator, store, cards, budget, github, bus } = deps;
+  const { cfg, orchestrator, store, cards, budget, github, bus, reviews } = deps;
   const runningToken = cfg.githubToken;
   const app = Fastify({ logger: false });
   await app.register(websocket);
@@ -114,7 +119,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (err instanceof BadRequest) return reply.code(400).send({ error: err.message });
     if (err instanceof InvalidTransition) return reply.code(409).send({ error: err.message });
     if (err instanceof MergeRefused) return reply.code(err.statusCode).send({ error: err.message });
-    if (err instanceof NotFound || err instanceof CardNotFound) return reply.code(404).send({ error: err.message });
+    if (err instanceof ReviewBadRequest) return reply.code(400).send({ error: err.message });
+    if (err instanceof ReviewConflict) return reply.code(409).send({ error: err.message });
+    if (err instanceof NotFound || err instanceof ReviewNotFound || err instanceof CardNotFound) return reply.code(404).send({ error: err.message });
     if (err instanceof CardInvalid || err instanceof InvalidCursor) return reply.code(400).send({ error: err.message });
     if (err instanceof CardLinked) return reply.code(409).send({ error: err.message });
     const status = (err as { statusCode?: number }).statusCode;
@@ -144,6 +151,43 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!cfg.repos.includes(repo)) throw new NotFound(`unknown repo ${repo}`);
     return github.listOpenIssues(repo);
   });
+
+  // Open PRs of a configured repo, whoever opened them: which Heimdall task each belongs to (if any) and its latest standalone review.
+  app.get<{ Params: { owner: string; name: string } }>('/api/repos/:owner/:name/pulls', async (req) => {
+    const repo = `${req.params.owner}/${req.params.name}`;
+    if (!cfg.repos.includes(repo)) throw new NotFound(`unknown repo ${repo}`);
+    const prs = await github.listOpenPrs(repo);
+    const tasks = store.list().filter((t) => t.repo === repo && t.prNumber !== undefined);
+    const latest = reviews.latestByPr(repo);
+    return prs.map(({ body: _body, ...pr }) => {
+      const taskId = tasks.find((t) => t.prNumber === pr.number)?.id;
+      const r = latest.get(pr.number);
+      return {
+        ...pr,
+        ...(taskId ? { taskId } : {}),
+        // A heimdall/* branch of this repo is Heimdall's even when no task row is left for it.
+        heimdall: taskId !== undefined || (pr.headRef.startsWith(BRANCH_PREFIX) && !pr.isFork),
+        ...(r ? { review: { id: r.id, state: r.state, verdict: r.verdict, reviewedSha: r.reviewedSha } } : {}),
+      };
+    });
+  });
+
+  const reviewWithSpend = (r: PrReview) => ({ ...r, spend: store.taskSpend(r.id), spendEstimated: store.taskSpendEstimated(r.id) });
+  app.get('/api/reviews', async () => reviews.list().map(reviewWithSpend));
+  app.post('/api/reviews', async (req) => {
+    const b = parse(z.object({ repo: repoName, prNumber: z.number().int().positive() }).strict(), req.body);
+    return reviewWithSpend(await reviews.start(b));
+  });
+  app.get<{ Params: { id: string } }>('/api/reviews/:id', async (req) => {
+    const r = reviews.get(req.params.id);
+    if (!r) throw new ReviewNotFound(`unknown review ${req.params.id}`);
+    return reviewWithSpend(r);
+  });
+  app.get<{ Params: { id: string } }>('/api/reviews/:id/stream', async (req) => {
+    const q = parse(z.object({ afterSeq: z.coerce.number().int().min(0).optional() }), req.query);
+    return reviews.stream(req.params.id, { afterSeq: q.afterSeq });
+  });
+  app.post<{ Params: { id: string } }>('/api/reviews/:id/stop', async (req) => reviewWithSpend(await reviews.stop(req.params.id)));
 
   app.get('/api/tasks', async (req) => {
     const page = store.page(parse(taskListQuery, req.query));
