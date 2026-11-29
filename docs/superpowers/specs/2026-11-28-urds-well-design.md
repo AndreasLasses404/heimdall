@@ -1,6 +1,6 @@
 # Urd's Well — design
 
-Status: draft for the owner's approval (2026-11-28). Priority 1 in the backlog.
+Status: approved by the owner (2026-11-29). Priority 1 in the backlog.
 
 ## Intent
 
