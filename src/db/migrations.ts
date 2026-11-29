@@ -56,4 +56,19 @@ export const migrations: string[] = [
   `
   ALTER TABLE transitions ADD COLUMN payload TEXT;
   `,
+  `
+  CREATE TABLE cards (
+    id TEXT PRIMARY KEY,
+    repo TEXT NOT NULL,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    position REAL NOT NULL,
+    origin TEXT NOT NULL,
+    task_id TEXT UNIQUE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_cards_repo_position ON cards(repo, position);
+  CREATE INDEX idx_cards_task ON cards(task_id);
+  `,
 ];
