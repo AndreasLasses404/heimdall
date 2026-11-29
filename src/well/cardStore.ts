@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
+import { decodeCursor, pageOf } from '../db/cursor.ts';
 import { MIN_POSITION_GAP, POSITION_STEP, positionBetween } from './types.ts';
 import type { Card, CardOrigin } from './types.ts';
 
@@ -39,16 +40,6 @@ const toCard = (r: Row): Card => ({
   id: r.id, repo: r.repo, title: r.title, notes: r.notes, position: r.position, origin: r.origin as CardOrigin,
   ...(r.task_id === null ? {} : { taskId: r.task_id }), createdAt: r.created_at, updatedAt: r.updated_at,
 });
-
-const encodeCursor = (offset: number): string => Buffer.from(JSON.stringify({ o: offset })).toString('base64url');
-function decodeCursor(cursor: string | undefined): number {
-  if (cursor === undefined) return 0;
-  try {
-    const o = (JSON.parse(Buffer.from(cursor, 'base64url').toString()) as { o?: unknown }).o;
-    if (typeof o === 'number' && Number.isInteger(o) && o >= 0) return o;
-  } catch { /* fall through */ }
-  throw new CardInvalid('cursor: invalid');
-}
 
 /** Urd's Well cards. The one path every card is created and changed through (UI, CLI and import alike). */
 export class CardStore {
@@ -110,12 +101,11 @@ export class CardStore {
   list(q: { repo?: string; limit?: number; cursor?: string }): { items: Card[]; nextCursor?: string } {
     const { repo, limit, cursor } = parse(listQuery, q);
     const offset = decodeCursor(cursor);
-    const rows = this.db.prepare(`SELECT c.* FROM cards c LEFT JOIN tasks t ON t.id = c.task_id
+    if (offset === null) throw new CardInvalid('cursor: invalid');
+    return pageOf(offset, limit, (l, o) => (this.db.prepare(`SELECT c.* FROM cards c LEFT JOIN tasks t ON t.id = c.task_id
       WHERE (c.task_id IS NULL OR t.id IS NULL) ${repo ? 'AND c.repo = ?' : ''}
       ORDER BY c.repo, c.position LIMIT ? OFFSET ?`)
-      .all(...(repo ? [repo] : []), limit + 1, offset) as Row[];
-    const items = rows.slice(0, limit).map(toCard);
-    return rows.length > limit ? { items, nextCursor: encodeCursor(offset + limit) } : { items };
+      .all(...(repo ? [repo] : []), l, o) as Row[]).map(toCard));
   }
 
   update(id: string, patch: unknown): Card {

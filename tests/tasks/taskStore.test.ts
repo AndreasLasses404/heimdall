@@ -145,4 +145,18 @@ describe('TaskStore', () => {
     expect(store.get('old')!.conversation).toEqual([]);
     expect(store.list()[0]!.conversation).toEqual([]);
   });
+
+  it('page pages newest first and filters by states and repo', () => {
+    for (const [id, state, repo] of [['a', 'merged', 'o/r'], ['b', 'refining', 'o/r'], ['c', 'merged', 'o/s'], ['d', 'merged', 'o/r']] as const) {
+      store.insert(mk(id, { state, repo }));
+    }
+    const p1 = store.page({ limit: 2 });
+    expect(p1.items.map((t) => t.id)).toEqual(['d', 'c']);
+    expect(store.page({ limit: 2, cursor: p1.nextCursor }).items.map((t) => t.id)).toEqual(['b', 'a']);
+    expect(store.page({ limit: 2, cursor: p1.nextCursor }).nextCursor).toBeUndefined();
+    expect(store.page({ limit: 50, states: ['merged'], repo: 'o/r' }).items.map((t) => t.id)).toEqual(['d', 'a']);
+    expect(store.page({ limit: 50, states: [] }).items).toEqual([]);
+    expect(store.count({ states: ['merged'] })).toBe(3);
+    expect(store.count({ states: ['merged'], repo: 'o/s' })).toBe(1);
+  });
 });

@@ -17,6 +17,8 @@ import { buildDialogue } from '../tasks/dialogue.ts';
 import type { Task, TaskEvent } from '../tasks/types.ts';
 import { CardInvalid, CardLinked, CardNotFound } from '../well/cardStore.ts';
 import type { CardStore } from '../well/cardStore.ts';
+import { buildBoard } from '../well/board.ts';
+import { InvalidCursor } from '../tasks/taskStore.ts';
 
 export type AppDeps = {
   cfg: HeimdallConfig;
@@ -47,6 +49,12 @@ const createBody = z.union([
     issueNumber: z.number().int().positive().optional(),
   }).strict().refine((b) => b.prompt !== undefined || b.issueNumber !== undefined, 'prompt or issueNumber is required'),
 ]);
+const limit = z.coerce.number().int().min(1).max(200);
+const taskListQuery = z.object({ limit: limit.default(50), cursor: z.string().optional() }).strict();
+const boardQuery = z.object({
+  repo: repoName.optional(), limit: limit.optional(),
+  skuldCursor: z.string().optional(), verdandiCursor: z.string().optional(), urdCursor: z.string().optional(),
+}).strict();
 const cardListQuery = z.object({
   repo: repoName.optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -106,7 +114,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (err instanceof BadRequest) return reply.code(400).send({ error: err.message });
     if (err instanceof InvalidTransition) return reply.code(409).send({ error: err.message });
     if (err instanceof NotFound || err instanceof CardNotFound) return reply.code(404).send({ error: err.message });
-    if (err instanceof CardInvalid) return reply.code(400).send({ error: err.message });
+    if (err instanceof CardInvalid || err instanceof InvalidCursor) return reply.code(400).send({ error: err.message });
     if (err instanceof CardLinked) return reply.code(409).send({ error: err.message });
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) return reply.code(status).send({ error: (err as Error).message });
@@ -136,8 +144,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return github.listOpenIssues(repo);
   });
 
-  app.get('/api/tasks', async () =>
-    store.list().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(withSpend));
+  app.get('/api/tasks', async (req) => {
+    const page = store.page(parse(taskListQuery, req.query));
+    return { ...page, items: page.items.map(withSpend) };
+  });
+  app.get('/api/board', async (req) => buildBoard({ tasks: store, cards }, parse(boardQuery, req.query)));
   app.post('/api/tasks', async (req) => {
     const body = parse(createBody, req.body);
     if ('cardId' in body) {

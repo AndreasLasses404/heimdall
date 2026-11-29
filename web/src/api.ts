@@ -28,12 +28,18 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 const enc = encodeURIComponent;
+const query = (q: Record<string, string | number | undefined>): string => {
+  const parts = Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => `${enc(k)}=${enc(String(v))}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+};
 
 export const api = {
   repos: () => call<string[]>('GET', '/api/repos'),
   githubRepos: () => call<string[]>('GET', '/api/github/repos'),
   issues: (repo: string) => call<Issue[]>('GET', `/api/repos/${repo.split('/').map(enc).join('/')}/issues`),
-  tasks: () => call<TaskWithSpend[]>('GET', '/api/tasks'),
+  // One page of tasks, newest first (the server pages /api/tasks).
+  tasks: (q: { limit?: number; cursor?: string } = {}) =>
+    call<{ items: TaskWithSpend[]; nextCursor?: string }>('GET', `/api/tasks${query(q)}`).then((p) => p.items),
   task: (id: string) => call<TaskDetail>('GET', `/api/tasks/${enc(id)}`),
   dialogue: (id: string) => call<DialogueEntry[]>('GET', `/api/tasks/${enc(id)}/dialogue`),
   stream: (id: string) => call<StreamEvent[]>('GET', `/api/tasks/${enc(id)}/stream`),
