@@ -269,7 +269,7 @@ const keysOf = (s: Schema) => Object.keys(s.properties ?? {}).sort();
 
 describe('schemas validate sample objects', () => {
   const finding: Finding = { severity: 'major', file: 'a.ts', line: 3, explanation: 'bug', suggestion: 'fix it' };
-  const saga: SagaReply = { findings: 'f', questions: ['q'], refinedTask: refined };
+  const saga: SagaReply = { findings: 'f', summary: 's', questions: ['q'], refinedTask: refined };
   const verdict: Verdict = { verdict: 'fix', summary: 's', findings: [finding] };
 
   it('every object schema forbids additional properties', () => {

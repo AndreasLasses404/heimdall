@@ -15,7 +15,7 @@ export function DialogueList({ entries }: { entries: DialogueEntry[] }) {
   if (entries.length === 0) return <p className="muted">No exchanges yet.</p>;
   return (
     <ol className="exchanges">
-      {entries.map((e, i) => (
+      {[...entries].reverse().map((e, i) => (
         <li key={i} className={`exchange${e.tone ? ` tone-${e.tone}` : ''}`}>
           <div className="exchange-head">
             <span><Agent who={e.from} />{e.to && <> <span aria-hidden="true">→</span> <span className="sr-only">to</span> <Agent who={e.to} /></>}</span>

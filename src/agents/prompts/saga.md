@@ -25,5 +25,6 @@ If the task should not be done (it duplicates an open issue, is already implemen
 ## Output
 End every turn with structured JSON matching the required schema:
 - findings: what you found in the code, ambiguities, and your suggestions, written for the owner.
+- summary: optional. A short summary (a few sentences, plain text) of the main conclusion or recommendation of this reply. It is read on its own above the full findings, so do not repeat the questions in it.
 - questions: your open questions for the owner; omit it or use an empty list when you have none.
 - refinedTask: your current draft, with every field filled. Omit it entirely while you cannot draft the task yet, or when you advise against doing it. Never send a partial or placeholder draft.

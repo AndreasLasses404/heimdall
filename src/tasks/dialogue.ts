@@ -1,3 +1,4 @@
+import { sagaSummary } from './sagaSummary.ts';
 import type { Finding, RefinedTask, SagaReply, Task, ThorReport, TransitionWithPayload, Verdict } from './types.ts';
 
 export type Party = 'owner' | 'saga' | 'thor' | 'forseti';
@@ -54,7 +55,7 @@ function verdictEntry(ts: string, verdict: Verdict | undefined): DialogueEntry {
 
 function sagaEntry(ts: string, reply: SagaReply | undefined): DialogueEntry {
   const base = { ts, from: 'saga', to: 'owner', kind: 'saga_replied', title: 'Saga replied' } as const;
-  return reply ? { ...base, body: nonEmpty(reply.findings), items: reply.questions } : base;
+  return reply ? { ...base, body: nonEmpty(sagaSummary(reply)), items: reply.questions } : base;
 }
 
 function decisionEntry(ts: string, p: Payload | undefined): DialogueEntry {

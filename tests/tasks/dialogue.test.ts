@@ -31,10 +31,28 @@ describe('buildDialogue', () => {
     expect(e).toMatchObject({ from: 'owner', to: 'saga', body: 'also dark mode' });
   });
 
-  it('saga_replied goes Saga to owner with findings and questions as items', () => {
+  it('saga_replied goes Saga to owner with the first paragraph of findings and questions as items', () => {
     const reply = { findings: 'Found auth code', questions: ['OAuth?', 'Which provider?'], refinedTask: refined };
     const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
     expect(e).toMatchObject({ from: 'saga', to: 'owner', body: 'Found auth code', items: ['OAuth?', 'Which provider?'] });
+  });
+
+  it('saga_replied shows her summary as the body when she wrote one', () => {
+    const reply = { findings: 'Long findings.\n\nMore detail.', summary: 'Short version', questions: ['OAuth?'] };
+    const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
+    expect(e).toMatchObject({ body: 'Short version', items: ['OAuth?'] });
+  });
+
+  it('saga_replied without a summary falls back to the first paragraph of the findings', () => {
+    const reply = { findings: 'First paragraph.\n\nSecond paragraph.', questions: [] };
+    const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
+    expect(e!.body).toBe('First paragraph.');
+  });
+
+  it('saga_replied with blank findings and no summary has no body', () => {
+    const reply = { findings: '  ', questions: [] };
+    const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
+    expect(e!.body).toBeUndefined();
   });
 
   it('handoff is the brief: title, goal, notes, acceptance criteria as items', () => {

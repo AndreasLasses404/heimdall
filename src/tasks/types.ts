@@ -18,7 +18,7 @@ export type RefinedTask = {
   acceptanceCriteria: string[]; outOfScope: string[]; notesForThor: string;
 };
 // No refinedTask while Saga still has only questions, or when it advises against the task.
-export type SagaReply = { findings: string; questions: string[]; refinedTask?: RefinedTask };
+export type SagaReply = { findings: string; summary?: string; questions: string[]; refinedTask?: RefinedTask };
 export type ThorReport = {
   summary: string; filesChanged: string[]; testsRun: string; testsPassed: boolean; concerns: string[];
 };
