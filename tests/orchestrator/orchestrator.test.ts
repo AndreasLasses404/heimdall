@@ -347,6 +347,38 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(gh.calls.map((c) => c.method)).not.toContain('closeIssue');
   });
 
+  it('discard during first refinement of an issue-sourced task leaves the issue untouched', async () => {
+    const issue = gh.seedIssue(REPO, { title: 'Verbose please', body: 'We need a --verbose flag.' });
+    fake.script('saga', ok('saga', reply()));
+    const t = await orch.createTask({ repo: REPO, issueNumber: issue.number });
+    await inState(t.id, 'refinement_review');
+
+    await orch.send(t.id, { type: 'owner_decision', choice: 'discard' });
+    expect(task(t.id).state).toBe('discarded');
+    const stored = gh.issues.get(REPO)!.find((i) => i.number === issue.number)!;
+    expect(stored.labels).toEqual([]);
+    expect(callsOf('addLabel')).toHaveLength(0);
+    expect(callsOf('closeIssue')).toHaveLength(0);
+    expect(callsOf('createIssue')).toHaveLength(0);
+  });
+
+  it('discard from refinement_review after a re-refine still labels the issue', async () => {
+    fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('re_refine')));
+    const id = await handOff();
+    await until(() => task(id).state === 'awaiting_decision' && prs()[0]?.reviews.length === 1);
+    const issueNumber = task(id).issueNumber!;
+
+    fake.script('saga', ok('saga-1', reply()));
+    await orch.send(id, { type: 'owner_decision', choice: 'saga' });
+    await inState(id, 'refinement_review');
+
+    await orch.send(id, { type: 'owner_decision', choice: 'discard' });
+    expect(task(id).state).toBe('discarded');
+    const issue = gh.issues.get(REPO)!.find((i) => i.number === issueNumber)!;
+    expect(issue.labels).toEqual(['heimdall:abandoned']);
+    expect(callsOf('closeIssue')).toHaveLength(0);
+  });
+
   it('one Thor at a time', async () => {
     fake.script('thor', ok('thor-a', report), [], { hold: true }).script('thor', ok('thor-b', report));
     fake.script('forseti', ok('f-a', verdict('approve'))).script('forseti', ok('f-b', verdict('approve')));

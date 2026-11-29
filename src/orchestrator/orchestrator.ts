@@ -289,7 +289,8 @@ export class Orchestrator {
     if (task.prNumber !== undefined) await this.bestEffort(taskId, 'close PR', () => this.github.closePr(task.repo, task.prNumber!));
     if (task.branch) await this.bestEffort(taskId, 'delete branch', () => this.github.deleteBranch(task.repo, task.branch!));
     await this.bestEffort(taskId, 'remove workspace', () => this.workspaces.remove(taskId));
-    if (task.issueNumber !== undefined) {
+    // Only label issues Thor was handed at least once; discarding during first refinement leaves the issue untouched.
+    if (task.issueNumber !== undefined && task.handoffCount > 0) {
       await this.bestEffort(taskId, 'label issue', () => this.github.addLabel(task.repo, task.issueNumber!, ABANDONED_LABEL));
     }
   }
