@@ -128,7 +128,8 @@ export class Workspaces {
     const dir = join(this.home, 'repos', dirName(repo));
     if (await exists(join(dir, '.git'))) {
       await this.remote(dir, ['fetch', 'origin', '--prune']);
-      await this.local(dir, ['remote', 'set-head', 'origin', '-a']);
+      // set-head -a asks GitHub for its default branch, so it needs the token like fetch (private repos).
+      await this.remote(dir, ['remote', 'set-head', 'origin', '-a']);
     } else {
       await this.clone(repo, dir);
     }
