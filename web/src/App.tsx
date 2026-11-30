@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COUNCIL_ID, CouncilDrawer } from './components/CouncilDrawer.tsx';
+import { UsageHeader } from './components/UsageHeader.tsx';
 import { Thor } from './views/Thor.tsx';
 import { Forseti } from './views/Forseti.tsx';
 import { Review } from './views/Review.tsx';
@@ -81,7 +82,7 @@ export function App() {
         ref={toggleRef} className="council-toggle" aria-expanded={council} aria-controls={COUNCIL_ID}
         onClick={() => (council ? closeCouncil() : setCouncil(true))}
       >Council</button>
-      <main>{view}</main>
+      <main><UsageHeader />{view}</main>
       <CouncilDrawer open={council} onClose={closeCouncil} routeTaskId={route === 'task' ? decodeURIComponent(parts[1]!) : undefined} />
     </div>
   );

@@ -10,6 +10,7 @@ vi.mock('../../web/src/views/UrdsWell.tsx', () => ({ UrdsWell: () => <p>board vi
 vi.mock('../../web/src/views/Forseti.tsx', () => ({ Forseti: () => <p>forseti view</p> }));
 vi.mock('../../web/src/components/CouncilDrawer.tsx', () => ({ COUNCIL_ID: 'c', CouncilDrawer: () => null }));
 vi.mock('../../web/src/views/Settings.tsx', () => ({ Settings: () => <p>settings view</p> }));
+vi.mock('../../web/src/components/UsageHeader.tsx', () => ({ UsageHeader: () => <div data-testid="usage-header" /> }));
 const { App } = await import('../../web/src/App.tsx');
 
 afterEach(() => { cleanup(); location.hash = ''; });
@@ -81,6 +82,15 @@ describe('App navigation', () => {
   it('Brand_Rune_IsHiddenFromAssistiveTech', () => {
     render(<App />);
     expect(screen.getByRole('link', { name: 'Heimdall' })).toBeTruthy();
+  });
+
+  it('UsageHeader_IsMountedOnceOnEveryRoute', () => {
+    for (const hash of ['#/', '#/well', '#/new', '#/thor', '#/forseti', '#/settings', '#/task/t1']) {
+      location.hash = hash;
+      render(<App />);
+      expect(screen.getAllByTestId('usage-header')).toHaveLength(1);
+      cleanup();
+    }
   });
 
   it('Nav_UrdsWellTabRoutesToTheBoard', () => {
