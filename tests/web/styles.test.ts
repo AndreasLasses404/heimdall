@@ -29,6 +29,13 @@ describe('styles', () => {
     expect(rule('.sidebar nav')).toMatch(/flex:\s*1/);
   });
 
+  it('draws the drop line as an accent bar, and the hovered drop column solid', () => {
+    expect(rule('.drop-indicator')).toMatch(/height:\s*3px/);
+    expect(rule('.drop-indicator')).toContain('var(--accent)');
+    expect(rule('.board-column.drop-over')).toMatch(/outline-style:\s*solid/);
+    expect(rule('.board-column.drop-ok')).toMatch(/dashed/);
+  });
+
   it('has no backdrop rule: the drawer is non-modal', () => {
     expect(css).not.toContain('drawer-backdrop');
   });

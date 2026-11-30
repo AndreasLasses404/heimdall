@@ -25,7 +25,9 @@ function startDrag(id: string, onDragStart: () => void) {
 export type TaskCardActions = CardKeys & {
   onDragStart: () => void;
   onDragEnd: () => void;
-  /** Set when a card dropped here reorders (the queue); the drop then stays on this card. */
+  /** Set while a queued task is dragged (the queue reorders): the pointer is over this card. */
+  onDragOverHere?: (e: DragEvent<HTMLLIElement>) => void;
+  /** Set together with onDragOverHere: a drop on this card stays on it. */
   onDropHere?: () => void;
 };
 
@@ -36,7 +38,7 @@ export function TaskCard({ item, actions, onMerged }: { item: BoardItem; actions
       className={`board-card${item.needsYou ? ' needs-you' : ''}`} tabIndex={0} draggable={actions ? true : undefined}
       onDragStart={actions && startDrag(item.taskId, actions.onDragStart)}
       onDragEnd={actions?.onDragEnd}
-      onDragOver={actions?.onDropHere && ((e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; })}
+      onDragOver={actions?.onDragOverHere}
       onDrop={actions?.onDropHere && ((e) => { e.preventDefault(); e.stopPropagation(); actions.onDropHere!(); })}
       onKeyDown={actions && onAltArrow(actions)}
     >
@@ -56,6 +58,8 @@ export type SkuldCardActions = CardKeys & {
   onSend: () => void;
   onDragStart: () => void;
   onDragEnd: () => void;
+  /** Accepts the drag (preventDefault) only when a card can be reordered here, and tracks where it would land. */
+  onDragOver: (e: DragEvent<HTMLLIElement>) => void;
   onDrop: () => void;
 };
 
@@ -69,8 +73,8 @@ export function SkuldCard({ card, actions }: { card: Card; actions: SkuldCardAct
       className="board-card" tabIndex={0} draggable
       onDragStart={startDrag(card.id, actions.onDragStart)}
       onDragEnd={actions.onDragEnd}
-      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
-      onDrop={(e) => { e.preventDefault(); actions.onDrop(); }}
+      onDragOver={actions.onDragOver}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); actions.onDrop(); }}
       onKeyDown={onAltArrow(actions)}
     >
       {editing ? (

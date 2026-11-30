@@ -30,6 +30,16 @@ const board = (over: Partial<Board> = {}): Board => ({
 const skuldCard = (title: string) => screen.getByText(title).closest('li') as HTMLElement;
 const taskCard = (id: string) => screen.getByRole('link', { name: `Task ${id}` }).closest('li') as HTMLElement;
 
+// jsdom has no DragEvent, so testing-library would fire a plain Event and drop clientY and relatedTarget.
+if (!('DragEvent' in window)) Object.defineProperty(window, 'DragEvent', { value: class DragEvent extends MouseEvent {}, configurable: true });
+
+/** jsdom lays nothing out: give an element a box 40px tall at y=100, so clientY 105 is its upper half and 130 its lower. */
+const stubRect = (el: HTMLElement) => {
+  vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+    top: 100, height: 40, bottom: 140, left: 0, right: 200, width: 200, x: 0, y: 100, toJSON: () => ({}),
+  } as DOMRect);
+};
+
 describe('UrdsWell', () => {
   beforeEach(() => {
     api.board.mockResolvedValue(board());
@@ -241,10 +251,206 @@ describe('UrdsWell', () => {
     await screen.findByText('Alpha');
     const data = new Map<string, string>();
     const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? '', effectAllowed: '', dropEffect: '' };
+    stubRect(skuldCard('Gamma'));
     fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
-    fireEvent.dragOver(skuldCard('Gamma'), { dataTransfer });
-    fireEvent.drop(skuldCard('Gamma'), { dataTransfer });
+    fireEvent.dragOver(skuldCard('Gamma'), { dataTransfer, clientY: 105 });
+    fireEvent.drop(skuldCard('Gamma'), { dataTransfer, clientY: 105 });
     await waitFor(() => expect(api.updateCard).toHaveBeenCalledWith('A', { before: 'B', after: 'C' }));
+  });
+
+  describe('drop indicator', () => {
+    const dt = () => ({ setData: () => {}, getData: () => '', effectAllowed: '', dropEffect: '' });
+    const indicators = () => document.querySelectorAll('.drop-indicator');
+    const UPPER = 105;
+    const LOWER = 130;
+
+    it('shows one line above the hovered backlog card in its upper half and below it in the lower half', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      const dataTransfer = dt();
+      stubRect(skuldCard('Gamma'));
+      fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
+      fireEvent.dragOver(skuldCard('Gamma'), { dataTransfer, clientY: UPPER });
+      expect(indicators()).toHaveLength(1);
+      expect(indicators()[0]!.getAttribute('aria-hidden')).toBe('true');
+      expect(indicators()[0]!.nextElementSibling).toBe(skuldCard('Gamma'));
+      fireEvent.dragOver(skuldCard('Gamma'), { dataTransfer, clientY: LOWER });
+      expect(indicators()).toHaveLength(1);
+      expect(indicators()[0]!.previousElementSibling).toBe(skuldCard('Gamma'));
+      expect(indicators()[0]!.nextElementSibling).toBeNull();
+    });
+
+    it('dropping in the lower half of the last card puts the card last', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      const dataTransfer = dt();
+      stubRect(skuldCard('Gamma'));
+      fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
+      fireEvent.dragOver(skuldCard('Gamma'), { dataTransfer, clientY: LOWER });
+      fireEvent.drop(skuldCard('Gamma'), { dataTransfer, clientY: LOWER });
+      await waitFor(() => expect(api.updateCard).toHaveBeenCalledWith('A', { before: 'C' }));
+      expect(indicators()).toHaveLength(0);
+    });
+
+    it('dropping on the line itself drops where the line is', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      const dataTransfer = dt();
+      stubRect(skuldCard('Gamma'));
+      fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
+      fireEvent.dragOver(skuldCard('Gamma'), { dataTransfer, clientY: LOWER });
+      fireEvent.drop(indicators()[0]!, { dataTransfer });
+      await waitFor(() => expect(api.updateCard).toHaveBeenCalledWith('A', { before: 'C' }));
+    });
+
+    it('shows no line, and drops nothing, where the card would stay', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      const dataTransfer = dt();
+      for (const t of ['Alpha', 'Beta', 'Gamma']) stubRect(skuldCard(t));
+      fireEvent.dragStart(skuldCard('Beta'), { dataTransfer });
+      for (const [title, y] of [['Beta', UPPER], ['Beta', LOWER], ['Alpha', LOWER], ['Gamma', UPPER]] as const) {
+        fireEvent.dragOver(skuldCard(title), { dataTransfer, clientY: y });
+        expect(indicators()).toHaveLength(0);
+      }
+      fireEvent.drop(skuldCard('Gamma'), { dataTransfer, clientY: UPPER });
+      expect(api.updateCard).not.toHaveBeenCalled();
+    });
+
+    it('shows no line in the backlog for a task, and none in the queue for a card', async () => {
+      api.board.mockResolvedValue(board({ verdandi: { items: [
+        item('q1', 'queued', { state: 'queued', hasRefined: true, queuePosition: 0 }),
+        item('q2', 'queued', { state: 'queued', hasRefined: true, queuePosition: 1 }),
+        item('t2', 'saga', { needsYou: true, state: 'refinement_review', hasRefined: true }),
+      ] } }));
+      render(<UrdsWell />);
+      await screen.findByText('Task q1');
+      const dataTransfer = dt();
+      for (const el of [skuldCard('Beta'), taskCard('q1'), taskCard('q2')]) stubRect(el);
+      fireEvent.dragStart(taskCard('q2'), { dataTransfer });
+      fireEvent.dragOver(skuldCard('Beta'), { dataTransfer, clientY: UPPER });
+      expect(indicators()).toHaveLength(0);
+      fireEvent.dragEnd(taskCard('q2'));
+      fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
+      fireEvent.dragOver(taskCard('q1'), { dataTransfer, clientY: UPPER });
+      expect(indicators()).toHaveLength(0);
+      fireEvent.dragEnd(skuldCard('Alpha'));
+      // A task that is not queued cannot be reordered into the queue either.
+      fireEvent.dragStart(taskCard('t2'), { dataTransfer });
+      fireEvent.dragOver(taskCard('q1'), { dataTransfer, clientY: UPPER });
+      expect(indicators()).toHaveLength(0);
+    });
+
+    it('is removed on dragend, and when the pointer leaves the column', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      const dataTransfer = dt();
+      stubRect(skuldCard('Gamma'));
+      fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
+      fireEvent.dragOver(skuldCard('Gamma'), { dataTransfer, clientY: UPPER });
+      expect(indicators()).toHaveLength(1);
+      fireEvent.dragLeave(screen.getByRole('region', { name: 'Backlog' }), { relatedTarget: skuldCard('Beta') });
+      expect(indicators()).toHaveLength(1);
+      fireEvent.dragLeave(screen.getByRole('region', { name: 'Backlog' }), { relatedTarget: document.body });
+      expect(indicators()).toHaveLength(0);
+      fireEvent.dragOver(skuldCard('Gamma'), { dataTransfer, clientY: UPPER });
+      expect(indicators()).toHaveLength(1);
+      fireEvent.dragEnd(skuldCard('Alpha'));
+      expect(indicators()).toHaveLength(0);
+    });
+
+    describe('in the queue', () => {
+      beforeEach(() => {
+        api.board.mockResolvedValue(board({ verdandi: { items: [
+          item('q1', 'queued', { state: 'queued', hasRefined: true, queuePosition: 0 }),
+          item('q2', 'queued', { state: 'queued', hasRefined: true, queuePosition: 1 }),
+          item('q3', 'queued', { state: 'queued', hasRefined: true, queuePosition: 2 }),
+        ] } }));
+        api.queue.mockResolvedValue([{ id: 'q1' }, { id: 'qx' }, { id: 'q2' }, { id: 'q3' }]);
+        api.reorder.mockResolvedValue([]);
+      });
+
+      it('shows the line above or below the hovered task', async () => {
+        render(<UrdsWell />);
+        await screen.findByText('Task q1');
+        const dataTransfer = dt();
+        stubRect(taskCard('q3'));
+        fireEvent.dragStart(taskCard('q1'), { dataTransfer });
+        fireEvent.dragOver(taskCard('q3'), { dataTransfer, clientY: UPPER });
+        expect(indicators()).toHaveLength(1);
+        expect(indicators()[0]!.nextElementSibling).toBe(taskCard('q3'));
+        expect(screen.getByRole('region', { name: 'Queued' }).contains(indicators()[0]!)).toBe(true);
+        fireEvent.dragOver(taskCard('q3'), { dataTransfer, clientY: LOWER });
+        expect(indicators()[0]!.previousElementSibling).toBe(taskCard('q3'));
+      });
+
+      it('drops directly after a task in the whole queue when dropped in its lower half', async () => {
+        render(<UrdsWell />);
+        await screen.findByText('Task q1');
+        const dataTransfer = dt();
+        stubRect(taskCard('q2'));
+        fireEvent.dragStart(taskCard('q1'), { dataTransfer });
+        fireEvent.dragOver(taskCard('q2'), { dataTransfer, clientY: LOWER });
+        fireEvent.drop(taskCard('q2'), { dataTransfer, clientY: LOWER });
+        await waitFor(() => expect(api.reorder).toHaveBeenCalledWith(['qx', 'q2', 'q1', 'q3']));
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+
+      it('drops directly before a task when dropped in its upper half', async () => {
+        render(<UrdsWell />);
+        await screen.findByText('Task q1');
+        const dataTransfer = dt();
+        stubRect(taskCard('q3'));
+        fireEvent.dragStart(taskCard('q1'), { dataTransfer });
+        fireEvent.dragOver(taskCard('q3'), { dataTransfer, clientY: UPPER });
+        fireEvent.drop(taskCard('q3'), { dataTransfer, clientY: UPPER });
+        await waitFor(() => expect(api.reorder).toHaveBeenCalledWith(['qx', 'q2', 'q1', 'q3']));
+      });
+
+      it('shows no line and reorders nothing where the task would stay', async () => {
+        render(<UrdsWell />);
+        await screen.findByText('Task q1');
+        const dataTransfer = dt();
+        stubRect(taskCard('q1'));
+        stubRect(taskCard('q3'));
+        fireEvent.dragStart(taskCard('q2'), { dataTransfer });
+        fireEvent.dragOver(taskCard('q1'), { dataTransfer, clientY: LOWER });
+        expect(indicators()).toHaveLength(0);
+        fireEvent.dragOver(taskCard('q3'), { dataTransfer, clientY: UPPER });
+        expect(indicators()).toHaveLength(0);
+        fireEvent.drop(taskCard('q3'), { dataTransfer, clientY: UPPER });
+        expect(api.queue).not.toHaveBeenCalled();
+        expect(api.reorder).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('drop-over highlight', () => {
+    const dt = () => ({ setData: () => {}, getData: () => '', effectAllowed: '', dropEffect: '' });
+    const column = (name: string) => screen.getByRole('region', { name });
+    const over = (name: string) => column(name).classList.contains('drop-over');
+
+    it('marks only the valid column under the pointer, and clears it on leave, drop and dragend', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      const dataTransfer = dt();
+      fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
+      expect(over('Saga')).toBe(false);
+      fireEvent.dragOver(column('Saga'), { dataTransfer });
+      expect(over('Saga')).toBe(true);
+      expect(column('Saga').classList.contains('drop-ok')).toBe(true);
+      fireEvent.dragOver(column('Thor'), { dataTransfer });
+      expect(over('Thor')).toBe(false);
+      fireEvent.dragLeave(column('Saga'), { relatedTarget: document.body });
+      expect(over('Saga')).toBe(false);
+      fireEvent.dragOver(column('Saga'), { dataTransfer });
+      fireEvent.dragEnd(skuldCard('Alpha'));
+      expect(over('Saga')).toBe(false);
+      fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
+      fireEvent.dragOver(column('Saga'), { dataTransfer });
+      fireEvent.drop(column('Saga'), { dataTransfer });
+      expect(over('Saga')).toBe(false);
+    });
   });
 
   it('running and done tasks are not draggable; tasks link to their view', async () => {
@@ -365,9 +571,10 @@ describe('UrdsWell', () => {
       render(<UrdsWell />);
       await screen.findByText('Task q1');
       const dataTransfer = { setData: () => {}, getData: () => '', effectAllowed: '', dropEffect: '' };
+      stubRect(taskCard('q1'));
       fireEvent.dragStart(taskCard('q2'), { dataTransfer });
-      fireEvent.dragOver(taskCard('q1'), { dataTransfer });
-      fireEvent.drop(taskCard('q1'), { dataTransfer });
+      fireEvent.dragOver(taskCard('q1'), { dataTransfer, clientY: 105 });
+      fireEvent.drop(taskCard('q1'), { dataTransfer, clientY: 105 });
       await waitFor(() => expect(api.reorder).toHaveBeenCalledWith(['q2', 'q1', 'qx']));
       expect(screen.queryByRole('alertdialog')).toBeNull();
     });
