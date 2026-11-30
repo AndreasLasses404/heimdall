@@ -9,7 +9,7 @@ import { Budget } from './budget/budget.ts';
 import { createGitHubClient } from './github/githubClient.ts';
 import type { GitHubClient } from './github/githubClient.ts';
 import { Workspaces } from './workspace/workspaces.ts';
-import { configureGitGroups, killAllGit, reapGitGroups } from './workspace/git.ts';
+import { configureGitEnv, configureGitGroups, killAllGit, reapGitGroups } from './workspace/git.ts';
 import { createSdkRunner } from './agents/runner.ts';
 import type { AgentRunner } from './agents/runner.ts';
 import { EventBus } from './events/bus.ts';
@@ -72,6 +72,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const groupsFile = join(cfg.home, 'git-groups.json');
   reapGitGroups(groupsFile, (m) => log(m));
   configureGitGroups(groupsFile);
+  configureGitEnv(cfg.git.inheritNetworkEnv);
   reviews.boot();
   await refreshRepos();
   await orchestrator.boot();

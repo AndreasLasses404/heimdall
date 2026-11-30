@@ -8,7 +8,7 @@ import type { HeimdallConfig } from '../src/config/config.ts';
 import { FakeGitHub } from './fakes/fakeGitHub.ts';
 import { FakeRunner } from './fakes/fakeRunner.ts';
 import { Orchestrator } from '../src/orchestrator/orchestrator.ts';
-import { git, killAllGit, readProcStat } from '../src/workspace/git.ts';
+import { git, killAllGit, readProcStat, resetGitForTests } from '../src/workspace/git.ts';
 
 // Spy that still runs the real thing, so stop() really kills git while the order is recorded.
 vi.mock('../src/workspace/git.ts', async (orig) => {
@@ -25,6 +25,7 @@ const config = (dir: string): HeimdallConfig => ({
   },
   budgets: { taskUsd: 5, dailyUsd: 20 },
   network: { defaultAllowedDomains: [], perRepo: {} },
+  git: { inheritNetworkEnv: false },
 });
 
 // The first start() in a worker loads every module (≈2 s alone); with the full suite running in parallel that can
@@ -49,6 +50,23 @@ describe('start', { timeout: 20_000 }, () => {
       expect(h.budget.check('t1')).toEqual({ ok: false, reason: 'daily_cap' });
     } finally {
       await h.stop();
+    }
+  });
+
+  it('start passes cfg.git.inheritNetworkEnv to the git module', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
+    const saved = process.env.HTTPS_PROXY;
+    process.env.HTTPS_PROXY = 'http://proxy.test:3128';
+    const childEnv = async () => (await git(dir, ['-c', 'alias.showenv=!env', 'showenv'])).stdout;
+    const opts = { github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true as const }), claudeLogin: () => true, log: () => {} };
+    try {
+      const off = await start({ cfg: config(dir), ...opts });
+      try { expect(await childEnv()).not.toContain('HTTPS_PROXY='); } finally { await off.stop(); }
+      const on = await start({ cfg: { ...config(dir), git: { inheritNetworkEnv: true } }, ...opts });
+      try { expect(await childEnv()).toContain('HTTPS_PROXY=http://proxy.test:3128'); } finally { await on.stop(); }
+    } finally {
+      resetGitForTests();
+      if (saved === undefined) delete process.env.HTTPS_PROXY; else process.env.HTTPS_PROXY = saved;
     }
   });
 
@@ -141,6 +159,7 @@ describe('start', { timeout: 20_000 }, () => {
       },
       budgets: { taskUsd: 5, dailyUsd: 20 },
       network: { defaultAllowedDomains: [], perRepo: {} },
+      git: { inheritNetworkEnv: false },
     };
     const warnings: string[] = [];
     const clear = vi.spyOn(globalThis, 'clearInterval');

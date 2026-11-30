@@ -90,6 +90,29 @@ describe('config', () => {
     saveConfig(loadConfig(e));
     expect(readFileSync(join(home, 'config.json'), 'utf8')).not.toContain('envkey');
   });
+  describe('git.inheritNetworkEnv', () => {
+    it('defaults to false when the key is missing', () => {
+      writeCfg({ githubToken: 't' });
+      expect(loadConfig(env).git).toEqual({ inheritNetworkEnv: false });
+      writeCfg({ githubToken: 't', git: {} });
+      expect(loadConfig(env).git.inheritNetworkEnv).toBe(false);
+    });
+
+    it('rejects a non-boolean value with a ConfigError', () => {
+      writeCfg({ githubToken: 't', git: { inheritNetworkEnv: 'yes' } });
+      expect(() => loadConfig(env)).toThrow(ConfigError);
+      expect(() => loadConfig(env)).toThrow(/git\.inheritNetworkEnv/);
+    });
+
+    it('survives a save/load round trip', () => {
+      writeCfg({ githubToken: 't', git: { inheritNetworkEnv: true } });
+      expect(loadConfig(env).git.inheritNetworkEnv).toBe(true);
+      saveConfig(loadConfig(env));
+      expect(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).git).toEqual({ inheritNetworkEnv: true });
+      expect(loadConfig(env).git.inheritNetworkEnv).toBe(true);
+    });
+  });
+
   describe('auth', () => {
     it('defaults to subscription and needs no API key', () => {
       writeCfg({ githubToken: 't', repos: [] });

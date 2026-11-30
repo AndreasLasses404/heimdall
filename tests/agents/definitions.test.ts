@@ -58,6 +58,7 @@ describe('agent definitions', () => {
       },
       budgets: { taskUsd: 5, dailyUsd: 20 },
       network: { defaultAllowedDomains: ['registry.npmjs.org'], perRepo: { 'acme/app': ['example.org'] } },
+      git: { inheritNetworkEnv: false },
     };
     ctx = {
       task: makeTask({ refined }), cfg, cwd: path.join(root, 'ws'), tmpDir: path.join(root, 'tmp'),

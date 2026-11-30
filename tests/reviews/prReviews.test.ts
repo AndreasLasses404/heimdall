@@ -47,7 +47,7 @@ describe('PrReviews', () => {
       saga: { model: 'm', effort: 'high', maxTurns: 30 }, thor: { model: 'm', effort: 'high', maxTurns: 200 },
       forseti: { model: 'm', effort: 'high', maxTurns: 60 },
     },
-    budgets: caps, network: { defaultAllowedDomains: [], perRepo: {} },
+    budgets: caps, network: { defaultAllowedDomains: [], perRepo: {} }, git: { inheritNetworkEnv: false },
   });
   const exists = (p: string) => stat(p).then(() => true, () => false);
   const settled = async (id: string) => {

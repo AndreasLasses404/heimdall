@@ -58,6 +58,7 @@ describe('http api', () => {
       },
       budgets: { taskUsd: 5, dailyUsd: 20 },
       network: { defaultAllowedDomains: ['a.com'], perRepo: {} },
+      git: { inheritNetworkEnv: false },
     };
     const orchestrator = {
       createTask: async (a: { repo: string }) => { const t = mkTask('new', 'refining', { repo: a.repo }); store.insert(t); return t; },
@@ -157,6 +158,17 @@ describe('http api', () => {
     expect(saved).toHaveLength(1);
     const bad = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, budgets: { taskUsd: -1, dailyUsd: 1 } } });
     expect(bad.statusCode).toBe(400);
+  });
+
+  it('settings PUT keeps cfg.git (it is not part of the settings body)', async () => {
+    cfg.git = { inheritNetworkEnv: true };
+    const body = { agents: cfg.agents, budgets: { taskUsd: 7, dailyUsd: 30 }, network: { defaultAllowedDomains: ['b.com'], perRepo: {} } };
+    const put = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: body });
+    expect(put.statusCode).toBe(200);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.git).toEqual({ inheritNetworkEnv: true });
+    expect(saved[0]!.network.defaultAllowedDomains).toEqual(['b.com']);
+    expect(cfg.git.inheritNetworkEnv).toBe(true);
   });
 
   it('settings PUT reports restartRequired once the GitHub token differs from the running one (I7)', async () => {
