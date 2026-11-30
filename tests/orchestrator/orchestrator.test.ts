@@ -107,6 +107,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     },
     budgets: { taskUsd: 5, dailyUsd: 20 },
     network: { defaultAllowedDomains: [], perRepo: {} },
+    git: { inheritNetworkEnv: false },
   });
 
   // Records every git call. Tests about the import flow use the unjailed fake exporter; the security tests use the jail.

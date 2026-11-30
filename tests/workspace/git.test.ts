@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  configureGitGroups, git, gitEnv, gitTimeoutMs, killAllGit, readProcStat, reapGitGroups, resetGitForTests,
+  NETWORK_ENV_KEYS, configureGitEnv, configureGitGroups, git, gitEnv, gitTimeoutMs, killAllGit, readProcStat, reapGitGroups, resetGitForTests,
 } from '../../src/workspace/git.ts';
 import type { GitGroupRecord } from '../../src/workspace/git.ts';
 
@@ -252,6 +252,66 @@ describe('gitEnv', () => {
 
   it('gitEnv_NoToken_HasNoConfigVars', () => {
     expect(gitEnv({ PATH: '/bin' })).toEqual({ PATH: '/bin', ...NO_OWNER_CONFIG, GIT_TERMINAL_PROMPT: '0' });
+  });
+
+  it('NETWORK_ENV_KEYS_IsTheFixedProxyAndCaList', () => {
+    expect([...NETWORK_ENV_KEYS]).toEqual([
+      'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy',
+      'SSL_CERT_FILE', 'SSL_CERT_DIR', 'GIT_SSL_CAINFO', 'GIT_SSL_CAPATH',
+    ]);
+  });
+
+  it('gitEnv_InheritOn_PassesProxyAndCaOnly', () => {
+    const base = {
+      PATH: '/bin', HTTPS_PROXY: 'http://u:p@proxy:3128', SSL_CERT_FILE: '/ca.pem', http_proxy: 'http://proxy:3128',
+      ANTHROPIC_API_KEY: 'k', GITHUB_TOKEN: 'g', GIT_DIR: '/x', GIT_SSL_NO_VERIFY: '1', GIT_PROXY_COMMAND: 'evil',
+    };
+    const env = gitEnv(base, undefined, true);
+    expect(env).toEqual({
+      PATH: '/bin', HTTPS_PROXY: 'http://u:p@proxy:3128', SSL_CERT_FILE: '/ca.pem', http_proxy: 'http://proxy:3128',
+      ...NO_OWNER_CONFIG, GIT_TERMINAL_PROMPT: '0',
+    });
+    for (const k of ['ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'GIT_DIR', 'GIT_SSL_NO_VERIFY', 'GIT_PROXY_COMMAND']) expect(env).not.toHaveProperty(k);
+  });
+
+  it('gitEnv_InheritOff_IgnoresProxyAndCa', () => {
+    const base = { PATH: '/bin', HTTPS_PROXY: 'http://proxy', SSL_CERT_FILE: '/ca.pem' };
+    expect(gitEnv(base)).toEqual({ PATH: '/bin', ...NO_OWNER_CONFIG, GIT_TERMINAL_PROMPT: '0' });
+    expect(gitEnv(base, undefined, false)).toEqual(gitEnv(base));
+  });
+
+  it('gitEnv_InheritOnWithToken_KeepsTokenAndSafetyVars', () => {
+    const env = gitEnv({ PATH: '/bin', HTTPS_PROXY: 'http://proxy' }, 'tok', true);
+    const basic = Buffer.from('x-access-token:tok').toString('base64');
+    expect(env).toEqual({
+      PATH: '/bin', HTTPS_PROXY: 'http://proxy', ...NO_OWNER_CONFIG, GIT_TERMINAL_PROMPT: '0',
+      GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+    });
+  });
+
+  describe('configureGitEnv', () => {
+    let saved: string | undefined;
+    let cwd: string;
+    beforeEach(() => {
+      saved = process.env.HTTPS_PROXY;
+      process.env.HTTPS_PROXY = 'http://proxy.test:3128';
+      cwd = mkdtempSync(join(tmpdir(), 'heimdall-genv-'));
+    });
+    afterEach(() => {
+      resetGitForTests();
+      if (saved === undefined) delete process.env.HTTPS_PROXY; else process.env.HTTPS_PROXY = saved;
+      rmSync(cwd, { recursive: true, force: true });
+    });
+    // An alias starting with `!` runs a shell, so `env` shows exactly what the spawned git got.
+    const childEnv = async () => (await git(cwd, ['-c', 'alias.showenv=!env', 'showenv'])).stdout;
+
+    it('git_ConfiguredOn_GetsProxyVar_ResetTurnsItOff', async () => {
+      expect(await childEnv()).not.toContain('HTTPS_PROXY=');
+      configureGitEnv(true);
+      expect(await childEnv()).toContain('HTTPS_PROXY=http://proxy.test:3128');
+      resetGitForTests();
+      expect(await childEnv()).not.toContain('HTTPS_PROXY=');
+    });
   });
 
   it('gitTimeoutMs_NetworkOpsGetLonger', () => {

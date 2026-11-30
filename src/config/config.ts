@@ -19,6 +19,8 @@ export type HeimdallConfig = {
   agents: Record<AgentName, AgentSettings>;
   budgets: { taskUsd: number; dailyUsd: number };
   network: { defaultAllowedDomains: string[]; perRepo: Record<string, string[]> };
+  // Top level, not under network: PUT /api/settings replaces cfg.network wholesale. Edited in the file only.
+  git: { inheritNetworkEnv: boolean };
 };
 
 export class ConfigError extends Error {}
@@ -39,6 +41,7 @@ const fileSchema = z.object({
     defaultAllowedDomains: z.array(z.string()),
     perRepo: z.record(z.string(), z.array(z.string())),
   }).partial().optional(),
+  git: z.object({ inheritNetworkEnv: z.boolean().optional() }).optional(),
 });
 
 function defaults() {
@@ -104,6 +107,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig
     agents,
     budgets: { ...d.budgets, ...f.budgets },
     network: { ...d.network, ...f.network },
+    git: { inheritNetworkEnv: f.git?.inheritNetworkEnv ?? false },
   };
 }
 

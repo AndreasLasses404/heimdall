@@ -18,6 +18,16 @@ const DIFF_COMMANDS = new Set(['diff', 'log', 'show']);
 
 const ENV_KEYS = ['PATH', 'HOME', 'LANG'] as const;
 
+/**
+ * Proxy and CA variables copied from Heimdall's environment into git's, only when git.inheritNetworkEnv is on.
+ * Deliberately fixed: no GIT_SSL_NO_VERIFY, GIT_PROXY_COMMAND, GIT_CONFIG_* or GIT_DIR. Values may hold credentials
+ * (http://user:pass@host), so they are never logged.
+ */
+export const NETWORK_ENV_KEYS = [
+  'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'GIT_SSL_CAINFO', 'GIT_SSL_CAPATH',
+] as const;
+
 // Network subcommands get longer than local ones; a hung git (e.g. a FIFO in a repo) never wedges Heimdall.
 const NETWORK_COMMANDS = new Set(['clone', 'fetch', 'push']);
 const NETWORK_TIMEOUT_MS = 10 * 60 * 1000;
@@ -33,9 +43,10 @@ export function gitTimeoutMs(args: string[]): number {
  * Minimal child env: nothing inherited from Heimdall's process (no GIT_* overrides, no secrets) except the basics.
  * The owner's ~/.gitconfig and the system config never apply (no lfs filters, credential helpers, insteadOf).
  */
-export function gitEnv(base: NodeJS.ProcessEnv, token?: string): NodeJS.ProcessEnv {
+export function gitEnv(base: NodeJS.ProcessEnv, token?: string, inheritNetworkEnv = false): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
   for (const k of ENV_KEYS) if (base[k] !== undefined) env[k] = base[k];
+  if (inheritNetworkEnv) for (const k of NETWORK_ENV_KEYS) if (base[k] !== undefined) env[k] = base[k];
   if (token) {
     // The token travels only in the child's environment (never argv, never .git/config).
     const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
@@ -63,6 +74,7 @@ type Live = { start: string | undefined; kill: (why: Error) => void };
 const live = new Map<number, Live>();
 let shuttingDown = false;
 let groupsFile: string | undefined;
+let inheritNetworkEnvSetting = false;
 
 export type GitGroupRecord = { pid: number; start: string };
 
@@ -117,6 +129,11 @@ export function configureGitGroups(file: string | undefined): void {
   shuttingDown = false;
 }
 
+/** Sets whether git also gets the proxy and CA variables (NETWORK_ENV_KEYS) from Heimdall's environment. Called from start(). */
+export function configureGitEnv(inherit: boolean): void {
+  inheritNetworkEnvSetting = inherit;
+}
+
 /** SIGKILLs every live git process group; afterwards git() rejects at once until configureGitGroups() re-arms it. */
 export function killAllGit(): void {
   shuttingDown = true;
@@ -134,6 +151,7 @@ export function resetGitForTests(): void {
   live.clear();
   shuttingDown = false;
   groupsFile = undefined;
+  inheritNetworkEnvSetting = false;
 }
 
 /**
@@ -173,7 +191,7 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
   const full = gitArgs(args);
   if (shuttingDown) return Promise.reject(new Error('git refused: Heimdall is shutting down'));
   return new Promise((resolve, reject) => {
-    const child = spawn('git', full, { cwd, env: gitEnv(process.env, opts.token), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('git', full, { cwd, env: gitEnv(process.env, opts.token, inheritNetworkEnvSetting), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let size = 0;

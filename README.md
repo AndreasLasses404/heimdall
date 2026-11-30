@@ -38,7 +38,7 @@ Recommended: enable branch protection on each repo's default branch (require a P
 
 The token never enters an agent's environment or any repo an agent can write. Per task, Heimdall keeps its own clone under `~/.heimdall/trusted/<task>`, which no agent can write; Heimdall never runs git as itself against Thor's workspace: his HEAD leaves it only as a bundle that git writes from inside a bubblewrap jail that sees nothing but the workspace (no network, no home, no other repos). The bundle is checked in a throwaway quarantine repo (size cap 500 MB, 2-minute timeout), and only an accepted commit reaches the trusted clone. Pushes, diffs and Forseti's review worktree come only from there. Heimdall's own git ignores your `~/.gitconfig` and the system config.
 
-Known limitation: Heimdall's git runs with a minimal environment (`PATH`, `HOME`, `LANG`), so proxy and CA variables (`HTTPS_PROXY`, `SSL_CERT_FILE`, …) are not passed to it.
+Heimdall's git runs with a minimal environment (`PATH`, `HOME`, `LANG`). If you are behind a proxy or a TLS-inspecting network, set `"git": { "inheritNetworkEnv": true }` in `config.json` and Heimdall's git also gets these variables from Heimdall's own environment, when they are set: `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`, `ALL_PROXY`, `all_proxy`, `NO_PROXY`, `no_proxy`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`. Nothing else is passed. It is off by default and covers only Heimdall's own git (clone, fetch, push), not the GitHub API client or the agents. Restart Heimdall after changing it.
 
 ## Configuration
 
@@ -55,7 +55,8 @@ Create `~/.heimdall/config.json` and lock it down. Heimdall refuses to start if 
     "forseti": { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 60 }
   },
   "budgets": { "taskUsd": 5, "dailyUsd": 20 },
-  "network": { "defaultAllowedDomains": ["registry.npmjs.org"], "perRepo": {} }
+  "network": { "defaultAllowedDomains": ["registry.npmjs.org"], "perRepo": {} },
+  "git": { "inheritNetworkEnv": false }
 }
 ```
 
@@ -64,7 +65,7 @@ mkdir -p ~/.heimdall && chmod 700 ~/.heimdall
 chmod 600 ~/.heimdall/config.json
 ```
 
-Only `githubToken` is required; there is no repos setting (see [GitHub token](#github-token)). An older config's `repos` key is ignored and dropped the next time Settings saves. `auth` defaults to `"subscription"`, which needs no API key. `HEIMDALL_HOME` overrides `~/.heimdall`.
+Only `githubToken` is required; there is no repos setting (see [GitHub token](#github-token)). An older config's `repos` key is ignored and dropped the next time Settings saves. `auth` defaults to `"subscription"`, which needs no API key. `git.inheritNetworkEnv` (default `false`, optional, edited in the file only, not on the Settings page) lets Heimdall's own git use your proxy and CA environment variables; see [GitHub token](#github-token). `HEIMDALL_HOME` overrides `~/.heimdall`.
 
 ## Authentication
 
