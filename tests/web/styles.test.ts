@@ -22,6 +22,14 @@ describe('styles', () => {
     expect(Number(/z-index:\s*(\d+)/.exec(t ?? '')?.[1])).toBeGreaterThan(Number(/z-index:\s*(\d+)/.exec(rule('.drawer') ?? '')?.[1]));
   });
 
+  it('sits the usage header in the top strip of main, below the Council toggle', () => {
+    expect(rule('main')).toMatch(/position:\s*relative/);
+    const h = rule('.usage-header');
+    expect(h).toMatch(/position:\s*absolute/);
+    expect(Number(/z-index:\s*(\d+)/.exec(h ?? '')?.[1])).toBeLessThan(Number(/z-index:\s*(\d+)/.exec(rule('.council-toggle') ?? '')?.[1]));
+    expect(css).toContain('.usage-meter[data-status=rejected] .usage-fill { background: var(--danger); }');
+  });
+
   it('outlines each sidebar link as a button, spaces them, and pushes Settings to the bottom', () => {
     expect(rule('.sidebar nav a')).toMatch(/border:\s*1px solid/);
     expect(rule('.sidebar nav')).toMatch(/gap:\s*1\dpx/);
