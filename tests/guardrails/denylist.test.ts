@@ -200,6 +200,31 @@ const blocked: Array<[string, string]> = [
   ['watch "git push"', 'git-push'],
   ['watch -n 1 "git push"', 'git-push'],
   ['watch -d -n 5 "gh pr list"', 'gh-cli'],
+  // quoted heredoc bodies are only data for cat/tee, and only when nothing runs them
+  ["bash <<'EOF'\ngit push\nEOF", 'git-push'],
+  ["cat <<'EOF' | bash\ngit push\nEOF", 'git-push'],
+  ["cat <<'EOF' | xargs git\npush\nEOF", 'dynamic-command'],
+  ["cat <<'EOF' | nice xargs git\npush\nEOF", 'dynamic-command'],
+  ["cat <<'EOF' |& xargs git\npush\nEOF", 'dynamic-command'],
+  ["source <(cat <<'EOF'\ngit push\nEOF\n)", 'git-push'],
+  ["cat > .git/hooks/pre-push <<'EOF'\nx\nEOF", 'git-dir-write'],
+  ["cat > ~/.ssh/authorized_keys <<'EOF'\nx\nEOF", 'secret-paths'],
+  ["cat > a <<'EOF'\nx\nEOF\ngit push", 'git-push'],
+  ['echo "<<\'EOF\'"\ngit push\nEOF', 'git-push'],
+  ["echo hi # <<'EOF'\ngit push\nEOF", 'git-push'],
+  ["cat <<<'EOF'\ngit push\nEOF", 'git-push'],
+  ["cat > a <<'EOF'\nfoo\\\nEOF\ngit push", 'git-push'],
+  ['cat > a <<EOF\n$(git push)\nEOF', 'dynamic-command'],
+  ["cat > a <<EOF\nx\\\nEOF\ncat > b <<'B'\n$(git push)\nB\nEOF", 'dynamic-command'],
+  ["cat \"$(echo \"<<'EOF'\")\"\ngit push\nEOF", 'git-push'],
+  ["cat ${x#<<'EOF'}\ngit push\nEOF", 'git-push'],
+  ["cat $((1<<'EOF'))\ngit push\nEOF", 'git-push'],
+  ["cat <<'EOF' \\\n> a\nx\nEOF\ngit push", 'git-push'],
+  ["cat <<'A' <<'B'\nx\nA\ny\nB\ngit push", 'git-push'],
+  ["patch <<'EOF'\n$(git push)\nEOF", 'dynamic-command'],
+  ["sudo bash <<'EOF'\ngit push\nEOF", 'sudo'],
+  ["cat <<'EOF' | sh -s\ngit push\nEOF", 'git-push'],
+  ["cat <<'EOF' | (bash)\ngit push\nEOF", 'git-push'],
 ];
 
 const allowed: string[] = [
@@ -274,6 +299,22 @@ const allowed: string[] = [
   'npm test -- --reporter "dot"',
   'eval "npm test"',
   'watch -n 2 "git status"',
+  // quoted heredoc bodies written by cat/tee are data
+  'cat > src/x.js <<\'EOF\'\nconst a = `${b}`;\n[1, 2].map((x) => x);\nEOF',
+  "cat <<'EOF' > README.md\nRun git push and see ~/.heimdall\nEOF",
+  'tee src/y.ts <<"EOF"\n${x}\nEOF',
+  "cat > a.txt <<-'EOF'\n\t$x\n\tEOF",
+  "cat > a <<'A'\n$x\nA\ncat > b <<'B'\n`y`\nB",
+  "cat > a <<\\EOF\n$(x)\nEOF",
+  "cat > a <<'EOF'\nline \\\n$x\nEOF\nnpm test",
+  "cat <<'A' <<'B' > a\n$x\nA\n${y}\nB",
+  "cat > a <<'EOF'\nunterminated $x",
+  'echo $((1<<2))',
+  // xargs that does not read the heredoc is unrelated
+  "ls | xargs wc -l; cat > a <<'EOF'\nplain\nEOF",
+  "cat > a <<'EOF'\nplain\nEOF\nls | xargs wc -l",
+  "cat > a <<'EOF'\nplain\nEOF\nnpm run xargs",
+  "cat <<'EOF' > a\nx\nEOF\nfind . | xargs rm",
 ];
 
 describe('checkCommand', () => {

@@ -4,6 +4,19 @@
 //
 // Splitting is deliberately not quote-aware: `git commit -m "a; git push"` is
 // blocked. That is accepted over trying to parse shell quoting correctly.
+//
+// One exception: the body of a quoted heredoc (`<<'EOF'`, `<<"EOF"`, `<<\EOF`,
+// and the `<<-` forms) read by `cat` or `tee` is treated as data and is not
+// checked (`cat > src/x.js <<'EOF' … EOF`). That is safe because the shell does
+// no expansion in such a body, and cat/tee only copy it to a file or stdout; the
+// text can do nothing until something else runs it, and the Write tool already
+// lets the agent write any workspace file. The body is only skipped when no
+// command in the script could run it (a shell, eval, source, `.`, xargs, watch)
+// and when the scanner is sure where the heredoc starts and ends; in every
+// doubtful case the whole script is checked unchanged, body included. Only those
+// listed runners are considered: other interpreters (`python`, `perl`, `ssh`),
+// or a `read` loop fed by the heredoc, are out of reach of this guardrail, as
+// they already are through `python -c` and the like.
 
 export type DenyResult = { denied: false } | { denied: true; rule: string; reason: string };
 
@@ -162,7 +175,9 @@ export function checkCommand(input: string): DenyResult {
 
 function checkScript(input: string, depth: number): DenyResult {
   if (depth > MAX_DEPTH) return DYNAMIC('deeply nested shell script');
-  const command = joinContinuations(input);
+  const reduced = withoutDataHeredocs(input);
+  if (reduced.denied) return reduced.result;
+  const command = joinContinuations(reduced.script);
   if (SECRET_PATTERNS.some((re) => re.test(command) || re.test(unquote(command))) || mentionsSecretPath(command)) {
     return deny('secret-paths', 'command mentions a credential or secret location');
   }
@@ -184,6 +199,210 @@ function checkScript(input: string, depth: number): DenyResult {
     if (r.denied) return r;
   }
   return ALLOW;
+}
+
+// ---- quoted heredoc bodies --------------------------------------------------
+
+type HeredocScan = { denied: false; script: string } | { denied: true; result: DenyResult };
+const DATA_READERS = new Set(['cat', 'tee']);
+const SCRIPT_RUNNERS = new Set(['eval', 'source', '.', 'xargs', 'watch']);
+
+// Removes the bodies of quoted heredocs read by `cat`/`tee` (see the header
+// comment). The operator and delimiter stay. Returns the script unchanged when
+// nothing is eligible, when anything in the script could run a body, or when
+// the scanner meets a construct it does not model.
+function withoutDataHeredocs(input: string): HeredocScan {
+  const same: HeredocScan = { denied: false, script: input };
+  if (!input.includes('<<')) return same;
+  const scan = scanQuotedHeredocs(input);
+  if (scan === null) return same;
+  const { script, chains } = scan;
+  const cmds = segments(script).map(shellWords).filter((t) => t.length > 0);
+  const stripped = cmds.map(stripPrefixes);
+  // The commands owning the removed heredocs must be cat/tee (checked per
+  // heredoc during the scan); no command may run what cat/tee write or print.
+  const runs = (c: string[]): boolean => {
+    const head = basename(c[0] ?? '');
+    const names = PRIVILEGE.has(head) ? c.slice(1).map(basename) : [head];
+    return names.some((n) => SHELLS.has(n) || SCRIPT_RUNNERS.has(n));
+  };
+  // `xargs` fed by the heredoc owner turns the body into arguments of a command
+  // we cannot see (`cat <<'EOF' | xargs git`): removing the body would be unsafe
+  // and leaving it in would not make it checkable either. xargs elsewhere in
+  // the script is unrelated and only means the script is checked unchanged.
+  const SENTINEL = '\u0003';
+  const xargsInCommandPosition = (t: string[]): boolean =>
+    t.some((w, k) => basename(w) === 'xargs' && stripPrefixes([...t.slice(0, k), SENTINEL])[0] === SENTINEL);
+  const feedsXargs = chains.some((chain) => segments(chain).slice(1).map(shellWords).some(xargsInCommandPosition));
+  if (feedsXargs) return { denied: true, result: DYNAMIC('xargs input from a heredoc') };
+  if (stripped.some(runs) || cmds.some(xargsInCommandPosition)) return same;
+  return { denied: false, script };
+}
+
+type Heredoc = { delim: string; strip: boolean; quoted: boolean; seg: { start: number; text: string }; pipe: { end: number } };
+
+// Walks `input` like the shell reads it: single/double/ANSI-C quotes, backslash
+// escapes and comments (a `#` at the start of a word). Returns null when there is
+// nothing to remove or on anything it cannot model with certainty (fail closed).
+function scanQuotedHeredocs(input: string): { script: string; chains: string[] } | null {
+  const n = input.length;
+  const removals: Array<[number, number]> = [];
+  // For each removed heredoc: the pipeline text from its owner command on.
+  const chains: string[] = [];
+  let pending: Heredoc[] = [];
+  let seg = { start: 0, text: '' };
+  let pipe = { end: n };
+  let atWordStart = true;
+  // `endsPipeline` is false only for a plain `|` (and `|&`): the pipeline goes on.
+  const closeSeg = (end: number, next: number, endsPipeline = true): void => {
+    seg.text = input.slice(seg.start, end);
+    seg = { start: next, text: '' };
+    if (endsPipeline) {
+      pipe.end = end;
+      pipe = { end: n };
+    }
+  };
+
+  for (let i = 0; i < n; i++) {
+    const c = input[i];
+    const wasWordStart = atWordStart;
+    atWordStart = false;
+    if (c === '\\') {
+      // A continuation after a heredoc operator moves the body; do not guess.
+      if (pending.length > 0 && (input[i + 1] === '\n' || (input[i + 1] === '\r' && input[i + 2] === '\n'))) return null;
+      i++;
+    } else if (c === "'") {
+      const j = input.indexOf("'", i + 1);
+      i = j < 0 ? n : j;
+    } else if (c === '"' || (c === '$' && input[i + 1] === '"')) {
+      let k = c === '$' ? i + 2 : i + 1;
+      for (; k < n && input[k] !== '"'; k++) {
+        const ch = input[k];
+        if (ch === '\\') k++;
+        // nested substitutions, expansions and quotes: not modelled
+        else if (ch === '`' || (ch === '$' && /[({[]/.test(input[k + 1] ?? ''))) return null;
+      }
+      i = k;
+    } else if (c === '$' && input[i + 1] === "'") {
+      let k = i + 2;
+      for (; k < n && input[k] !== "'"; k++) if (input[k] === '\\') k++;
+      i = k;
+    } else if (c === '$') {
+      // `${..}` patterns, `$((..))` and `$[..]` can hold a `<<` that is no heredoc
+      if (/[{[]/.test(input[i + 1] ?? '') || (input[i + 1] === '(' && input[i + 2] === '(')) return null;
+    } else if (c === '`') {
+      return null;
+    } else if (c === '[' && input[i + 1] === '[') {
+      return null;
+    } else if (c === '#' && wasWordStart) {
+      const j = input.indexOf('\n', i);
+      i = j < 0 ? n : j - 1;
+    } else if (c === '(') {
+      if (input[i + 1] === '(') return null; // arithmetic command
+      closeSeg(i, i + 1);
+      atWordStart = true;
+    } else if (c === ')' || c === ';') {
+      closeSeg(i, i + 1);
+      atWordStart = true;
+    } else if (c === '&') {
+      if (!(input[i - 1] === '<' || input[i - 1] === '>' || input[i + 1] === '>')) closeSeg(i, i + 1, input[i - 1] !== '|');
+      atWordStart = true;
+    } else if (c === '|') {
+      if (input[i - 1] !== '>') closeSeg(i, i + 1, input[i + 1] === '|' || input[i - 1] === '|');
+      atWordStart = true;
+    } else if (c === ' ' || c === '\t' || c === '\r') {
+      atWordStart = true;
+    } else if (c === '>' || (c === '<' && input[i + 1] !== '<')) {
+      atWordStart = true;
+    } else if (c === '<' && input[i + 1] === '<' && input[i + 2] === '<') {
+      i += 2; // here-string
+      atWordStart = true;
+    } else if (c === '<') {
+      let j = i + 2;
+      const strip = input[j] === '-';
+      if (strip) j++;
+      while (input[j] === ' ' || input[j] === '\t') j++;
+      const word = readHeredocWord(input, j);
+      if (word === null) return null;
+      pending.push({ delim: word.text, strip, quoted: word.quoted, seg, pipe });
+      i = word.end - 1;
+    } else if (c === '\n') {
+      closeSeg(i, i + 1);
+      atWordStart = true;
+      if (pending.length === 0) continue;
+      let pos = i + 1;
+      for (const h of pending) {
+        const bodyStart = pos;
+        let found = false;
+        let lineEnd = n;
+        while (pos < n) {
+          const nl = input.indexOf('\n', pos);
+          lineEnd = nl < 0 ? n : nl;
+          const line = input.slice(pos, lineEnd);
+          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) {
+            found = true;
+            break;
+          }
+          // in an unquoted body a trailing backslash joins lines, hiding the delimiter
+          if (!h.quoted && line.endsWith('\\')) return null;
+          pos = lineEnd + 1;
+        }
+        const bodyEnd = found ? pos : n;
+        if (h.quoted && bodyEnd > bodyStart && DATA_READERS.has(ownerName(h.seg.text))) {
+          removals.push([bodyStart, bodyEnd]);
+          chains.push(input.slice(h.seg.start, h.pipe.end));
+        }
+        pos = found ? lineEnd + 1 : n;
+      }
+      pending = [];
+      i = pos - 1;
+      seg = { start: Math.min(pos, n), text: '' };
+    }
+  }
+  if (removals.length === 0) return null;
+  let script = '';
+  let last = 0;
+  for (const [from, to] of removals) {
+    script += input.slice(last, from);
+    last = to;
+  }
+  return { script: script + input.slice(last), chains };
+}
+
+// Reads a heredoc delimiter word starting at `from`. `quoted` means it holds a
+// quote or backslash, so the body is not expanded. Null for anything unusual.
+function readHeredocWord(input: string, from: number): { text: string; quoted: boolean; end: number } | null {
+  let text = '';
+  let quoted = false;
+  let j = from;
+  for (; j < input.length; j++) {
+    const ch = input[j];
+    if (/[\s;&|()<>`]/.test(ch)) break;
+    if (ch === "'" || ch === '"') {
+      const close = input.indexOf(ch, j + 1);
+      if (close < 0) return null;
+      const inner = input.slice(j + 1, close);
+      if (ch === '"' && /[\\$`]/.test(inner)) return null;
+      text += inner;
+      quoted = true;
+      j = close;
+    } else if (ch === '\\') {
+      if (j + 1 >= input.length || input[j + 1] === '\n' || input[j + 1] === '\r') return null;
+      text += input[++j];
+      quoted = true;
+    } else if (ch === '$' && (input[j + 1] === "'" || input[j + 1] === '"')) {
+      return null;
+    } else {
+      text += ch;
+    }
+  }
+  return j === from ? null : { text, quoted, end: j };
+}
+
+// Name of the command a simple-command text runs (`cat > a <<'EOF'` -> `cat`).
+function ownerName(segText: string): string {
+  const cmd = stripPrefixes(shellWords(segText));
+  return cmd.length > 0 ? basename(cmd[0]) : '';
 }
 
 // Drops env assignments, keywords, `env [opts]` and wrappers in front of the
