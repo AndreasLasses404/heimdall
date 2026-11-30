@@ -61,7 +61,7 @@ describe('Conversation', () => {
   });
 
   it('highlights open questions in a "Needs your answer" callout with a numbered list', () => {
-    render(<Conversation entries={[owner('hi'), saga({ findings: 'f', questions: ['Which framework?', 'Need tests?'], refinedTask })]} awaitingOwner />);
+    render(<Conversation entries={[owner('hi'), saga({ findings: 'f', questions: ['Which framework?', 'Need tests?'] })]} awaitingOwner />);
     const callout = screen.getByTestId('saga-questions');
     expect(within(callout).getByText('Needs your answer')).toBeTruthy();
     const list = callout.querySelector('ol')!;
@@ -70,6 +70,18 @@ describe('Conversation', () => {
     // The callout sits above the summary.
     const summary = screen.getByTestId('saga-msg').querySelector('.saga-summary')!;
     expect(callout.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("titles open questions with a draft as optional: Hand to Thor accepts Saga's defaults", () => {
+    render(<Conversation entries={[saga({ findings: 'f', questions: ['Which db?'], refinedTask })]} awaitingOwner />);
+    const callout = screen.getByTestId('saga-questions');
+    expect(within(callout).getByText("Open questions: answer them, or Hand to Thor to accept Saga's defaults")).toBeTruthy();
+    expect(screen.queryByText('Needs your answer')).toBeNull();
+  });
+
+  it('keeps "Needs your answer" when Saga has questions but no draft', () => {
+    render(<Conversation entries={[saga({ findings: 'f', questions: ['Which db?'] })]} awaitingOwner />);
+    expect(within(screen.getByTestId('saga-questions')).getByText('Needs your answer')).toBeTruthy();
   });
 
   it('shows the "Ready to hand to Thor" banner when nothing is left to answer', () => {

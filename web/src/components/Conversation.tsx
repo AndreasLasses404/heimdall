@@ -31,7 +31,7 @@ function SagaMessage({ reply, last, answered, awaitingOwner }: {
       <strong>Saga</strong>
       {needsAnswer && (
         <div className="saga-callout" data-testid="saga-questions">
-          <strong>Needs your answer</strong>
+          <strong>{reply.refinedTask ? "Open questions: answer them, or Hand to Thor to accept Saga's defaults" : 'Needs your answer'}</strong>
           <ol>{questions.map((q, j) => <li key={j}>{q}</li>)}</ol>
         </div>
       )}

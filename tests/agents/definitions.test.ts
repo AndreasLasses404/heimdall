@@ -94,6 +94,7 @@ describe('agent definitions', () => {
     const sys = buildSagaRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] }).options.systemPrompt as string;
     expect(sys).toMatch(/Assumed \(Qn\)/);
     expect(sys).toMatch(/accepts? (your|the) proposed defaults/i);
+    expect(sys).toMatch(/self-contained/i); // Thor never sees the questions, so each Assumed line must stand alone
   });
 
   it('saga first round prefixes issue context and open issues; later rounds do not', () => {
