@@ -52,6 +52,29 @@ describe('TaskView', () => {
       expect((await screen.findByRole('button', { name: 'Hand to Thor' }) as HTMLButtonElement).disabled).toBe(true);
     });
 
+    const sagaSaid = (questions: string[], refinedTask?: typeof refined) =>
+      ({ role: 'saga' as const, reply: { findings: 'f', questions, refinedTask }, ts: 'now' });
+
+    it("Hand to Thor says it accepts Saga's defaults while her latest reply has questions", async () => {
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', refined, conversation: [sagaSaid(['Which db?'], refined)] }));
+      render(<TaskView id="t1" />);
+      const btn = await screen.findByRole('button', { name: "Hand to Thor (accept Saga's defaults)" }) as HTMLButtonElement;
+      expect(btn.disabled).toBe(false);
+    });
+
+    it('Hand to Thor keeps its plain label when only an earlier reply had questions', async () => {
+      const conversation = [sagaSaid(['Q?'], refined), { role: 'owner' as const, text: 'A', ts: 'now' }, sagaSaid([], refined)];
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', refined, conversation }));
+      render(<TaskView id="t1" />);
+      expect(await screen.findByRole('button', { name: 'Hand to Thor' })).toBeTruthy();
+    });
+
+    it('questions without a refined task keep the plain, disabled button', async () => {
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', conversation: [sagaSaid(['Q?'])] }));
+      render(<TaskView id="t1" />);
+      expect((await screen.findByRole('button', { name: 'Hand to Thor' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
     it('Hand to Thor is enabled with a refined task', async () => {
       api.task.mockResolvedValue(detail({ state: 'refinement_review', refined }));
       render(<TaskView id="t1" />);

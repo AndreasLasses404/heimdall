@@ -42,6 +42,8 @@ export function TaskView({ id }: { id: string }) {
   const gh = `https://github.com/${task.repo}`;
   const stoppable = RUNNING.includes(task.state) || task.state === 'queued';
   const apiEquivalent = auth === 'subscription';
+  const lastSaga = task.conversation.findLast((e) => e.role === 'saga');
+  const acceptsDefaults = !!task.refined && lastSaga?.role === 'saga' && lastSaga.reply.questions.length > 0;
 
   return (
     <div>
@@ -73,8 +75,10 @@ export function TaskView({ id }: { id: string }) {
                 act(api.message(id, text));
               }}>Ask Saga to revise</button>
               <button className="primary" disabled={!task.refined}
-                title={task.refined ? undefined : 'Saga has proposed no refined task: ask it to revise, or discard'}
-                onClick={() => act(api.handoff(id))}>Hand to Thor</button>
+                title={!task.refined ? 'Saga has proposed no refined task: ask it to revise, or discard'
+                  : acceptsDefaults ? "Saga's proposed answers to her open questions become the choices Thor builds with. Reply to Saga instead to change any of them."
+                  : undefined}
+                onClick={() => act(api.handoff(id))}>{acceptsDefaults ? "Hand to Thor (accept Saga's defaults)" : 'Hand to Thor'}</button>
               <ConfirmDiscard onDiscard={() => act(api.decide(id, 'discard'))} />
             </div>
           </div>
