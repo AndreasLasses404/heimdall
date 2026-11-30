@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { StreamEvent } from '../../../src/tasks/taskStore.ts';
+import { API_EQUIVALENT_HINT, money } from './CostBadge.tsx';
 
 type Item = { key: string; sub: boolean; node: ReactNode };
 
@@ -15,7 +16,7 @@ function summarize(input: unknown): string {
   return s.length > 80 ? `${s.slice(0, 77)}...` : s;
 }
 
-function toItems(events: StreamEvent[]): Item[] {
+function toItems(events: StreamEvent[], apiEquivalent: boolean): Item[] {
   const items: Item[] = [];
   let delta: { key: string; sub: boolean; text: string } | undefined;
   let lastDeltaText = '';
@@ -63,12 +64,21 @@ function toItems(events: StreamEvent[]): Item[] {
     } else if (e.kind === 'error') {
       items.push({ key, sub, node: <div className="blocked">error: {str(p.message ?? p.error ?? p)}</div> });
     } else if (e.kind === 'result') {
-      const cost = `$${Number(p.total_cost_usd ?? 0).toFixed(2)}`;
+      const total = Number(p.total_cost_usd ?? 0);
+      const label = apiEquivalent ? ' API-equivalent' : '';
       items.push({
         key, sub,
         node: p.estimated === true
-          ? <div className="result" title="Run ended without a cost report; estimated from token usage">ended - ≈{cost} (estimated)</div>
-          : <div className="result">done - {str(p.num_turns)} turns, {cost}</div>,
+          ? (
+            <div className="result" title={`Run ended without a cost report; estimated from token usage${apiEquivalent ? ` ${API_EQUIVALENT_HINT}` : ''}`}>
+              {`ended - ${money(total, true)}${label} (estimated)`}
+            </div>
+          )
+          : (
+            <div className="result" title={apiEquivalent ? API_EQUIVALENT_HINT : undefined}>
+              {`done - ${str(p.num_turns)} turns, ${money(total, apiEquivalent)}${label}`}
+            </div>
+          ),
       });
     } else if (e.kind === 'state') {
       items.push({ key, sub, node: <div className="state">{str(p.message ?? p.state)}</div> });
@@ -78,7 +88,7 @@ function toItems(events: StreamEvent[]): Item[] {
   return items;
 }
 
-export function StreamPane({ events }: { events: StreamEvent[] }) {
+export function StreamPane({ events, apiEquivalent = false }: { events: StreamEvent[]; apiEquivalent?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const runs: Array<{ runId: string; agent: string; events: StreamEvent[] }> = [];
@@ -104,7 +114,7 @@ export function StreamPane({ events }: { events: StreamEvent[] }) {
       {runs.map((r) => (
         <div className="run" key={r.runId} data-testid="run">
           <div className="run-title">{r.agent} <span className="muted">{r.runId}</span></div>
-          {toItems(r.events).map((it) => (
+          {toItems(r.events, apiEquivalent).map((it) => (
             <div key={it.key} data-testid="event" className={`event${it.sub ? ' subagent' : ''}`}>
               {it.sub && <span className="label">helper</span>}
               {it.node}

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import { mkTask } from './helpers.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 
-const api = vi.hoisted(() => ({ taskPage: vi.fn(), stream: vi.fn(), reorder: vi.fn() }));
+const api = vi.hoisted(() => ({ taskPage: vi.fn(), stream: vi.fn(), reorder: vi.fn(), spend: vi.fn() }));
+const spendOf = (auth: 'subscription' | 'apiKey') => ({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth, rateLimits: [] });
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({ ...(await orig<typeof import('../../web/src/ws.ts')>()), useEventStream: () => {} }));
 const { Thor } = await import('../../web/src/views/Thor.tsx');
@@ -14,6 +15,7 @@ const ev = (agent: StreamEvent['agent'], text: string, seq: number): StreamEvent
 const report = (over = {}) => ({ summary: 'Did the thing', filesChanged: ['a.ts', 'b.ts'], testsRun: 't', testsPassed: true, concerns: [], ...over });
 
 describe('Thor page', () => {
+  beforeEach(() => { api.spend.mockResolvedValue(spendOf('apiKey')); });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
   it('shows plain empty states', async () => {
@@ -32,6 +34,33 @@ describe('Thor page', () => {
     expect(within(forge).getByRole('link', { name: 'o/r#5' }).getAttribute('href')).toBe('#/task/b1');
     expect(await within(forge).findByText('forging')).toBeTruthy();
     expect(within(forge).queryByText('reviewing')).toBeNull();
+  });
+
+  const resultEv = (): StreamEvent =>
+    ({ taskId: 'b1', runId: 'r-thor', agent: 'thor', seq: 2, ts: 'x', kind: 'result', payload: { total_cost_usd: 0.42, num_turns: 3 } });
+
+  it('labels the run cost as API-equivalent in subscription mode', async () => {
+    api.spend.mockResolvedValue(spendOf('subscription'));
+    api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5 })] });
+    api.stream.mockResolvedValue([resultEv()]);
+    render(<Thor />);
+    expect(await screen.findByText('done - 3 turns, ≈$0.42 API-equivalent')).toBeTruthy();
+  });
+
+  it('keeps the plain run cost in API-key mode', async () => {
+    api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5 })] });
+    api.stream.mockResolvedValue([resultEv()]);
+    render(<Thor />);
+    expect(await screen.findByText('done - 3 turns, $0.42')).toBeTruthy();
+  });
+
+  it('renders as before when spend cannot be fetched', async () => {
+    api.spend.mockRejectedValue(new Error('down'));
+    api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5 })] });
+    api.stream.mockResolvedValue([resultEv()]);
+    render(<Thor />);
+    expect(await screen.findByText('done - 3 turns, $0.42')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says output is unavailable when the stream cannot be fetched', async () => {

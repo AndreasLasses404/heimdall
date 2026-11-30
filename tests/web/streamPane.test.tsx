@@ -2,6 +2,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { StreamPane } from '../../web/src/components/StreamPane.tsx';
+import { API_EQUIVALENT_HINT } from '../../web/src/components/CostBadge.tsx';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 
 let seq = 0;
@@ -32,6 +33,36 @@ describe('StreamPane', () => {
   it('marks an estimated run cost with ≈', () => {
     render(<StreamPane events={[ev('result', { subtype: 'estimated', total_cost_usd: 0.6, estimated: true })]} />);
     expect(screen.getByText(/≈\$0\.60/)).toBeTruthy();
+  });
+
+  describe('result line cost label', () => {
+    const resultLine = (container: HTMLElement) => container.querySelector('.result') as HTMLElement;
+
+    it('labels a normal result as API-equivalent in subscription mode', () => {
+      const { container } = render(<StreamPane apiEquivalent events={[ev('result', { total_cost_usd: 0.42, num_turns: 3 })]} />);
+      expect(resultLine(container).textContent).toBe('done - 3 turns, ≈$0.42 API-equivalent');
+      expect(resultLine(container).getAttribute('title')).toContain(API_EQUIVALENT_HINT);
+    });
+
+    it('labels an estimated result as API-equivalent in subscription mode', () => {
+      const { container } = render(<StreamPane apiEquivalent events={[ev('result', { subtype: 'estimated', total_cost_usd: 0.6, estimated: true })]} />);
+      expect(resultLine(container).textContent).toBe('ended - ≈$0.60 API-equivalent (estimated)');
+      const title = resultLine(container).getAttribute('title')!;
+      expect(title).toContain(API_EQUIVALENT_HINT);
+      expect(title).toContain('Run ended without a cost report; estimated from token usage');
+    });
+
+    it('does not mention API-equivalent when the prop is not set', () => {
+      const { container } = render(<StreamPane events={[
+        ev('result', { total_cost_usd: 0.42, num_turns: 3 }, 'r1'),
+        ev('result', { total_cost_usd: 0.6, estimated: true }, 'r2'),
+      ]} />);
+      const lines = Array.from(container.querySelectorAll('.result')) as HTMLElement[];
+      expect(lines.map((l) => l.textContent)).toEqual(['done - 3 turns, $0.42', 'ended - ≈$0.60 (estimated)']);
+      expect(lines[0]!.getAttribute('title')).toBeNull();
+      expect(lines[1]!.getAttribute('title')).toBe('Run ended without a cost report; estimated from token usage');
+      expect(container.textContent).not.toContain('API-equivalent');
+    });
   });
 
   it('shows blocked event in red with reason', () => {

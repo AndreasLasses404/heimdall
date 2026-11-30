@@ -104,7 +104,7 @@ export function TaskView({ id }: { id: string }) {
 
       <section className="panel">
         <h3>Live</h3>
-        <StreamPane events={events} />
+        <StreamPane events={events} apiEquivalent={apiEquivalent} />
       </section>
       <Timeline transitions={task.transitions} verdict={task.lastVerdict} />
     </div>

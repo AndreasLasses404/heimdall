@@ -15,17 +15,21 @@ export function Forseti() {
   const reviewing = tasks.filter((t) => t.state === 'reviewing');
   const recent = newestFirst(tasks).flatMap((t) => (t.lastVerdict ? [{ t, v: t.lastVerdict }] : []));
   const [reviews, setReviews] = useState<ReviewWithSpend[]>([]);
+  const [apiEquivalent, setApiEquivalent] = useState(false);
+  useEffect(() => {
+    api.spend().then((s) => setApiEquivalent(s.auth === 'subscription')).catch(() => {});
+  }, []);
   useEffect(() => {
     api.reviews().then(setReviews).catch(() => {});
   }, []);
   return (
     <div>
       {error && <p className="error">{error}</p>}
-      <PullRequests />
+      <PullRequests apiEquivalent={apiEquivalent} />
       <section className="panel">
         <h3>In review</h3>
         {reviewing.length === 0 && <p className="muted">Nothing is in review.</p>}
-        {reviewing.map((t) => <LiveRun key={t.id} task={t} agent="forseti" />)}
+        {reviewing.map((t) => <LiveRun key={t.id} task={t} agent="forseti" apiEquivalent={apiEquivalent} />)}
       </section>
       <section className="panel">
         <h3>Recent verdicts</h3>
