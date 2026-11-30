@@ -90,6 +90,12 @@ describe('agent definitions', () => {
     expect(spec.options.maxTurns).toBe(30);
   });
 
+  it('saga prompt makes Hand to Thor accept her proposed defaults', () => {
+    const sys = buildSagaRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] }).options.systemPrompt as string;
+    expect(sys).toMatch(/Assumed \(Qn\)/);
+    expect(sys).toMatch(/accepts? (your|the) proposed defaults/i);
+  });
+
   it('saga first round prefixes issue context and open issues; later rounds do not', () => {
     const first = buildSagaRun({ ...ctx, issueContext: 'Issue #7: Add flag', openIssueTitles: ['#8 Other thing'] });
     expect(first.prompt).toContain('Issue #7: Add flag');
