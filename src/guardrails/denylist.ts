@@ -13,7 +13,10 @@
 // lets the agent write any workspace file. The body is only skipped when no
 // command in the script could run it (a shell, eval, source, `.`, xargs, watch)
 // and when the scanner is sure where the heredoc starts and ends; in every
-// doubtful case the whole script is checked unchanged, body included.
+// doubtful case the whole script is checked unchanged, body included. Only those
+// listed runners are considered: other interpreters (`python`, `perl`, `ssh`),
+// or a `read` loop fed by the heredoc, are out of reach of this guardrail, as
+// they already are through `python -c` and the like.
 
 export type DenyResult = { denied: false } | { denied: true; rule: string; reason: string };
 
@@ -213,7 +216,7 @@ function withoutDataHeredocs(input: string): HeredocScan {
   if (!input.includes('<<')) return same;
   const scan = scanQuotedHeredocs(input);
   if (scan === null) return same;
-  const { script, owners } = scan;
+  const { script, chains } = scan;
   const cmds = segments(script).map(shellWords).filter((t) => t.length > 0);
   const stripped = cmds.map(stripPrefixes);
   // The commands owning the removed heredocs must be cat/tee (checked per
@@ -223,32 +226,41 @@ function withoutDataHeredocs(input: string): HeredocScan {
     const names = PRIVILEGE.has(head) ? c.slice(1).map(basename) : [head];
     return names.some((n) => SHELLS.has(n) || SCRIPT_RUNNERS.has(n));
   };
-  const hasXargs = cmds.some((t) => t.some((w) => basename(w) === 'xargs'));
-  if (stripped.some(runs) || hasXargs) {
-    // `xargs` turns the body into arguments of a command we cannot see
-    // (`cat <<'EOF' | xargs git`), so removing it would be unsafe and leaving
-    // it in the script would not make it checkable either.
-    if (hasXargs && owners.length > 0) return { denied: true, result: DYNAMIC('xargs input from a heredoc') };
-    return same;
-  }
+  // `xargs` fed by the heredoc owner turns the body into arguments of a command
+  // we cannot see (`cat <<'EOF' | xargs git`): removing the body would be unsafe
+  // and leaving it in would not make it checkable either. xargs elsewhere in
+  // the script is unrelated and only means the script is checked unchanged.
+  const SENTINEL = '\u0003';
+  const xargsInCommandPosition = (t: string[]): boolean =>
+    t.some((w, k) => basename(w) === 'xargs' && stripPrefixes([...t.slice(0, k), SENTINEL])[0] === SENTINEL);
+  const feedsXargs = chains.some((chain) => segments(chain).slice(1).map(shellWords).some(xargsInCommandPosition));
+  if (feedsXargs) return { denied: true, result: DYNAMIC('xargs input from a heredoc') };
+  if (stripped.some(runs) || cmds.some(xargsInCommandPosition)) return same;
   return { denied: false, script };
 }
 
-type Heredoc = { delim: string; strip: boolean; quoted: boolean; seg: { start: number; text: string } };
+type Heredoc = { delim: string; strip: boolean; quoted: boolean; seg: { start: number; text: string }; pipe: { end: number } };
 
 // Walks `input` like the shell reads it: single/double/ANSI-C quotes, backslash
 // escapes and comments (a `#` at the start of a word). Returns null when there is
 // nothing to remove or on anything it cannot model with certainty (fail closed).
-function scanQuotedHeredocs(input: string): { script: string; owners: string[] } | null {
+function scanQuotedHeredocs(input: string): { script: string; chains: string[] } | null {
   const n = input.length;
   const removals: Array<[number, number]> = [];
-  const owners: string[] = [];
+  // For each removed heredoc: the pipeline text from its owner command on.
+  const chains: string[] = [];
   let pending: Heredoc[] = [];
   let seg = { start: 0, text: '' };
+  let pipe = { end: n };
   let atWordStart = true;
-  const closeSeg = (end: number, next: number): void => {
+  // `endsPipeline` is false only for a plain `|` (and `|&`): the pipeline goes on.
+  const closeSeg = (end: number, next: number, endsPipeline = true): void => {
     seg.text = input.slice(seg.start, end);
     seg = { start: next, text: '' };
+    if (endsPipeline) {
+      pipe.end = end;
+      pipe = { end: n };
+    }
   };
 
   for (let i = 0; i < n; i++) {
@@ -293,10 +305,10 @@ function scanQuotedHeredocs(input: string): { script: string; owners: string[] }
       closeSeg(i, i + 1);
       atWordStart = true;
     } else if (c === '&') {
-      if (!(input[i - 1] === '<' || input[i - 1] === '>' || input[i + 1] === '>')) closeSeg(i, i + 1);
+      if (!(input[i - 1] === '<' || input[i - 1] === '>' || input[i + 1] === '>')) closeSeg(i, i + 1, input[i - 1] !== '|');
       atWordStart = true;
     } else if (c === '|') {
-      if (input[i - 1] !== '>') closeSeg(i, i + 1);
+      if (input[i - 1] !== '>') closeSeg(i, i + 1, input[i + 1] === '|' || input[i - 1] === '|');
       atWordStart = true;
     } else if (c === ' ' || c === '\t' || c === '\r') {
       atWordStart = true;
@@ -312,7 +324,7 @@ function scanQuotedHeredocs(input: string): { script: string; owners: string[] }
       while (input[j] === ' ' || input[j] === '\t') j++;
       const word = readHeredocWord(input, j);
       if (word === null) return null;
-      pending.push({ delim: word.text, strip, quoted: word.quoted, seg });
+      pending.push({ delim: word.text, strip, quoted: word.quoted, seg, pipe });
       i = word.end - 1;
     } else if (c === '\n') {
       closeSeg(i, i + 1);
@@ -338,7 +350,7 @@ function scanQuotedHeredocs(input: string): { script: string; owners: string[] }
         const bodyEnd = found ? pos : n;
         if (h.quoted && bodyEnd > bodyStart && DATA_READERS.has(ownerName(h.seg.text))) {
           removals.push([bodyStart, bodyEnd]);
-          owners.push(h.seg.text);
+          chains.push(input.slice(h.seg.start, h.pipe.end));
         }
         pos = found ? lineEnd + 1 : n;
       }
@@ -354,7 +366,7 @@ function scanQuotedHeredocs(input: string): { script: string; owners: string[] }
     script += input.slice(last, from);
     last = to;
   }
-  return { script: script + input.slice(last), owners };
+  return { script: script + input.slice(last), chains };
 }
 
 // Reads a heredoc delimiter word starting at `from`. `quoted` means it holds a

@@ -204,6 +204,8 @@ const blocked: Array<[string, string]> = [
   ["bash <<'EOF'\ngit push\nEOF", 'git-push'],
   ["cat <<'EOF' | bash\ngit push\nEOF", 'git-push'],
   ["cat <<'EOF' | xargs git\npush\nEOF", 'dynamic-command'],
+  ["cat <<'EOF' | nice xargs git\npush\nEOF", 'dynamic-command'],
+  ["cat <<'EOF' |& xargs git\npush\nEOF", 'dynamic-command'],
   ["source <(cat <<'EOF'\ngit push\nEOF\n)", 'git-push'],
   ["cat > .git/hooks/pre-push <<'EOF'\nx\nEOF", 'git-dir-write'],
   ["cat > ~/.ssh/authorized_keys <<'EOF'\nx\nEOF", 'secret-paths'],
@@ -308,6 +310,11 @@ const allowed: string[] = [
   "cat <<'A' <<'B' > a\n$x\nA\n${y}\nB",
   "cat > a <<'EOF'\nunterminated $x",
   'echo $((1<<2))',
+  // xargs that does not read the heredoc is unrelated
+  "ls | xargs wc -l; cat > a <<'EOF'\nplain\nEOF",
+  "cat > a <<'EOF'\nplain\nEOF\nls | xargs wc -l",
+  "cat > a <<'EOF'\nplain\nEOF\nnpm run xargs",
+  "cat <<'EOF' > a\nx\nEOF\nfind . | xargs rm",
 ];
 
 describe('checkCommand', () => {
