@@ -410,6 +410,8 @@ export class Orchestrator {
     // Shutting down: start nothing new. The task keeps its running state and boot marks it interrupted.
     if (this.shuttingDown) return;
     let cleanup: (() => Promise<void>) | undefined;
+    // Held from here until the run's cost is recorded (finishRun) or the run never starts.
+    let release: (() => void) | undefined;
     try {
       if (agent === 'thor') {
         const pf = this.preflight();
@@ -418,11 +420,12 @@ export class Orchestrator {
           return;
         }
       }
-      const check = this.budget.check(taskId);
+      const check = this.budget.reserve(taskId);
       if (!check.ok) {
         this.followUp(taskId, { type: 'budget_exceeded' });
         return;
       }
+      release = check.release;
       const stream = this.runStream(taskId, agent);
       const task = this.task(taskId);
       const ctx = (cwd: string, t: Task = task): BuildCtx => ({
@@ -451,6 +454,7 @@ export class Orchestrator {
 
       // abortAll may have started while the workspace was being prepared: start nothing new.
       if (this.shuttingDown) {
+        release();
         if (cleanup) await cleanup().catch(() => {});
         return;
       }
@@ -465,12 +469,17 @@ export class Orchestrator {
       this.runs.set(taskId, handle);
       const after = cleanup;
       cleanup = undefined;
+      const held = release;
+      release = undefined;
       const finished = handle.done
-        .then((outcome) => this.finishRun(taskId, agent, handle, outcome, after))
-        .catch((e) => this.log(`task ${taskId}: ${agent} run: ${message(e)}`));
+        .then((outcome) => this.finishRun(taskId, agent, handle, outcome, held, after))
+        .catch((e) => this.log(`task ${taskId}: ${agent} run: ${message(e)}`))
+        // Whatever happened (even a failing finishRun), the run is over: give its reservation back. Idempotent.
+        .finally(() => held());
       this.finishing.add(finished);
       void finished.finally(() => this.finishing.delete(finished));
     } catch (e) {
+      release?.();
       if (cleanup) await cleanup().catch(() => {});
       if (this.shuttingDown) {
         // Shutdown killed git: not a failure. The task keeps its running state and the next boot marks it interrupted.
@@ -481,13 +490,18 @@ export class Orchestrator {
     }
   }
 
-  private async finishRun(taskId: string, agent: Agent, handle: RunHandle, outcome: RunOutcome, cleanup?: () => Promise<void>): Promise<void> {
+  private async finishRun(taskId: string, agent: Agent, handle: RunHandle, outcome: RunOutcome, release: () => void, cleanup?: () => Promise<void>): Promise<void> {
     // A run that was replaced (stopped, then a new run started) still costs money, but its
     // outcome no longer speaks for the task.
     const current = this.runs.get(taskId) === handle;
     if (current) this.runs.delete(taskId);
     if (cleanup) await cleanup().catch((e) => this.log(`task ${taskId}: cleanup: ${message(e)}`));
-    this.recordCost(taskId, agent, handle.runId, outcome);
+    // Record, then release, with nothing in between: the run's money is always counted as spend or as reservation.
+    try {
+      this.recordCost(taskId, agent, handle.runId, outcome);
+    } finally {
+      release();
+    }
     if (!current) {
       this.log(`task ${taskId}: ignoring the ${outcome.status} outcome of superseded ${agent} run ${handle.runId}`);
       return;

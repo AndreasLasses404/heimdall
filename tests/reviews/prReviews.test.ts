@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm, writeFile, readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -242,6 +242,21 @@ describe('PrReviews', () => {
     expect(done.state).toBe('failed');
     expect(done.error).toBeTruthy();
     expect(runner.specs).toHaveLength(0);
+    // The failed review gave its reservation back: the next grant is the full headroom again.
+    expect(budget.check('next')).toEqual({ ok: true, maxBudgetUsd: 5 });
+  });
+
+  it('holds its budget while running and gives it back when it ends', async () => {
+    runner.script('forseti', verdictOutcome(0.4), [], { hold: true });
+    const r = await reviews.start({ repo: REPO, prNumber });
+    await vi.waitFor(() => { if (runner.specs.length === 0) throw new Error('not started'); });
+    expect(runner.specs[0]!.options.maxBudgetUsd).toBe(5);
+    expect(budget.reserve('other')).toMatchObject({ ok: true, maxBudgetUsd: 5 });
+    runner.release('forseti');
+    await settled(r.id);
+    // Only the recorded 0.4 is subtracted now; the review's reservation is gone (the 'other' one stays open).
+    expect(budget.reserve('third')).toMatchObject({ ok: true, maxBudgetUsd: expect.closeTo(5) });
+    expect(budget.summary().todayUsd).toBeCloseTo(0.4);
   });
 
   it('lists newest first and reports the latest review per PR', async () => {
