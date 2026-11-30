@@ -30,6 +30,11 @@ const SANDBOX_PLACEHOLDERS = [
   '.mcp.json', '.claude/', '.vscode/', '.idea/',
 ];
 
+/** Entries ending in `/` are root directories (anything under them matches); the rest are exact root paths. */
+function isSandboxPlaceholder(path: string): boolean {
+  return SANDBOX_PLACEHOLDERS.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p));
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
@@ -253,6 +258,14 @@ export class Workspaces {
       }
       if (hadAccepted && !(await this.isAncestor(quarantine, accepted, INCOMING_REF))) {
         throw new Error(`Thor's work rewrites ${branch}: his HEAD ${head} does not descend from the branch's earlier commits`);
+      }
+      // Workspaces made before the placeholder excludes existed let `git add -A` pick the sandbox's empty
+      // placeholders up. Checked here, in the quarantine, so Heimdall never runs git in Thor's workspace.
+      const added = (await this.local(quarantine, ['diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', BASE_REF, INCOMING_REF]))
+        .stdout.split('\0').filter(Boolean);
+      const placeholders = added.filter(isSandboxPlaceholder);
+      if (placeholders.length > 0) {
+        throw new Error(`Thor's work adds sandbox placeholder files: ${placeholders.join(', ')}. Remove them from his commits (they are not part of the work)`);
       }
       // Fast-forward only (no `+`): the checks above already guarantee it.
       await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(quarantine), `${INCOMING_REF}:${accepted}`]);
