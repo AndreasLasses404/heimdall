@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.ts';
-import type { AuthMode, TaskDetail, StreamEvent } from '../api.ts';
+import type { TaskDetail, StreamEvent } from '../api.ts';
 import { mergeEvents, useEventStream } from '../ws.ts';
 import { CostBadge } from '../components/CostBadge.tsx';
 import { StreamPane } from '../components/StreamPane.tsx';
@@ -18,14 +18,10 @@ export function TaskView({ id }: { id: string }) {
   const [reply, setReply] = useState('');
   const [raise, setRaise] = useState('5');
   const [error, setError] = useState('');
-  const [auth, setAuth] = useState<AuthMode>();
 
   const load = useCallback(() => {
     api.task(id).then((t) => { setTask(t); setError(''); }).catch((e: Error) => setError(e.message));
   }, [id]);
-  useEffect(() => {
-    api.spend().then((s) => setAuth(s.auth)).catch((e: Error) => setError(e.message));
-  }, []);
   useEffect(() => {
     load();
     api.stream(id).then((e) => setEvents((cur) => mergeEvents(cur, e))).catch((e: Error) => setError(e.message));
@@ -41,7 +37,7 @@ export function TaskView({ id }: { id: string }) {
   if (!task) return <p>{error || 'Loading...'}</p>;
   const gh = `https://github.com/${task.repo}`;
   const stoppable = RUNNING.includes(task.state) || task.state === 'queued';
-  const apiEquivalent = auth === 'subscription';
+  const apiEquivalent = task.auth === 'subscription';
   const lastSaga = task.conversation.findLast((e) => e.role === 'saga');
   const acceptsDefaults = !!task.refined && lastSaga?.role === 'saga' && lastSaga.reply.questions.length > 0;
 

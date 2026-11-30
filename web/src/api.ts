@@ -15,7 +15,7 @@ export type PrReviewSummary = Pick<PrReview, 'id' | 'state' | 'verdict' | 'revie
 export type PullRequest = Omit<OpenPr, 'body'> & { taskId?: string; heimdall?: boolean; review?: PrReviewSummary };
 export type TaskWithSpend =Task & { spend: number; spendEstimated?: boolean };
 export type Transition = TransitionWithPayload;
-export type TaskDetail = TaskWithSpend & { transitions: Transition[] };
+export type TaskDetail = TaskWithSpend & { transitions: Transition[]; auth: AuthMode };
 export type SpendSummary = {
   todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number };
   auth: AuthMode; rateLimits: RateLimitSnapshot[];

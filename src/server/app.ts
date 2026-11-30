@@ -241,7 +241,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.get<{ Params: { id: string } }>('/api/tasks/:id', async (req) => {
     const t = need(req.params.id);
-    return { ...withSpend(t), transitions: store.transitions(t.id) };
+    // Read per request (PUT /api/settings mutates cfg in place). The dashboard uses it to label amounts as API-equivalent in subscription mode.
+    return { ...withSpend(t), transitions: store.transitions(t.id), auth: cfg.auth };
   });
   app.get<{ Params: { id: string } }>('/api/tasks/:id/dialogue', async (req) => {
     const t = need(req.params.id);

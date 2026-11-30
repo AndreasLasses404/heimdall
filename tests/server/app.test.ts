@@ -298,6 +298,12 @@ describe('http api', () => {
     expect(d.spend).toBe(0);
     expect(d.spendEstimated).toBe(false);
     expect(Array.isArray(d.transitions)).toBe(true);
+    expect(d.auth).toBe('subscription');
+    const settings = { agents: cfg.agents, budgets: cfg.budgets, network: cfg.network, auth: 'apiKey' };
+    expect((await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: settings })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/tasks/t1', headers: HOST })).json().auth).toBe('apiKey');
+    expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0]).not.toHaveProperty('auth');
+    expect((await app.inject({ method: 'GET', url: '/api/board', headers: HOST })).body).not.toContain('"auth"');
     expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0].spend).toBe(0);
     store.recordCost({ taskId: 't1', runId: 'r', agent: 'thor', usd: 0.6, ts: new Date().toISOString(), estimated: true });
     expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0]).toMatchObject({ spend: 0.6, spendEstimated: true });
