@@ -124,6 +124,7 @@ Amounts come from the SDK's `total_cost_usd`, an estimate at API list prices. In
 
 - **Per-task cap** (`budgets.taskUsd`, default $5): total spend across all agent runs of a task. Each run is given only the remaining budget as its limit. When reached, the task moves to `paused_budget`; raise the cap for that task from the UI and it resumes.
 - **Daily cap** (`budgets.dailyUsd`, default $20): total spend across all tasks per local day. No new run starts once it is reached.
+- **Reservations**: each run's limit is reserved from the daily (and per-task) headroom while it runs and given back once its cost is recorded, so runs going at the same time can never be granted more than the headroom in total. Only recorded spend counts toward the totals you see.
 - **Fix rounds**: at most 2 autonomous fix rounds. A third non-approve verdict, or a `re_refine` verdict, escalates to you.
 - Spend is visible at `GET /api/spend` and in the UI.
 

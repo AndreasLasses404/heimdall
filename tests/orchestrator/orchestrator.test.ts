@@ -432,6 +432,76 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(fake.specs).toHaveLength(0);
   });
 
+  describe('budget reservations', () => {
+    const spendToday = (usd: number) => store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd, ts: new Date().toISOString() });
+
+    it('runs open at the same time are granted budgets that together fit the daily headroom', async () => {
+      spendToday(14);
+      fake.script('saga', ok('saga-a', reply()), [], { hold: true }).script('saga', ok('saga-b', reply()), [], { hold: true });
+      const a = await orch.createTask({ repo: REPO, prompt: 'A' });
+      const b = await orch.createTask({ repo: REPO, prompt: 'B' });
+      await until(() => specs('saga').length === 2);
+      const grants = specs('saga').map((s) => s.options.maxBudgetUsd!);
+      expect(grants[0]).toBeCloseTo(5);
+      expect(grants[1]).toBeCloseTo(1);
+      expect(grants[0] + grants[1]).toBeLessThanOrEqual(6 + 1e-9);
+      // While both are open, nothing is left for a third.
+      expect(budget.check('c')).toEqual({ ok: false, reason: 'daily_cap' });
+
+      fake.release('saga');
+      fake.release('saga');
+      await inState(a.id, 'refinement_review');
+      await inState(b.id, 'refinement_review');
+      // Both finished and recorded (0 spend here): the reservations are gone.
+      await until(() => budget.check('c').ok);
+      expect(budget.check('c')).toEqual({ ok: true, maxBudgetUsd: 5 });
+    });
+
+    it('raising the daily cap restarts paused tasks with grants that together fit the raised headroom', async () => {
+      spendToday(20);
+      const ids = [] as string[];
+      for (const p of ['A', 'B', 'C']) {
+        const t = await orch.createTask({ repo: REPO, prompt: p });
+        await inState(t.id, 'paused_budget');
+        ids.push(t.id);
+      }
+      expect(fake.specs).toHaveLength(0);
+
+      fake.script('saga', ok('saga-a', reply()), [], { hold: true }).script('saga', ok('saga-b', reply()), [], { hold: true });
+      budget.raiseDaily(6);
+      // What POST /api/spend/raise-daily does.
+      for (const t of store.list({ states: ['paused_budget'] })) await orch.send(t.id, { type: 'budget_raised' });
+
+      await until(() => specs('saga').length === 2);
+      const grants = specs('saga').map((s) => s.options.maxBudgetUsd!);
+      expect(grants.reduce((x, y) => x + y, 0)).toBeLessThanOrEqual(6 + 1e-9);
+      expect(grants.every((g) => g < 6)).toBe(true); // nobody got the full headroom as well
+      await until(() => ids.filter((id) => task(id).state === 'paused_budget').length === 1);
+      expect(fake.specs).toHaveLength(2);
+    });
+
+    it('a run whose preparation throws gives its reservation back', async () => {
+      spendToday(17); // 3 of daily headroom left
+      vi.spyOn(workspaces, 'mirrorFor').mockRejectedValueOnce(new Error('mirror broke'));
+      const t = await orch.createTask({ repo: REPO, prompt: 'X' });
+      await inState(t.id, 'awaiting_decision');
+      expect(task(t.id).decisionDetail).toContain('mirror broke');
+      expect(budget.check('next')).toEqual({ ok: true, maxBudgetUsd: 3 });
+    });
+
+    it('a stopped run gives its reservation back once its cost is recorded', async () => {
+      spendToday(17);
+      fake.script('thor', ok('thor-1', report), [], { hold: true });
+      const id = await handOff();
+      await until(() => orch.activeRun(id) !== undefined);
+      expect(budget.check('next')).toEqual({ ok: false, reason: 'daily_cap' });
+      await orch.send(id, { type: 'owner_stop' });
+      await until(() => budget.check('next').ok);
+      // Only what was actually recorded (the Saga reply) is subtracted; the reservation is gone.
+      expect(budget.check('next')).toEqual({ ok: true, maxBudgetUsd: expect.closeTo(3 - (budget.summary().todayUsd - 17)) });
+    });
+  });
+
   it('budget outcome mid-run → paused_budget; raiseBudget resumes with same session', async () => {
     fake.script('thor', { status: 'budget', sessionId: 'thor-1', totalCostUsd: 5 });
     const id = await handOff();
@@ -545,6 +615,8 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
 
     // Heimdall restarts mid-run: boot marks the task interrupted; the owner sends it back to Thor.
     await orch.send(id, { type: 'interrupted' });
+    // In a real restart the first run is gone with its process; here it is still open and holds its reservation.
+    budget.raiseTask(id, 5);
     fake.script('thor', ok('thor-early', report), [], { hold: true });
     await orch.send(id, { type: 'owner_decision', choice: 'thor' });
     await until(() => specs('thor').length === 2);
@@ -584,6 +656,8 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     const stale = orch.activeRun(id)!.runId;
     await orch.send(id, { type: 'owner_stop' });
 
+    // The stale run is still open and holds its reservation, so the replacement needs more task headroom to start.
+    budget.raiseTask(id, 5);
     fake.script('thor', ok('thor-1', report, 0.5), [], { hold: true });
     await orch.send(id, { type: 'owner_decision', choice: 'thor' });
     await until(() => specs('thor').length === 2 && orch.activeRun(id)?.runId !== stale);
