@@ -15,7 +15,7 @@ const { TaskView } = await import('../../web/src/views/TaskView.tsx');
 
 const detail = (extra: Partial<TaskDetail>): TaskDetail => ({
   id: 't1', repo: 'o/r', state: 'queued', source: { kind: 'prompt' }, fixRound: 0, sessions: {}, handoffCount: 1,
-  conversation: [], createdAt: 'now', updatedAt: 'now', spend: 0, transitions: [], ...extra,
+  conversation: [], createdAt: 'now', updatedAt: 'now', spend: 0, transitions: [], auth: 'apiKey', ...extra,
 });
 
 describe('TaskView', () => {
@@ -23,7 +23,6 @@ describe('TaskView', () => {
     api.stream.mockResolvedValue([]);
     api.stop.mockResolvedValue({});
     api.decide.mockResolvedValue({});
-    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'apiKey', rateLimits: [] });
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -121,11 +120,17 @@ describe('TaskView', () => {
     expect((thor as HTMLButtonElement).disabled).toBe(true);
   });
   it('labels spend and the budget panel as API-equivalent in subscription mode', async () => {
-    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimits: [] });
-    api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5 }));
+    api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5, auth: 'subscription' }));
     render(<TaskView id="t1" />);
     expect(await screen.findByText('≈$5.00 API-equivalent')).toBeTruthy();
     expect(screen.getByText(/caps count ≈ API-equivalent dollars/)).toBeTruthy();
+  });
+
+  it('does not call api.spend: the auth mode comes with the task', async () => {
+    api.task.mockResolvedValue(detail({ state: 'queued', auth: 'subscription' }));
+    render(<TaskView id="t1" />);
+    await screen.findByText('queued');
+    expect(api.spend).not.toHaveBeenCalled();
   });
 
   it('shows plain dollars in API-key mode', async () => {
