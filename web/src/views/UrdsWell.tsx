@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { DragEvent, ReactNode } from 'react';
+import { useDragAutoScroll } from '../useDragAutoScroll.ts';
 import { api } from '../api.ts';
 import type { BoardItem, Card, CardPatch, Task } from '../api.ts';
 import { useBoard } from '../useBoard.ts';
@@ -26,15 +27,64 @@ const asDragged = (i: BoardItem): Dragged =>
 const cardDragged = (c: Card): Dragged => ({ kind: 'card', id: c.id, title: c.title, column: 'backlog' });
 const movable = (d: Dragged) => BOARD_ORDER.some((c) => moveFor(d, c));
 
-/** A drop target: `ok` while the dragged card can go here. */
-type Drop = { ok: boolean; onDrop: () => void };
+const asDraggedTask = (d: Dragged | undefined) => (d?.kind === 'task' && d.state === 'queued' ? d : undefined);
 
-function Column({ id, title, drop, children }: { id: string; title: string; drop?: Drop; children: ReactNode }) {
+/** Where a dragged item would land in a reorderable list. `index` is the insertion index in the list without the dragged item. */
+type Hover = { list: 'backlog' | 'queued'; index: number; targetId: string; after: boolean };
+const sameHover = (a: Hover | undefined, b: Hover | undefined) =>
+  a === b || (!!a && !!b && a.list === b.list && a.index === b.index && a.targetId === b.targetId && a.after === b.after);
+
+/** Where `moving` lands when dropped on `targetId` in `ids`, or undefined when that leaves it where it is. */
+export function hoverFor(list: Hover['list'], ids: string[], moving: string, targetId: string, after: boolean): Hover | undefined {
+  if (targetId === moving || !ids.includes(moving)) return undefined;
+  const at = ids.filter((id) => id !== moving).indexOf(targetId);
+  if (at < 0) return undefined;
+  const index = at + (after ? 1 : 0);
+  return index === ids.indexOf(moving) ? undefined : { list, index, targetId, after };
+}
+
+/** True when the pointer is in the lower half of the element the event is on. */
+const inLowerHalf = (e: DragEvent<HTMLElement>) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  return !(e.clientY < r.top + r.height / 2);
+};
+
+/** `cards` with the drop indicator at the place before `rest[index]` (the list without the dragged item). */
+function withIndicator(cards: ReactNode[], ids: string[], moving: string | undefined, hover: Hover | undefined, onDrop: () => void) {
+  if (!hover || !moving) return cards;
+  const rest = ids.filter((id) => id !== moving);
+  const at = hover.index < rest.length ? ids.indexOf(rest[hover.index]!) : ids.length;
+  const indicator = (
+    <li key="drop-indicator" className="drop-indicator" aria-hidden="true"
+      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); onDrop(); }} />
+  );
+  return [...cards.slice(0, at), indicator, ...cards.slice(at)];
+}
+
+/** A drop target: `ok` while the dragged card can go here, `over` while the pointer is on it. */
+type Drop = { ok: boolean; over: boolean; onOver: () => void; onLeave: () => void; onDrop: () => void };
+/** A reorderable list: `active` while an indicator is shown, so the gaps between cards accept the drop too. */
+type ListDrop = { active: boolean; onLeave: () => void; onDrop: () => void };
+
+function Column({ id, title, drop, list, children }: { id: string; title: string; drop?: Drop; list?: ListDrop; children: ReactNode }) {
   const ok = drop?.ok ?? false;
+  const over = ok && !!drop?.over;
   return (
-    <section className={`board-column${ok ? ' drop-ok' : ''}`} aria-labelledby={id}
-      onDragOver={(e) => { if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
-      onDrop={(e) => { if (ok) { e.preventDefault(); drop!.onDrop(); } }}>
+    <section className={`board-column${ok ? ' drop-ok' : ''}${over ? ' drop-over' : ''}`} aria-labelledby={id}
+      onDragOver={(e) => {
+        if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; drop!.onOver(); }
+        else if (list?.active) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        drop?.onLeave();
+        list?.onLeave();
+      }}
+      onDrop={(e) => {
+        if (ok) { e.preventDefault(); drop!.onDrop(); }
+        else if (list?.active) { e.preventDefault(); list.onDrop(); }
+      }}>
       <h3 id={id}>{title}</h3>
       <ul className="board-list">{children}</ul>
     </section>
@@ -127,7 +177,18 @@ export function UrdsWell() {
   const ids = skuld.map((c) => c.id);
   const move = (card: Card, patch: CardPatch) => { if (patch.before || patch.after) act(api.updateCard(card.id, patch)); };
   const showMore = (section: BoardSection) => () => more(section);
-  const endDrag = () => setDragged(undefined);
+  // Where the dragged item would land. The ref is the source of truth for a drop; the state only draws the indicator,
+  // and is set only when the value changes, as dragover fires continuously.
+  const [hover, setHoverState] = useState<Hover | undefined>(undefined);
+  const hoverRef = useRef<Hover | undefined>(undefined);
+  const setHover = (h: Hover | undefined) => {
+    if (sameHover(hoverRef.current, h)) return;
+    hoverRef.current = h;
+    setHoverState(h);
+  };
+  const [overColumn, setOverColumn] = useState<string | undefined>(undefined);
+  const endDrag = () => { setDragged(undefined); setHover(undefined); setOverColumn(undefined); };
+  useDragAutoScroll(!!dragged);
 
   // Every move to another agent starts or queues a run, so it waits for a confirm.
   const propose = (d: Dragged, target: BoardColumn | undefined) => {
@@ -139,10 +200,16 @@ export function UrdsWell() {
     act(m.action === 'send_to_saga' ? api.createTask({ cardId: m.cardId })
       : m.action === 'handoff' ? api.handoff(m.taskId) : api.decide(m.taskId, m.choice));
   };
-  const dropOn = (target: BoardColumn): Drop => ({
-    ok: !!dragged && !!moveFor(dragged, target),
-    onDrop: () => { if (dragged) propose(dragged, target); endDrag(); },
-  });
+  const dropOn = (target: BoardColumn): Drop => {
+    const id = `col-${target}`;
+    return {
+      ok: !!dragged && !!moveFor(dragged, target),
+      over: overColumn === id,
+      onOver: () => setOverColumn(id),
+      onLeave: () => setOverColumn((c) => (c === id ? undefined : c)),
+      onDrop: () => { if (dragged) propose(dragged, target); endDrag(); },
+    };
+  };
 
   // The queue spans every repo, so a reorder starts from the whole queue, not the board's filtered view.
   const reorderQueue = (moving: string, at: (rest: string[], full: string[]) => number) =>
@@ -158,6 +225,28 @@ export function UrdsWell() {
     const items = (board?.verdandi.items ?? []).filter((i) => i.column === column);
     return column === 'queued' ? items.sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0)) : items;
   };
+  const queuedIds = verdandi('queued').map((i) => i.taskId);
+
+  // A drop lands where the indicator was shown (the hover), never recomputed from the card it happens on.
+  const commitHover = () => {
+    const h = hoverRef.current;
+    const moving = dragged;
+    endDrag();
+    if (!h || !moving) return;
+    if (h.list === 'backlog' && moving.kind === 'card') {
+      const source = skuld.find((c) => c.id === moving.id);
+      if (source) move(source, neighboursFor(ids, source.id, h.index));
+    } else if (h.list === 'queued' && asDraggedTask(moving)) {
+      // Relative to the target in the whole queue: the board may be filtered by repo.
+      reorderQueue(moving.id, (rest) => {
+        const at = rest.indexOf(h.targetId);
+        return at < 0 ? -1 : at + (h.after ? 1 : 0);
+      });
+    }
+  };
+  const accept = (e: DragEvent<HTMLElement>) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; };
+  const movingTask = asDraggedTask(dragged);
+
   const taskActions = (i: BoardItem) => {
     const d = asDragged(i);
     const queued = i.state === 'queued';
@@ -168,13 +257,14 @@ export function UrdsWell() {
       onKeyShift: (dir: -1 | 1) => propose(d, nextTarget(d, dir)),
       ...(queued ? {
         onKeyMove: (dir: -1 | 1) => reorderQueue(i.taskId, (_rest, full) => full.indexOf(i.taskId) + dir),
-        onDropHere: () => {
-          const moving = dragged;
-          endDrag();
-          if (moving?.kind === 'task' && moving.state === 'queued' && moving.id !== i.taskId) {
-            reorderQueue(moving.id, (rest) => rest.indexOf(i.taskId));
-          }
-        },
+        // Only a queued task dragged over the queue reorders it; any other drag goes on to the column.
+        ...(movingTask ? {
+          onDragOverHere: (e: DragEvent<HTMLLIElement>) => {
+            accept(e);
+            setHover(hoverFor('queued', queuedIds, movingTask.id, i.taskId, inLowerHalf(e)));
+          },
+          onDropHere: commitHover,
+        } : {}),
       } : {}),
     };
   };
@@ -200,8 +290,9 @@ export function UrdsWell() {
 
       <div className="norns" data-testid="norns">
       <Norn name="Skuld" stage="To Do" subtitle="what shall be">
-        <Column id="col-backlog" title="Backlog">
-          {skuld.map((card, i) => (
+        <Column id="col-backlog" title="Backlog"
+          list={{ active: hover?.list === 'backlog', onLeave: () => setHover(undefined), onDrop: commitHover }}>
+          {withIndicator(skuld.map((card, i) => (
             <SkuldCard key={`${card.id}:${card.updatedAt}`} card={card} actions={{
               onSave: (patch) => act(api.updateCard(card.id, patch)),
               onDelete: () => act(api.deleteCard(card.id)),
@@ -218,26 +309,30 @@ export function UrdsWell() {
               onKeyShift: (d) => propose(cardDragged(card), nextTarget(cardDragged(card), d)),
               onDragStart: () => setDragged(cardDragged(card)),
               onDragEnd: endDrag,
-              onDrop: () => {
-                const moving = dragged;
-                endDrag();
-                const source = moving?.kind === 'card' ? skuld.find((c) => c.id === moving.id) : undefined;
-                if (!source || source.id === card.id) return;
-                const target = ids.filter((id) => id !== source.id).indexOf(card.id);
-                move(source, neighboursFor(ids, source.id, target));
+              onDragOver: (e) => {
+                if (dragged?.kind !== 'card') return;
+                accept(e);
+                setHover(hoverFor('backlog', ids, dragged.id, card.id, inLowerHalf(e)));
               },
+              onDrop: commitHover,
             }} />
-          ))}
+          )), ids, dragged?.kind === 'card' ? dragged.id : undefined, hover?.list === 'backlog' ? hover : undefined, commitHover)}
         </Column>
         <ShowMore label="Show more backlog" visible={!!board?.skuld.nextCursor} onClick={showMore('skuld')} />
       </Norn>
 
       <Norn name="Verdandi" stage="In Progress" subtitle="what is becoming">
         {VERDANDI_COLUMNS.map(([column, label]) => (
-          <Column key={column} id={`col-${column}`} title={label} drop={dropOn(column)}>
-            {verdandi(column).map((i) => (
-              <TaskCard key={i.taskId} item={i} actions={taskActions(i)} onMerged={column === 'awaiting_merge' ? refresh : undefined} />
-            ))}
+          <Column key={column} id={`col-${column}`} title={label} drop={dropOn(column)}
+            list={column === 'queued' ? { active: hover?.list === 'queued', onLeave: () => setHover(undefined), onDrop: commitHover } : undefined}>
+            {(() => {
+              const cards = verdandi(column).map((i) => (
+                <TaskCard key={i.taskId} item={i} actions={taskActions(i)} onMerged={column === 'awaiting_merge' ? refresh : undefined} />
+              ));
+              return column === 'queued'
+                ? withIndicator(cards, queuedIds, movingTask?.id, hover?.list === 'queued' ? hover : undefined, commitHover)
+                : cards;
+            })()}
           </Column>
         ))}
         <ShowMore label="Show more in progress" visible={!!board?.verdandi.nextCursor} onClick={showMore('verdandi')} />
