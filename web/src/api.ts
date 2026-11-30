@@ -46,9 +46,9 @@ export const api = {
   /** The repos the GitHub token can reach; `fresh` asks GitHub again instead of using the cached list. */
   repos: (q: { fresh?: boolean } = {}) => call<string[]>('GET', `/api/repos${q.fresh ? '?fresh=1' : ''}`),
   issues: (repo: string) => call<Issue[]>('GET', `/api/repos/${repo.split('/').map(enc).join('/')}/issues`),
-  // One page of tasks, newest first (the server pages /api/tasks).
-  tasks: (q: { limit?: number; cursor?: string } = {}) =>
-    call<{ items: TaskWithSpend[]; nextCursor?: string }>('GET', `/api/tasks${query(q)}`).then((p) => p.items),
+  // One page of tasks, newest first (the server pages /api/tasks). `active` keeps only non-terminal tasks.
+  taskPage: (q: { limit?: number; cursor?: string; active?: boolean } = {}) =>
+    call<{ items: TaskWithSpend[]; nextCursor?: string }>('GET', `/api/tasks${query({ ...q, active: q.active ? 1 : undefined })}`),
   task: (id: string) => call<TaskDetail>('GET', `/api/tasks/${enc(id)}`),
   dialogue: (id: string) => call<DialogueEntry[]>('GET', `/api/tasks/${enc(id)}/dialogue`),
   stream: (id: string) => call<StreamEvent[]>('GET', `/api/tasks/${enc(id)}/stream`),

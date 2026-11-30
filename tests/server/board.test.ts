@@ -74,4 +74,28 @@ describe('board and task paging api', () => {
     expect(p2.nextCursor).toBeUndefined();
     expect((await get('/api/tasks?limit=201')).statusCode).toBe(400);
   });
+
+  it('GET /api/tasks?active=1 returns every non-terminal task, however many finished tasks are newer', async () => {
+    store.insert(mk('old-building', 'building'));
+    store.insert(mk('old-queued', 'queued'));
+    for (let i = 0; i < 205; i++) store.insert(mk(`m${i}`, 'merged'));
+    store.insert(mk('c', 'closed'));
+    store.insert(mk('d', 'discarded'));
+    const res = (await get('/api/tasks?active=1&limit=200')).json();
+    expect(res.items.map((t: { id: string }) => t.id)).toEqual(['old-queued', 'old-building']);
+    expect(res.nextCursor).toBeUndefined();
+    expect((await get('/api/tasks?active=true')).json().items).toHaveLength(2);
+    // paged with the same cursor rules
+    const p1 = (await get('/api/tasks?active=1&limit=1')).json();
+    expect(p1.items.map((t: { id: string }) => t.id)).toEqual(['old-queued']);
+    const p2 = (await get(`/api/tasks?active=1&limit=1&cursor=${p1.nextCursor}`)).json();
+    expect(p2.items.map((t: { id: string }) => t.id)).toEqual(['old-building']);
+    // without active, unchanged
+    expect((await get('/api/tasks?limit=200')).json().items.every((t: { id: string }) => t.id !== 'old-building')).toBe(true);
+  });
+
+  it('GET /api/tasks rejects an invalid active value and unknown parameters', async () => {
+    expect((await get('/api/tasks?active=yes')).statusCode).toBe(400);
+    expect((await get('/api/tasks?active=1&bogus=1')).statusCode).toBe(400);
+  });
 });

@@ -23,7 +23,8 @@ export type BoardQuery = {
 };
 
 const URD_DONE: TaskState[] = ['merged'];
-const VERDANDI: TaskState[] = [
+/** The non-terminal states: every task that is not merged, closed or discarded. */
+export const VERDANDI: TaskState[] = [
   'refining', 'refinement_review', 'queued', 'building', 'reviewing', 'awaiting_decision', 'paused_budget', 'approved',
 ];
 

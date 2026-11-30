@@ -17,7 +17,7 @@ import { buildDialogue } from '../tasks/dialogue.ts';
 import type { Task, TaskEvent } from '../tasks/types.ts';
 import { CardInvalid, CardLinked, CardNotFound } from '../well/cardStore.ts';
 import type { CardStore } from '../well/cardStore.ts';
-import { buildBoard } from '../well/board.ts';
+import { VERDANDI, buildBoard } from '../well/board.ts';
 import { InvalidCursor } from '../tasks/taskStore.ts';
 import { BRANCH_PREFIX } from '../github/githubClient.ts';
 import { ReviewBadRequest, ReviewConflict, ReviewNotFound } from '../reviews/prReviews.ts';
@@ -62,7 +62,9 @@ const createBody = z.union([
   }).strict().refine((b) => b.prompt !== undefined || b.issueNumber !== undefined, 'prompt or issueNumber is required'),
 ]);
 const limit = z.coerce.number().int().min(1).max(200);
-const taskListQuery = z.object({ limit: limit.default(50), cursor: z.string().optional() }).strict();
+const taskListQuery = z.object({
+  limit: limit.default(50), cursor: z.string().optional(), active: z.enum(['1', 'true']).optional(),
+}).strict();
 const boardQuery = z.object({
   repo: repoName.optional(), limit: limit.optional(),
   skuldCursor: z.string().optional(), verdandiCursor: z.string().optional(), urdCursor: z.string().optional(),
@@ -207,7 +209,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>('/api/reviews/:id/stop', async (req) => reviewWithSpend(await reviews.stop(req.params.id)));
 
   app.get('/api/tasks', async (req) => {
-    const page = store.page(parse(taskListQuery, req.query));
+    const { active, ...q } = parse(taskListQuery, req.query);
+    const page = store.page(active ? { ...q, states: VERDANDI } : q);
     return { ...page, items: page.items.map(withSpend) };
   });
   app.get('/api/board', async (req) => buildBoard({ tasks: store, cards }, parse(boardQuery, req.query)));
