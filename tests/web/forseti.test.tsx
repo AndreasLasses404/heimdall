@@ -21,6 +21,7 @@ describe('Forseti page', () => {
     api.pulls.mockResolvedValue([]);
     api.reviews.mockResolvedValue([]);
     api.reviewStream.mockResolvedValue([]);
+    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'apiKey', rateLimits: [] });
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -37,6 +38,30 @@ describe('Forseti page', () => {
     render(<Forseti />);
     expect(await screen.findByText('reading the diff')).toBeTruthy();
     expect(screen.queryByText('building')).toBeNull();
+  });
+
+  it('labels run costs as API-equivalent in subscription mode, in LiveRun and in a running PR review', async () => {
+    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimits: [] });
+    const result = (taskId: string, agent: StreamEvent['agent']): StreamEvent =>
+      ({ taskId, runId: `run-${taskId}`, agent, seq: 1, ts: 'x', kind: 'result', payload: { total_cost_usd: 0.42, num_turns: 3 } });
+    api.taskPage.mockResolvedValue({ items: [mkTask('r1', { state: 'reviewing', issueNumber: 4 })] });
+    api.stream.mockResolvedValue([result('r1', 'forseti')]);
+    api.pulls.mockResolvedValue([{
+      number: 7, title: 'T', author: 'u', url: 'https://github.com/o/r/pull/7', headRef: 'b', headSha: 'a'.repeat(40), base: 'main', draft: false, isFork: false,
+      review: { id: 'rv7', state: 'running' },
+    }]);
+    api.review.mockResolvedValue({ id: 'rv7', state: 'running' });
+    api.reviewStream.mockResolvedValue([result('rv7', 'forseti')]);
+    render(<Forseti />);
+    await waitFor(() => expect(screen.getAllByText('done - 3 turns, ≈$0.42 API-equivalent')).toHaveLength(2));
+  });
+
+  it('keeps plain costs when spend cannot be fetched', async () => {
+    api.spend.mockRejectedValue(new Error('down'));
+    api.taskPage.mockResolvedValue({ items: [mkTask('r1', { state: 'reviewing', issueNumber: 4 })] });
+    api.stream.mockResolvedValue([{ taskId: 'r1', runId: 'x', agent: 'forseti', seq: 1, ts: 'x', kind: 'result', payload: { total_cost_usd: 0.42, num_turns: 3 } }]);
+    render(<Forseti />);
+    expect(await screen.findByText('done - 3 turns, $0.42')).toBeTruthy();
   });
 
   it('lists verdicts newest first with severity counts, fix round and PR link', async () => {

@@ -76,7 +76,7 @@ export function Review({ id }: { id: string }) {
       )}
       <section className="panel">
         <h3>Live</h3>
-        <StreamPane events={events} />
+        <StreamPane events={events} apiEquivalent={auth === 'subscription'} />
       </section>
     </div>
   );

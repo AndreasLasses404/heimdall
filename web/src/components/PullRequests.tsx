@@ -7,7 +7,7 @@ import { StreamPane } from './StreamPane.tsx';
 const POLL_MS = 2000;
 
 /** Live output of a running standalone review; reports back when it is no longer running. */
-function ReviewRun({ id, onDone }: { id: string; onDone: () => void }) {
+function ReviewRun({ id, onDone, apiEquivalent }: { id: string; onDone: () => void; apiEquivalent: boolean }) {
   const [events, setEvents] = useState<StreamEvent[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -28,7 +28,7 @@ function ReviewRun({ id, onDone }: { id: string; onDone: () => void }) {
       <a href={`#/review/${encodeURIComponent(id)}`}>Review running</a>{' '}
       <button className="danger" onClick={stop}>Stop</button>
       {error && <p className="muted">{error}</p>}
-      <StreamPane events={events} />
+      <StreamPane events={events} apiEquivalent={apiEquivalent} />
     </div>
   );
 }
@@ -48,7 +48,7 @@ function ReviewBadge({ pr }: { pr: PullRequest }) {
 }
 
 /** Open PRs of a configured repo, whoever opened them, with a read-only Forseti review per PR. Nothing is posted to GitHub. */
-export function PullRequests() {
+export function PullRequests({ apiEquivalent = false }: { apiEquivalent?: boolean }) {
   const [repos, setRepos] = useState<string[]>([]);
   const [repo, setRepo] = useState('');
   const [prs, setPrs] = useState<PullRequest[]>();
@@ -83,7 +83,7 @@ export function PullRequests() {
       {error && <p className="error">{error}</p>}
       {repos.length === 0 && <p className="muted">No repos are configured.</p>}
       {prs && prs.length === 0 && <p className="muted">No open pull requests.</p>}
-      {runningId && <ReviewRun key={runningId} id={runningId} onDone={done} />}
+      {runningId && <ReviewRun key={runningId} id={runningId} onDone={done} apiEquivalent={apiEquivalent} />}
       {prs?.map((pr) => {
         const owned = pr.taskId !== undefined || pr.heimdall === true;
         return (

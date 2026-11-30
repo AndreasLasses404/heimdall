@@ -2,9 +2,15 @@ import { LiveRun } from '../components/LiveRun.tsx';
 import { QueueList } from '../components/QueueList.tsx';
 import { newestFirst, queueOf, taskLabel } from '../tasks.ts';
 import { useTasks } from '../useTasks.ts';
+import { api } from '../api.ts';
+import { useEffect, useState } from 'react';
 
 export function Thor() {
   const { tasks, error, refresh, setError } = useTasks();
+  const [apiEquivalent, setApiEquivalent] = useState(false);
+  useEffect(() => {
+    api.spend().then((s) => setApiEquivalent(s.auth === 'subscription')).catch(() => {});
+  }, []);
   const building = tasks.filter((t) => t.state === 'building');
   const recent = newestFirst(tasks).flatMap((t) => (t.lastReport ? [{ t, r: t.lastReport }] : []));
   return (
@@ -13,7 +19,7 @@ export function Thor() {
       <section className="panel">
         <h3>At the forge</h3>
         {building.length === 0 && <p className="muted">Thor is idle.</p>}
-        {building.map((t) => <LiveRun key={t.id} task={t} agent="thor" />)}
+        {building.map((t) => <LiveRun key={t.id} task={t} agent="thor" apiEquivalent={apiEquivalent} />)}
       </section>
       <section className="panel">
         <h3>Queue</h3>
