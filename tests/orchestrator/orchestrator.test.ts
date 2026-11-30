@@ -707,6 +707,71 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(callsOf('openPr')).toHaveLength(0);
   });
 
+  describe('a push cut off by shutdown resumes to a consistent branch after restart', () => {
+    const resumeAfterCutOffPush = async (reachesRemote: boolean) => {
+      const realPush = workspaces.push.bind(workspaces);
+      let open!: () => void;
+      const gate = new Promise<void>((res) => { open = res; });
+      let entered = false;
+      workspaces.push = async (...args: Parameters<Workspaces['push']>) => {
+        if (reachesRemote) await realPush(...args);
+        entered = true;
+        await gate; // released only once abortAll() has started, so shuttingDown is set when the error lands
+        throw new Error('git was killed: Heimdall is shutting down');
+      };
+      fake.script('thor', ok('thor-1', report));
+      const id = await handOff();
+      await until(() => entered);
+      const branch = task(id).branch!;
+      const remoteRef = async () => (await git(bare, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).catch(() => ({ stdout: '' }))).stdout.trim();
+      expect(await remoteRef() !== '').toBe(reachesRemote);
+
+      const shutdown = orch.abortAll();
+      open();
+      await shutdown;
+      await until(() => logs.some((l) => l.includes('push interrupted by shutdown')));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(task(id).state).toBe('reviewing');
+      expect(prs()).toHaveLength(0);
+
+      // Restart: the real push is back and a fresh orchestrator boots on the same store and workspaces.
+      workspaces.push = realPush;
+      orch = make();
+      await orch.boot();
+      expect(task(id).state).toBe('awaiting_decision');
+      expect(task(id).decisionReason).toBe('interrupted');
+
+      fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('approve')));
+      await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+      await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+
+      expect(specs('thor')).toHaveLength(2);
+      expect(specs('thor')[1].options.resume).toBe('thor-1');
+
+      const ref = `refs/heads/${branch}`;
+      const remoteSha = (await git(bare, ['rev-parse', ref])).stdout.trim();
+      const trustedSha = (await git(trustedDir(id), ['rev-parse', ref])).stdout.trim();
+      const thorSha = (await git(trustedDir(id), ['rev-parse', 'refs/heimdall/thor'])).stdout.trim();
+      expect(remoteSha).toBe(trustedSha);
+      expect(remoteSha).toBe(thorSha);
+      // Two Thor commits (the cut-off run's and the resumed run's) on top of main's init.
+      expect(Number((await git(bare, ['rev-list', '--count', 'main..' + ref])).stdout)).toBe(2);
+
+      expect(prs()).toHaveLength(1);
+      expect(prs()[0].branch).toBe(branch);
+      expect(callsOf('openPr')).toHaveLength(1);
+      expect(store.transitions(id).some((t) => t.event === 'run_failed')).toBe(false);
+    };
+
+    it('case A: the push reached the remote before shutdown cut it off', async () => {
+      await resumeAfterCutOffPush(true);
+    });
+
+    it('case B: the push never reached the remote before shutdown cut it off', async () => {
+      await resumeAfterCutOffPush(false);
+    });
+  });
+
   it('Thor without commits → run_failed("Thor made no commits")', async () => {
     thorWork = undefined;
     fake.script('thor', ok('thor-1', report));
