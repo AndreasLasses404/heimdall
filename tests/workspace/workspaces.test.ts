@@ -128,6 +128,76 @@ describe('Workspaces', () => {
     expect(await ws.reviewDiff('t1')).not.toContain('rewritten');
   });
 
+  describe('sandbox placeholder files', () => {
+    // A workspace made before ad4ea64 has no placeholder entries in .git/info/exclude.
+    const legacyWorkspace = async () => {
+      const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await writeFile(join(dir, '.git', 'info', 'exclude'), '');
+      await ws.importThorWork('t1', 'heimdall/1-x', 'main'); // records the accepted state to compare against
+      return dir;
+    };
+    const expectRejected = async (path: string) => {
+      const thor = await head(trustedOf(), 'refs/heimdall/thor');
+      const branch = await head(trustedOf(), 'refs/heads/heimdall/1-x');
+      await expect(ws.importThorWork('t1', 'heimdall/1-x', 'main'))
+        .rejects.toThrow(new RegExp(`^Thor's work adds sandbox placeholder files: .*${path.replace(/\./g, '\\.')}`));
+      expect(await head(trustedOf(), 'refs/heimdall/thor')).toBe(thor);
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(branch);
+      expect(await ws.reviewDiff('t1')).not.toContain(path);
+      expect(await exists(join(home, 'import', 't1'))).toBe(false);
+    };
+
+    it('rejects a root .bashrc in a workspace without the exclude entries', async () => {
+      const dir = await legacyWorkspace();
+      await writeFile(join(dir, '.bashrc'), '');
+      await commit(dir, 'work'); // `git add .` picks the placeholder up
+      expect((await git(dir, ['show', '--name-only', '--format=', 'HEAD'])).stdout).toContain('.bashrc');
+      await expectRejected('.bashrc');
+    });
+
+    it('rejects a file under a placeholder directory such as .claude/', async () => {
+      const dir = await legacyWorkspace();
+      await mkdir(join(dir, '.claude', 'commands'), { recursive: true });
+      await writeFile(join(dir, '.claude', 'commands', 'x'), '');
+      await git(dir, ['add', '.claude/commands/x']);
+      await commit(dir, 'work');
+      await expectRejected('.claude/commands/x');
+    });
+
+    it('rejects work whose earlier commit added a placeholder, even if a later one is clean', async () => {
+      const dir = await legacyWorkspace();
+      await writeFile(join(dir, '.zshrc'), '');
+      await commit(dir, 'one');
+      await commit(dir, 'two');
+      await expectRejected('.zshrc');
+    });
+
+    it('accepts src/.bashrc next to an ordinary file', async () => {
+      const dir = await legacyWorkspace();
+      await mkdir(join(dir, 'src'));
+      await writeFile(join(dir, 'src', '.bashrc'), 'not a placeholder');
+      await commit(dir, 'work');
+      await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
+      expect(await ws.reviewDiff('t1')).toContain('src/.bashrc');
+    });
+
+    it('accepts an unrelated commit when the base already tracks a placeholder-named file', async () => {
+      const seed = join(root, 'seed');
+      await mkdir(join(seed, '.vscode'));
+      await writeFile(join(seed, '.vscode', 'settings.json'), '{}\n');
+      await git(seed, ['add', '.']);
+      await git(seed, [...ID, 'commit', '-m', 'vscode']);
+      await git(seed, ['push', bare, 'main']);
+      const dir = await legacyWorkspace();
+      expect(await exists(join(dir, '.vscode', 'settings.json'))).toBe(true);
+      await writeFile(join(dir, '.vscode', 'settings.json'), '{"a":1}\n');
+      await commit(dir, 'work');
+      await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
+    });
+  });
+
   it('a new workspace for a branch with accepted work starts from that work', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
