@@ -5,7 +5,7 @@ import { mkTask } from './helpers.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 
 const api = vi.hoisted(() => ({
-  tasks: vi.fn(), stream: vi.fn(), repos: vi.fn(), pulls: vi.fn(), reviews: vi.fn(), review: vi.fn(), reviewStream: vi.fn(),
+  taskPage: vi.fn(), stream: vi.fn(), repos: vi.fn(), pulls: vi.fn(), reviews: vi.fn(), review: vi.fn(), reviewStream: vi.fn(),
   startReview: vi.fn(), stopReview: vi.fn(), spend: vi.fn(),
 }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
@@ -25,14 +25,14 @@ describe('Forseti page', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
   it('shows plain empty states', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     render(<Forseti />);
     expect(await screen.findByText('Nothing is in review.')).toBeTruthy();
     expect(screen.getByText('Forseti has not given a verdict yet.')).toBeTruthy();
   });
 
   it('shows the reviewing task with only Forseti output', async () => {
-    api.tasks.mockResolvedValue([mkTask('r1', { state: 'reviewing', issueNumber: 4 })]);
+    api.taskPage.mockResolvedValue({ items: [mkTask('r1', { state: 'reviewing', issueNumber: 4 })] });
     api.stream.mockResolvedValue([ev('thor', 'building'), ev('forseti', 'reading the diff')]);
     render(<Forseti />);
     expect(await screen.findByText('reading the diff')).toBeTruthy();
@@ -40,7 +40,7 @@ describe('Forseti page', () => {
   });
 
   it('lists verdicts newest first with severity counts, fix round and PR link', async () => {
-    api.tasks.mockResolvedValue([
+    api.taskPage.mockResolvedValue({ items: [
       mkTask('old', { issueNumber: 1, updatedAt: '2026-01-01T00:00:00Z', lastVerdict: { verdict: 'approve', summary: 'Looks good', findings: [] } }),
       mkTask('new', {
         issueNumber: 2, updatedAt: '2026-02-01T00:00:00Z', fixRound: 1, prNumber: 8,
@@ -49,7 +49,7 @@ describe('Forseti page', () => {
           findings: [{ severity: 'major', explanation: 'a' }, { severity: 'major', explanation: 'b' }, { severity: 'minor', explanation: 'c' }],
         },
       }),
-    ]);
+    ] });
     render(<Forseti />);
     const sec = (await screen.findByRole('heading', { name: 'Recent verdicts' })).closest('section')!;
     await within(sec).findByText('Needs work');
@@ -71,7 +71,7 @@ describe('Forseti page', () => {
     });
 
     it('lists open PRs with badges; Review is shown, and hidden for Heimdall task PRs which link to the task', async () => {
-      api.tasks.mockResolvedValue([]);
+      api.taskPage.mockResolvedValue({ items: [] });
       api.pulls.mockResolvedValue([
         pr(1, { draft: true, isFork: true }),
         pr(2, { taskId: 't-9' }),
@@ -98,7 +98,7 @@ describe('Forseti page', () => {
     });
 
     it('starts a review and shows its live output', async () => {
-      api.tasks.mockResolvedValue([]);
+      api.taskPage.mockResolvedValue({ items: [] });
       api.pulls.mockResolvedValue([pr(5)]);
       api.startReview.mockResolvedValue({ id: 'rv9', repo: 'o/r', prNumber: 5, state: 'running' });
       api.review.mockResolvedValue({ id: 'rv9', state: 'running' });
@@ -111,7 +111,7 @@ describe('Forseti page', () => {
     });
 
     it('shows a refusal from the server', async () => {
-      api.tasks.mockResolvedValue([]);
+      api.taskPage.mockResolvedValue({ items: [] });
       api.pulls.mockResolvedValue([pr(6)]);
       api.startReview.mockRejectedValue(new Error('Another PR review is already running'));
       render(<Forseti />);
@@ -121,7 +121,7 @@ describe('Forseti page', () => {
   });
 
   it('links recent PR reviews to their detail page', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.reviews.mockResolvedValue([{
       id: 'rv1', repo: 'o/r', prNumber: 3, title: 'Fix it', state: 'done',
       verdict: { verdict: 'approve', summary: 'All good', findings: [] }, createdAt: 'x', updatedAt: 'x', spend: 0.1,

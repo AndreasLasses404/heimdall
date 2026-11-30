@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { mkTask } from './helpers.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 
-const api = vi.hoisted(() => ({ tasks: vi.fn(), dialogue: vi.fn() }));
+const api = vi.hoisted(() => ({ taskPage: vi.fn(), dialogue: vi.fn() }));
 const ws = vi.hoisted(() => ({ handler: undefined as undefined | ((ev: StreamEvent) => void) }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
@@ -30,7 +30,7 @@ const entries = [
 describe('Council drawer', () => {
   beforeEach(() => {
     localStorage.clear();
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.dialogue.mockResolvedValue([]);
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); location.hash = ''; localStorage.clear(); });
@@ -38,7 +38,7 @@ describe('Council drawer', () => {
   it('starts closed, opens with the toggle, moves focus in and wires aria', async () => {
     render(<App />);
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
-    expect(api.tasks).not.toHaveBeenCalled();
+    expect(api.taskPage).not.toHaveBeenCalled();
     fireEvent.click(toggle());
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
     expect(toggle().getAttribute('aria-controls')).toBe(document.querySelector('aside')!.id);
@@ -81,7 +81,7 @@ describe('Council drawer', () => {
 
   it('on a task route shows that task, with no selector', async () => {
     location.hash = '#/task/t2';
-    api.tasks.mockResolvedValue([mkTask('t1'), mkTask('t2', { issueNumber: 9 })]);
+    api.taskPage.mockResolvedValue({ items: [mkTask('t1'), mkTask('t2', { issueNumber: 9 })] });
     api.dialogue.mockResolvedValue(entries);
     render(<App />);
     fireEvent.click(toggle());
@@ -91,11 +91,11 @@ describe('Council drawer', () => {
   });
 
   it('elsewhere offers a task selector, defaulting to the latest unfinished task, and switches', async () => {
-    api.tasks.mockResolvedValue([
+    api.taskPage.mockResolvedValue({ items: [
       mkTask('done', { state: 'merged', createdAt: '2026-03-01T00:00:00Z', updatedAt: '2026-03-01T00:00:00Z', issueNumber: 3 }),
       mkTask('mid', { state: 'building', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-02-01T00:00:00Z', issueNumber: 2 }),
       mkTask('stale', { state: 'queued', createdAt: '2026-01-02T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', issueNumber: 1 }),
-    ]);
+    ] });
     render(<App />);
     fireEvent.click(toggle());
     const select = (await screen.findByRole('combobox', { name: 'Task' })) as HTMLSelectElement;
@@ -115,7 +115,7 @@ describe('Council drawer', () => {
 
   it('renders each exchange as From → To with title, body, items and tone', async () => {
     location.hash = '#/task/t1';
-    api.tasks.mockResolvedValue([mkTask('t1')]);
+    api.taskPage.mockResolvedValue({ items: [mkTask('t1')] });
     api.dialogue.mockResolvedValue(entries);
     render(<App />);
     fireEvent.click(toggle());
@@ -136,7 +136,7 @@ describe('Council drawer', () => {
 
   it('lists exchanges newest first without mutating the entries', async () => {
     location.hash = '#/task/t1';
-    api.tasks.mockResolvedValue([mkTask('t1')]);
+    api.taskPage.mockResolvedValue({ items: [mkTask('t1')] });
     const fetched = [...entries];
     api.dialogue.mockResolvedValue(fetched);
     render(<App />);
@@ -148,10 +148,10 @@ describe('Council drawer', () => {
   });
 
   it('ignores a slow response for the previous task and clears old entries on switch', async () => {
-    api.tasks.mockResolvedValue([
+    api.taskPage.mockResolvedValue({ items: [
       mkTask('a', { state: 'building', updatedAt: '2026-02-01T00:00:00Z', issueNumber: 1 }),
       mkTask('b', { state: 'building', updatedAt: '2026-01-01T00:00:00Z', issueNumber: 2 }),
-    ]);
+    ] });
     let resolveA!: (v: unknown) => void;
     api.dialogue.mockImplementation((id: string) =>
       id === 'a' ? new Promise((r) => { resolveA = r; }) : Promise.resolve([{ ts: new Date().toISOString(), from: 'owner', kind: 'x', title: 'B entry' }]));
@@ -173,7 +173,7 @@ describe('Council drawer', () => {
 
   it('reloads when that task changes state, ignoring other tasks', async () => {
     location.hash = '#/task/t1';
-    api.tasks.mockResolvedValue([mkTask('t1')]);
+    api.taskPage.mockResolvedValue({ items: [mkTask('t1')] });
     render(<App />);
     fireEvent.click(toggle());
     await waitFor(() => expect(api.dialogue).toHaveBeenCalledTimes(1));

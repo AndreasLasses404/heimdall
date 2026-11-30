@@ -2,8 +2,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import type { SpendSummary } from '../../web/src/api.ts';
+import { mkTask } from './helpers.ts';
 
-const api = vi.hoisted(() => ({ tasks: vi.fn(), spend: vi.fn(), reorder: vi.fn() }));
+const api = vi.hoisted(() => ({ taskPage: vi.fn(), spend: vi.fn(), reorder: vi.fn() }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
   ...(await orig<typeof import('../../web/src/ws.ts')>()),
@@ -20,7 +21,7 @@ describe('Home', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
   it('labels usage as ≈ API-equivalent and not billed in subscription mode', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.spend.mockResolvedValue(spend());
     render(<Home />);
     expect(await screen.findByText('Usage (≈ API-equivalent, not billed)')).toBeTruthy();
@@ -30,7 +31,7 @@ describe('Home', () => {
   });
 
   it('shows plain spend in API-key mode', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.spend.mockResolvedValue(spend({ auth: 'apiKey' }));
     render(<Home />);
     expect(await screen.findByText('Spend')).toBeTruthy();
@@ -40,7 +41,7 @@ describe('Home', () => {
   });
 
   it('lays the panels out in three rows: usage, then work in flight, then all tasks', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.spend.mockResolvedValue(spend({
       rateLimits: [{ status: 'allowed', rateLimitType: 'five_hour', utilization: 0.1, resetsAt: RESETS, observedAt: '2026-11-27T10:00:00Z' }],
     }));
@@ -54,7 +55,7 @@ describe('Home', () => {
   });
 
   it('shows the latest Pro usage snapshot', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.spend.mockResolvedValue(spend({
       rateLimits: [{ status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.82, resetsAt: RESETS, observedAt: '2026-11-27T10:00:00Z' }],
     }));
@@ -68,7 +69,7 @@ describe('Home', () => {
   });
 
   it('says the limit is reached when rejected, and hides the panel without a snapshot', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.spend.mockResolvedValue(spend({ rateLimits: [{ status: 'rejected', observedAt: 'x' }] }));
     render(<Home />);
     expect((await screen.findByTestId('rate-limit')).textContent).toContain('Usage limit reached');
@@ -80,7 +81,7 @@ describe('Home', () => {
   });
 
   it('shows every window, the most severe first: a rejected five_hour stays visible beside an allowed seven_day (S-m5)', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.spend.mockResolvedValue(spend({
       rateLimits: [
         { status: 'allowed', rateLimitType: 'seven_day', utilization: 0.2, observedAt: 'y' },
@@ -97,7 +98,7 @@ describe('Home', () => {
   });
 
   it('reads utilization above 1 as already a percentage and clamps it to 0–100 (S-m7)', async () => {
-    api.tasks.mockResolvedValue([]);
+    api.taskPage.mockResolvedValue({ items: [] });
     api.spend.mockResolvedValue(spend({
       rateLimits: [
         { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 82, observedAt: 'a' },
@@ -110,5 +111,23 @@ describe('Home', () => {
     expect(rows[0]).toContain('100% used');
     expect(rows[1]).toContain('82% used');
     expect(rows[2]).toContain('0% used');
+  });
+
+  it('lists older active tasks under Running, Needs you and Queue when the newest 200 are all merged', async () => {
+    const merged = Array.from({ length: 3 }, (_, i) => mkTask(`m${i}`, { state: 'merged', repo: 'o/merged', issueNumber: i + 1 }));
+    api.taskPage.mockImplementation(async (q: { active?: boolean }) => q.active
+      ? { items: [
+        mkTask('b', { state: 'building', repo: 'o/build', issueNumber: 1 }),
+        mkTask('a', { state: 'awaiting_decision', repo: 'o/decide', issueNumber: 2 }),
+        mkTask('q', { state: 'queued', repo: 'o/queue', issueNumber: 3, queuePosition: 0 }),
+      ] }
+      : { items: merged });
+    api.spend.mockResolvedValue(spend());
+    render(<Home />);
+    await screen.findAllByText('o/build#1');
+    const section =(heading: string) => within(screen.getByTestId('home-work')).getByRole('heading', { name: heading }).parentElement!;
+    expect(within(section('Running')).getByText('o/build#1')).toBeTruthy();
+    expect(within(section('Needs you')).getByText('o/decide#2')).toBeTruthy();
+    expect(within(section('Queue')).getByText('o/queue#3')).toBeTruthy();
   });
 });
