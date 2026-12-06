@@ -99,6 +99,14 @@ describe('styles', () => {
     expect(rule('.board-column.drop-ok')).toMatch(/dashed/);
   });
 
+  it('gives Urd\'s Well the dashed gold drop columns, a glowing drop line, and a fixed dark modal backdrop', () => {
+    expect(rule('.board-column.drop-ok')).toMatch(/dashed var\(--gold\)/);
+    expect(rule('.drop-indicator')).toMatch(/box-shadow:[^;]*var\(--accent\)/);
+    expect(rule('.modal-backdrop')).toMatch(/position:\s*fixed/);
+    expect(rule('.verdandi-scroll')).toMatch(/overflow-x:\s*auto/);
+    expect(rule('.verdandi-grid')).toMatch(/min-width:\s*1080px/);
+  });
+
   it('has no backdrop rule: the drawer is non-modal', () => {
     expect(css).not.toContain('drawer-backdrop');
   });

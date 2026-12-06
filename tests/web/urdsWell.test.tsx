@@ -52,20 +52,86 @@ describe('UrdsWell', () => {
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
-  it('renders the three Norns with their subtitles and columns', async () => {
+  it('renders the three Norns stacked, each a section labelled by its heading, with rune, quote and columns', async () => {
     render(<UrdsWell />);
     await screen.findByText('Alpha');
-    const norns = ['Skuld (To Do)', 'Verdandi (In Progress)', 'Urd (Done)'];
-    for (const n of norns) expect(screen.getByRole('heading', { name: n })).toBeTruthy();
-    // All three sit side by side in one row.
+    const norns = [['Skuld · To Do', 'ᛊ', 'what shall be'], ['Verdandi · In Progress', 'ᛇ', 'what is becoming'], ['Urd · Done', 'ᚢ', 'what was']] as const;
     const row = screen.getByTestId('norns');
-    expect(norns.map((n) => within(row).getByRole('heading', { name: n }).closest('.norn')?.parentElement)).toEqual([row, row, row]);
-    for (const s of ['what shall be', 'what is becoming', 'what was']) expect(screen.getByText(s)).toBeTruthy();
+    const sections = norns.map(([n, rune, quote]) => {
+      const heading = screen.getByRole('heading', { level: 2, name: n });
+      const section = screen.getByRole('region', { name: n });
+      expect(heading.closest('section')).toBe(section);
+      expect(section.parentElement).toBe(row);
+      const rn = within(section).getByText(rune);
+      expect(rn.getAttribute('aria-hidden')).toBe('true');
+      expect(within(section).getByText(quote)).toBeTruthy();
+      return section;
+    });
+    // Stacked in reading order, one below the other.
+    expect(Array.from(row.children)).toEqual(sections);
+    expect(within(sections[0]!).getByText('Reorder by drag or Alt+↑/↓')).toBeTruthy();
+    expect(within(sections[2]!).getByText('Discarded: 2 · Closed: 1')).toBeTruthy();
     for (const c of ['Backlog', 'Saga', 'Queued', 'Thor', 'Forseti', 'Awaiting your merge', 'Done']) {
       expect(screen.getByRole('heading', { name: c })).toBeTruthy();
     }
     const thor = screen.getByRole('region', { name: 'Thor' });
     expect(within(thor).getByText('Task t1')).toBeTruthy();
+  });
+
+  it('shows each Verdandi column with its rune and the number of cards in it', async () => {
+    render(<UrdsWell />);
+    await screen.findByText('Alpha');
+    const expected = [['Saga', 'ᚨ', '1'], ['Queued', 'ᛁ', '0'], ['Thor', 'ᚦ', '1'], ['Forseti', 'ᛏ', '0'], ['Awaiting your merge', 'ᛉ', '0']] as const;
+    for (const [name, rune, count] of expected) {
+      const column = within(screen.getByRole('region', { name }));
+      expect(column.getByText(rune).getAttribute('aria-hidden')).toBe('true');
+      expect(column.getByText(count, { selector: '.column-count' })).toBeTruthy();
+    }
+  });
+
+  it('shows the task state, with a pulsing dot only while an agent runs', async () => {
+    api.board.mockResolvedValue(board({ verdandi: { items: [
+      item('b1', 'thor', { state: 'building' }), item('r1', 'saga', { state: 'refining' }), item('v1', 'forseti', { state: 'reviewing' }),
+      item('p1', 'saga', { state: 'refinement_review', needsYou: true }), item('q1', 'queued', { state: 'queued' }),
+    ] } }));
+    render(<UrdsWell />);
+    await screen.findByText('Task b1');
+    for (const id of ['b1', 'r1', 'v1']) expect(taskCard(id).querySelector('.running-dot')?.getAttribute('aria-hidden')).toBe('true');
+    for (const id of ['p1', 'q1']) expect(taskCard(id).querySelector('.running-dot')).toBeNull();
+    expect(within(taskCard('b1')).getByText('building').getAttribute('data-state')).toBe('building');
+    expect(taskCard('p1').classList.contains('needs-you')).toBe(true);
+  });
+
+  it('lays the backlog out as a grid of cards with a grip, repo, and a CLI tag only for cards from the CLI', async () => {
+    api.board.mockResolvedValue(board({ skuld: { items: [
+      { ...card('A', 'Alpha', 1024), notes: 'some notes' }, { ...card('B', 'Beta', 2048), origin: 'cli' },
+    ] } }));
+    render(<UrdsWell />);
+    await screen.findByText('Alpha');
+    const alpha = within(skuldCard('Alpha'));
+    expect(skuldCard('Alpha').parentElement!.classList.contains('skuld-grid')).toBe(true);
+    expect(alpha.getByText('⠿').getAttribute('aria-hidden')).toBe('true');
+    expect(alpha.getByText('some notes')).toBeTruthy();
+    expect(alpha.getByText('o/r')).toBeTruthy();
+    expect(alpha.queryByText('from CLI')).toBeNull();
+    expect(within(skuldCard('Beta')).getByText('from CLI')).toBeTruthy();
+    expect(alpha.getByText('ᚨ').getAttribute('aria-hidden')).toBe('true');
+    for (const name of ['Send to Saga', 'Edit', 'Delete']) expect(alpha.getByRole('button', { name })).toBeTruthy();
+  });
+
+  it("starts with a header: rune, h1, subtitle, the repo filter, then Add card", async () => {
+    render(<UrdsWell />);
+    await screen.findByText('Alpha');
+    const h1 = screen.getByRole('heading', { level: 1, name: "Urd's Well" });
+    const header = h1.closest('header')!;
+    expect(within(header).getByText('ᛚ').getAttribute('aria-hidden')).toBe('true');
+    expect(within(header).getByText("Where the three Norns weave every task. Drag a card to start an agent; every drop asks first.")).toBeTruthy();
+    const filter = screen.getByLabelText('Show repo');
+    const button = screen.getByRole('button', { name: 'Add card' });
+    expect(header.contains(filter) && header.contains(button)).toBe(true);
+    expect(button.querySelector('[aria-hidden=true]')?.textContent).toBe('+');
+    const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(h1, filter) && follows(filter, button) && follows(button, screen.getByTestId('norns'))).toBe(true);
   });
 
   describe('Merge button', () => {
@@ -113,24 +179,35 @@ describe('UrdsWell', () => {
     };
     const openAgain = () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
-      return within(screen.getByRole('dialog', { name: 'Add card' }));
+      return within(screen.getByRole('dialog', { name: 'Carve a new card into Skuld' }));
     };
-    const noDialog = () => expect(screen.queryByRole('dialog', { name: 'Add card' })).toBeNull();
+    const noDialog = () => expect(screen.queryByRole('dialog')).toBeNull();
 
-    it('has no top Urd\'s Well panel; the toolbar sits above the Norns, outside them', async () => {
+    it('is a modal dialog; focus starts on Title, stays inside, and returns to the toolbar button', async () => {
       render(<UrdsWell />);
       await screen.findByText('Alpha');
-      expect(screen.queryByRole('heading', { name: "Urd's Well" })).toBeNull();
-      expect(screen.queryByText(/Alt\+/)).toBeNull();
-      const row = screen.getByTestId('norns');
-      const button = screen.getByRole('button', { name: 'Add card' });
-      const filter = screen.getByLabelText('Show repo');
-      expect(row.contains(button)).toBe(false);
-      expect(row.contains(filter)).toBe(false);
-      expect(button.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(button.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Show more done' })).toBeTruthy();
+      const toolbar = screen.getByRole('button', { name: 'Add card' });
+      toolbar.focus();
+      const dialog = within(openAgain() === undefined ? document.body : screen.getByRole('dialog'));
+      const el = screen.getByRole('dialog', { name: 'Carve a new card into Skuld' });
+      expect(el.getAttribute('aria-modal')).toBe('true');
+      expect(within(el).getByRole('heading', { name: 'Carve a new card into Skuld' })).toBeTruthy();
+      expect(document.activeElement).toBe(dialog.getByLabelText('Title'));
+      // Tab from the last control wraps to the first, Shift+Tab from the first wraps to the last.
+      const cancel = dialog.getByRole('button', { name: 'Cancel' });
+      const repo = dialog.getByLabelText('Repo for the new card');
+      fireEvent.change(repo, { target: { value: 'o/r' } });
+      fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'x' } });
+      const add = dialog.getByRole('button', { name: 'Add card' });
+      add.focus();
+      fireEvent.keyDown(add, { key: 'Tab' });
+      expect(document.activeElement).toBe(repo);
+      fireEvent.keyDown(repo, { key: 'Tab', shiftKey: true });
+      expect(document.activeElement).toBe(add);
+      expect(cancel).toBeTruthy();
+      fireEvent.keyDown(add, { key: 'Escape' });
       noDialog();
+      expect(document.activeElement).toBe(toolbar);
     });
 
     it('opens from the toolbar, lists every repo and calls addCard with the form values, then refreshes and closes', async () => {
@@ -141,16 +218,16 @@ describe('UrdsWell', () => {
       expect(repo.options[0]!.textContent).toBe('Choose a repo…');
       expect(repo.value).toBe('');
       expect((dialog.getByLabelText('Title') as HTMLInputElement).maxLength).toBe(200);
-      expect((dialog.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+      expect((dialog.getByRole('button', { name: 'Add card' }) as HTMLButtonElement).disabled).toBe(true);
       // A title alone is not enough while no repo is chosen.
       fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Write docs' } });
-      expect((dialog.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+      expect((dialog.getByRole('button', { name: 'Add card' }) as HTMLButtonElement).disabled).toBe(true);
       fireEvent.change(repo, { target: { value: 'o/s' } });
       fireEvent.change(dialog.getByLabelText('Title'), { target: { value: '  ' } });
-      expect((dialog.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
+      expect((dialog.getByRole('button', { name: 'Add card' }) as HTMLButtonElement).disabled).toBe(true);
       fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Write docs' } });
       fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: 'the details' } });
-      fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Add card' }));
       await waitFor(() => expect(api.addCard).toHaveBeenCalledWith({ repo: 'o/s', title: 'Write docs', notes: 'the details' }));
       await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
       noDialog();
@@ -165,7 +242,7 @@ describe('UrdsWell', () => {
       fireEvent.change(dialog.getByLabelText('Repo for the new card'), { target: { value: 'o/r' } });
       fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Just a title' } });
       fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: '  ' } });
-      fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Add card' }));
       await waitFor(() => expect(api.addCard).toHaveBeenCalledWith({ repo: 'o/r', title: 'Just a title' }));
     });
 
@@ -196,7 +273,7 @@ describe('UrdsWell', () => {
       fireEvent.change(dialog.getByLabelText('Repo for the new card'), { target: { value: 'o/s' } });
       fireEvent.change(dialog.getByLabelText('Title'), { target: { value: 'Keep me' } });
       fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: 'and me' } });
-      fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Add card' }));
       expect(await dialog.findByText('repo is locked')).toBeTruthy();
       expect((dialog.getByLabelText('Title') as HTMLInputElement).value).toBe('Keep me');
       expect((dialog.getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('and me');
@@ -494,7 +571,7 @@ describe('UrdsWell', () => {
       drag(skuldCard('Alpha'), column('Saga'));
       expect(within(confirmBox()).getByText('Send “Alpha” to Saga? This starts a Saga run on your Pro usage.')).toBeTruthy();
       expect(api.createTask).not.toHaveBeenCalled();
-      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Confirm' }));
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Start Saga' }));
       await waitFor(() => expect(api.createTask).toHaveBeenCalledWith({ cardId: 'A' }));
       await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
       expect(location.hash).toBe('#/well');
@@ -524,7 +601,7 @@ describe('UrdsWell', () => {
       await screen.findByText('Alpha');
       drag(taskCard('t2'), column('Thor'));
       expect(within(confirmBox()).getByText('Hand “Task t2” to Thor? This queues a Thor run on your Pro usage.')).toBeTruthy();
-      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Confirm' }));
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Hand to Thor' }));
       await waitFor(() => expect(api.handoff).toHaveBeenCalledWith('t2'));
     });
 
@@ -534,9 +611,60 @@ describe('UrdsWell', () => {
       render(<UrdsWell />);
       await screen.findByText('Task d1');
       drag(taskCard('d1'), column('Saga'));
-      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Confirm' }));
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Send back to Saga' }));
       await waitFor(() => expect(api.decide).toHaveBeenCalledWith('d1', 'saga'));
       expect(await screen.findByText('409 not now')).toBeTruthy();
+    });
+
+    it('the confirm is a modal with a rune, a title and an action-named button for each kind of move', async () => {
+      api.board.mockResolvedValue(board({ verdandi: { items: [
+        item('h1', 'saga', { state: 'refinement_review', needsYou: true, hasRefined: true }),
+        item('d1', 'forseti', { state: 'awaiting_decision', needsYou: true, hasRefined: true }),
+      ] } }));
+      api.handoff.mockResolvedValue({});
+      api.decide.mockResolvedValue({});
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      const cases: Array<[() => void, string, string, string, string]> = [
+        [() => drag(skuldCard('Alpha'), column('Saga')), 'Send to Saga?', 'Start Saga', 'ᚨ', 'Send “Alpha” to Saga? This starts a Saga run on your Pro usage.'],
+        [() => drag(taskCard('h1'), column('Thor')), 'Hand to Thor?', 'Hand to Thor', 'ᚦ', 'Hand “Task h1” to Thor? This queues a Thor run on your Pro usage.'],
+        [() => drag(taskCard('d1'), column('Saga')), 'Send back to Saga?', 'Send back to Saga', 'ᚨ', 'Send “Task d1” back to Saga? This starts a Saga run on your Pro usage.'],
+        [() => drag(taskCard('d1'), column('Thor')), 'Send to Thor?', 'Send to Thor', 'ᚦ', 'Send “Task d1” to Thor? This queues a Thor run on your Pro usage.'],
+      ];
+      for (const [go, title, cta, rune, body] of cases) {
+        go();
+        const box = within(confirmBox());
+        expect(confirmBox().getAttribute('aria-modal')).toBe('true');
+        expect(confirmBox().closest('.modal-backdrop')).toBeTruthy();
+        expect(box.getByRole('heading', { name: title })).toBeTruthy();
+        expect(box.getByText(rune).getAttribute('aria-hidden')).toBe('true');
+        expect(box.getByText(body)).toBeTruthy();
+        expect(box.getByRole('button', { name: cta }).textContent).toBe(cta);
+        expect(box.queryByRole('button', { name: 'Confirm' })).toBeNull();
+        fireEvent.click(box.getByRole('button', { name: 'Cancel' }));
+      }
+      expect(api.createTask).not.toHaveBeenCalled();
+      expect(api.handoff).not.toHaveBeenCalled();
+      expect(api.decide).not.toHaveBeenCalled();
+    });
+
+    it('the confirm focuses its primary button, closes on Escape without calling the API, and keeps Tab inside', async () => {
+      render(<UrdsWell />);
+      await screen.findByText('Alpha');
+      drag(skuldCard('Alpha'), column('Saga'));
+      const box = within(confirmBox());
+      const primary = box.getByRole('button', { name: 'Start Saga' });
+      const cancel = box.getByRole('button', { name: 'Cancel' });
+      expect(document.activeElement).toBe(primary);
+      // Cancel comes first, the primary button last: Tab from the last wraps to the first.
+      fireEvent.keyDown(primary, { key: 'Tab' });
+      expect(document.activeElement).toBe(cancel);
+      cancel.focus();
+      fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true });
+      expect(document.activeElement).toBe(primary);
+      fireEvent.keyDown(confirmBox(), { key: 'Escape' });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(api.createTask).not.toHaveBeenCalled();
     });
 
     it('Alt+ArrowRight and Alt+ArrowLeft move to the nearest column that takes the card', async () => {
@@ -585,6 +713,16 @@ describe('UrdsWell', () => {
       fireEvent.keyDown(taskCard('q1'), { key: 'ArrowDown', altKey: true });
       await waitFor(() => expect(api.reorder).toHaveBeenCalledWith(['qx', 'q1', 'q2']));
     });
+  });
+
+  it("Urd's done tasks are compact chips that link to the task", async () => {
+    render(<UrdsWell />);
+    const link = await screen.findByRole('link', { name: 'Task t3' });
+    expect(link.getAttribute('href')).toBe('#/task/t3');
+    const chip = link.closest('li')!;
+    expect(chip.classList.contains('done-chip')).toBe(true);
+    expect(chip.parentElement!.classList.contains('done-chips')).toBe(true);
+    expect(within(chip).getByText('o/r')).toBeTruthy();
   });
 
   it('Needs you flag shows for needsYou items', async () => {

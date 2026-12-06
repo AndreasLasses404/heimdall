@@ -3,6 +3,7 @@ import type { DragEvent, KeyboardEvent } from 'react';
 import type { BoardItem, Card } from '../api.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { MergeButton } from './MergeButton.tsx';
+import { RepoTag, RunningDot } from './ui.tsx';
 
 /** Alt+↑/↓ reorder within the column; Alt+←/→ move to the next agent. Only on the card itself, not its buttons. */
 export type CardKeys = { onKeyMove?: (direction: -1 | 1) => void; onKeyShift?: (direction: -1 | 1) => void };
@@ -31,7 +32,10 @@ export type TaskCardActions = CardKeys & {
   onDropHere?: () => void;
 };
 
-/** A task in Verdandi or Urd. Draggable when the owner can move it: to the next agent, or within the queue. */
+/** The states in which an agent is running: their label gets a pulsing dot. */
+const LIVE_STATES: ReadonlySet<string> = new Set(['refining', 'building', 'reviewing']);
+
+/** A task in Verdandi. Draggable when the owner can move it: to the next agent, or within the queue. */
 export function TaskCard({ item, actions, onMerged }: { item: BoardItem; actions?: TaskCardActions; onMerged?: () => void }) {
   return (
     <li
@@ -42,12 +46,27 @@ export function TaskCard({ item, actions, onMerged }: { item: BoardItem; actions
       onDrop={actions?.onDropHere && ((e) => { e.preventDefault(); e.stopPropagation(); actions.onDropHere!(); })}
       onKeyDown={actions && onAltArrow(actions)}
     >
-      <a href={`#/task/${encodeURIComponent(item.taskId)}`}>{item.title}</a>
-      <div className="row">
-        <span className="badge">{item.repo}</span>
-        {item.needsYou && <span className="badge needs">Needs you</span>}
-        {onMerged && <MergeButton taskId={item.taskId} onMerged={onMerged} />}
+      <a className="card-title" href={`#/task/${encodeURIComponent(item.taskId)}`}>{item.title}</a>
+      <div className="card-meta">
+        <RepoTag>{item.repo}</RepoTag>
+        <span className="task-state" data-state={item.state}>
+          {item.state}
+          {LIVE_STATES.has(item.state) && <RunningDot />}
+        </span>
       </div>
+      {item.needsYou && <span className="badge needs">Needs you</span>}
+      {onMerged && <div className="card-actions"><MergeButton taskId={item.taskId} onMerged={onMerged} /></div>}
+    </li>
+  );
+}
+
+/** A finished task in Urd: a compact chip that links to the task. Not draggable. */
+export function DoneChip({ item }: { item: BoardItem }) {
+  return (
+    <li className="done-chip">
+      <span className="done-chip-rune" aria-hidden="true">ᛞ</span>
+      <a href={`#/task/${encodeURIComponent(item.taskId)}`}>{item.title}</a>
+      <span className="done-chip-repo">{item.repo}</span>
     </li>
   );
 }
@@ -70,7 +89,7 @@ export function SkuldCard({ card, actions }: { card: Card; actions: SkuldCardAct
   const [notes, setNotes] = useState(card.notes);
   return (
     <li
-      className="board-card" tabIndex={0} draggable
+      className="board-card skuld-card" tabIndex={0} draggable
       onDragStart={startDrag(card.id, actions.onDragStart)}
       onDragEnd={actions.onDragEnd}
       onDragOver={actions.onDragOver}
@@ -81,18 +100,24 @@ export function SkuldCard({ card, actions }: { card: Card; actions: SkuldCardAct
         <>
           <label>Card title<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
           <label>Card notes<textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
-          <div className="row">
+          <div className="card-actions">
             <button className="primary" disabled={!title.trim()} onClick={() => { setEditing(false); actions.onSave({ title, notes }); }}>Save</button>
             <button onClick={() => { setEditing(false); setTitle(card.title); setNotes(card.notes); }}>Cancel</button>
           </div>
         </>
       ) : (
         <>
-          <strong>{card.title}</strong>
+          <div className="card-head">
+            <span className="card-grip" aria-hidden="true">⠿</span>
+            <strong className="card-title">{card.title}</strong>
+          </div>
           {card.notes && <p className="muted card-notes">{card.notes}</p>}
-          <div className="row">
-            <span className="badge">{card.repo}</span>
-            <button className="primary" onClick={actions.onSend}>Send to Saga</button>
+          <div className="card-meta">
+            <RepoTag>{card.repo}</RepoTag>
+            {card.origin === 'cli' && <span className="cli-tag">from CLI</span>}
+          </div>
+          <div className="card-actions">
+            <button className="send-saga" onClick={actions.onSend}><span className="send-saga-rune" aria-hidden="true">ᚨ</span> Send to Saga</button>
             <button onClick={() => setEditing(true)}>Edit</button>
             <ConfirmButton label="Delete" confirmLabel="Confirm delete" onConfirm={actions.onDelete} />
           </div>
