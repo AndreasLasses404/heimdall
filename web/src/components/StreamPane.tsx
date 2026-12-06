@@ -120,7 +120,7 @@ export function StreamPane({ events, apiEquivalent = false }: { events: StreamEv
             {it.node}
           </div>
         ));
-        const name = <span className={`run-agent agent-${r.agent}`}>{r.agent}</span>;
+        const name = <span className={`stream-agent agent-${r.agent}`}>{r.agent}</span>;
         // A finished run that is not the latest one folds away behind its result line.
         if (!last && result) {
           return (

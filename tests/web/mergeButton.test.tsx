@@ -113,7 +113,7 @@ describe('MergeButton', () => {
 
     it('a click on the backdrop closes it without a merge and returns focus to Merge', async () => {
       await open(preview());
-      fireEvent.click(screen.getByTestId('modal-backdrop'));
+      fireEvent.click(document.querySelector('.modal-backdrop')!);
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(api.merge).not.toHaveBeenCalled();
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Merge' }));

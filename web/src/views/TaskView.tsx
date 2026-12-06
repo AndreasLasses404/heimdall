@@ -20,7 +20,7 @@ const AGENT_NAME = { saga: 'Saga', thor: 'Thor', forseti: 'Forseti' } as const;
 function TaskStateBadge({ state }: { state: string }) {
   const needs = NEEDS_YOU_STATES.has(state);
   return (
-    <span className={`state-chip task-state state-${state}${needs ? ' needs-fill' : ''}`}>
+    <span className={`state-chip task-state-badge state-${state}${needs ? ' needs-fill' : ''}`}>
       <span>{state}</span>{needs && ' · needs you'}
     </span>
   );

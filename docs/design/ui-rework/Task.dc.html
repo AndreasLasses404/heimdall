@@ -15,6 +15,8 @@ a{color:#e9bd5c}a:hover{color:#f6d68c}
 .stone{background-color:#1c1f21;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.28) 1px,transparent 1px);background-size:7px 7px,11px 11px;background-position:0 0,3px 5px}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes breathe{0%,100%{filter:brightness(1)}50%{filter:brightness(1.25)}}
+.pulse-soft{animation:breathe 2s ease-in-out infinite}
 summary{cursor:pointer}
 textarea,input,select{font-family:inherit}
 </style>
@@ -27,6 +29,13 @@ textarea,input,select{font-family:inherit}
     <dc-import name="Topbar" hint-size="100%,64px"></dc-import>
     <div style="display: flex; flex-wrap: wrap; flex: 1">
     <div style="flex: 999 1 640px; min-width: 0; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 22px; box-sizing: border-box">
+
+      <div role="group" aria-label="Prototype: preview task state" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; border: 1px dashed #4b5053; background: #141618">
+        <span style="font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: #9a9486; margin-right: 6px">Prototype · view task as</span>
+        <sc-for list="{{stateTabs}}" as="s" hint-placeholder-count="5">
+          <button onClick="{{s.pick}}" aria-pressed="{{s.pressed}}" style="min-height: 32px; padding: 0 12px; border-radius: 16px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; cursor: pointer; background: {{s.bg}}; color: {{s.fg}}; border: 1px solid {{s.border}}">{{s.label}}</button>
+        </sc-for>
+      </div>
 
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <div style="flex: 1 1 420px; min-width: 0">
@@ -68,7 +77,40 @@ textarea,input,select{font-family:inherit}
           <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #92bf7a; font-size: 18px">ᛉ</span>
           <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; color: #d8cfbd">Yggdrasil</h2>
           <span style="font-size: 12px; color: #9a9486">roots to crown · the path every task climbs</span>
+          <button onClick="{{toggleTree}}" aria-expanded="{{treeExpanded}}" style="margin-left: auto; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 18px; background: #23272a; border: 1px solid #3a3f42; color: #d8cfbd; font-size: 13px; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), inset 0 -2px 0 rgba(0,0,0,.45)">{{treeLabel}} <span aria-hidden="true">{{treeChevron}}</span></button>
         </div>
+        <sc-if value="{{treeOpen}}" hint-placeholder-val="{{ false }}">
+          <div style="position: relative; width: 880px; height: 584px; margin: 4px auto 0">
+            <div aria-hidden="true" style="position: absolute; left: 300px; top: 0px; width: 200px; height: 72px; border-radius: 50%; background: rgba(146,191,122,.06)"></div>
+            <div aria-hidden="true" style="position: absolute; left: 394px; top: 36px; width: 12px; height: 480px; border-radius: 4px; background: #2a231c; box-shadow: inset 2px 0 0 rgba(255,255,255,.05), inset -3px 0 0 rgba(0,0,0,.5)"></div>
+            <div aria-hidden="true" style="position: absolute; left: 398px; top: {{litTop}}px; width: 4px; height: {{litH}}px; border-radius: 2px; background: #92bf7a; box-shadow: 0 0 8px rgba(146,191,122,.6)"></div>
+            <div aria-hidden="true" style="position: absolute; left: 240px; top: 196px; width: 60px; height: 80px; box-sizing: border-box; border: 2px dashed {{fixColor}}; border-right: none; border-radius: 14px 0 0 14px"></div>
+            <div style="position: absolute; left: 70px; top: 228px; width: 160px; text-align: right; font-size: 12px; color: {{fixColor}}">↺ fix · round {{fixRound}} of 2</div>
+            <sc-for list="{{treeLines}}" as="l" hint-placeholder-count="5">
+              <div aria-hidden="true" style="position: absolute; left: {{l.x}}px; top: {{l.y}}px; width: {{l.w}}px; height: {{l.h}}px; background: {{l.c}}; box-shadow: 0 0 {{l.glow}}px {{l.c}}"></div>
+            </sc-for>
+            <div style="position: absolute; left: 540px; top: 330px; width: 200px; text-align: center; font-size: 12px; color: {{returnLabel}}">you send it to Thor</div>
+            <div style="position: absolute; left: 540px; top: 490px; width: 200px; text-align: center; font-size: 12px; color: {{returnLabel}}">you send it back to Saga</div>
+            <div style="position: absolute; left: 520px; top: 170px; width: 120px; text-align: center; font-size: 12px; color: {{branchFg}}">2 fixes · re_refine</div>
+            <sc-for list="{{treeNodes}}" as="n" hint-placeholder-count="9">
+              <div class="{{n.cls}}" style="position: absolute; left: {{n.x}}px; top: {{n.y}}px; width: {{n.w}}px; height: {{n.h}}px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; gap: 10px; border-radius: 10px; background: {{n.bg}}; border: 2px solid {{n.ring}}; box-shadow: inset 0 -3px 0 rgba(0,0,0,.4), 0 0 {{n.glow}}px {{n.ring}}">
+                <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 20px; color: {{n.runeC}}">{{n.rune}}</span>
+                <span style="display: flex; flex-direction: column; line-height: 1.3; min-width: 0">
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; font-weight: 600; color: {{n.textC}}">{{n.state}}</span>
+                  <span style="font-size: 11.5px; color: {{n.subC}}">{{n.sub}}</span>
+                </span>
+              </div>
+            </sc-for>
+            <div style="position: absolute; left: 0px; top: 10px; width: 220px; font-size: 12px; line-height: 20px; color: #a8a293"><span style="font-family: 'Cinzel', serif; letter-spacing: .1em; color: #d8cfbd">TERMINAL</span><br>merged · closed on GitHub · discarded</div>
+            <div style="position: absolute; left: 0px; top: 370px; width: 230px; font-size: 12px; line-height: 22px; color: #a8a293">
+              <span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; background: #92bf7a"></span>path this task has taken</span>
+              <span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; background: #f0c05a"></span>gold: you decide here</span>
+              <span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; border: 1px solid #6a6f72"></span>not reached yet</span>
+            </div>
+            <div style="position: absolute; left: 300px; top: 552px; width: 200px; text-align: center; font-size: 12px; color: #7fa8d6"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif">ᛚ</span> Urd's Well · the roots</div>
+          </div>
+        </sc-if>
+        <sc-if value="{{treeClosed}}" hint-placeholder-val="{{ true }}">
         <div style="min-width: 760px">
           <div style="position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0">
             <div aria-hidden="true" style="position: absolute; left: 7%; right: 7%; top: 26px; height: 6px; border-radius: 3px; background: #3a3128; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -2px 0 rgba(0,0,0,.5)"></div>
@@ -92,6 +134,7 @@ textarea,input,select{font-family:inherit}
             </div>
           </div>
         </div>
+        </sc-if>
       </section>
 
       <sc-if value="{{isDecision}}" hint-placeholder-val="{{ false }}">
@@ -317,11 +360,53 @@ textarea,input,select{font-family:inherit}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"taskState":{"editor":"enum","options":["building","refinement_review","awaiting_decision","paused_budget","approved"],"default":"building"},"mergeBlocked":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"taskState":{"editor":"enum","options":["refinement_review","building","awaiting_decision","paused_budget","approved"],"default":"refinement_review"},"mergeBlocked":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1900}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { council: true, merge: false, stop: false }; }
+  constructor(p) { super(p); this.state = { council: true, merge: false, stop: false, st: null, tree: false }; }
+  tree(st) {
+    const GOLD = '#f0c05a';
+    const main = [
+      ['merged', 'ᛞ', 'the crown', '#92bf7a', 10], ['approved', 'ᛉ', 'awaits your merge', '#92bf7a', 90], ['reviewing', 'ᛏ', 'PR + Forseti', '#b5a7e0', 170],
+      ['building', 'ᚦ', 'Thor writes the code', '#e88b4b', 250], ['queued', 'ᛁ', 'waits for Thor', '#a8a293', 330],
+      ['refinement_review', 'ᚷ', 'your turn', GOLD, 410], ['refining', 'ᚨ', 'Saga refines', '#7cc0c8', 490]
+    ].map(([state, rune, sub, c, y]) => ({ state, rune, sub, c, x: 300, y, w: 200, h: 52 }));
+    const side = [
+      { state: 'awaiting_decision', rune: 'ᚾ', sub: 'fix cap · re_refine · stopped · failed · restart', c: GOLD, x: 640, y: 160, w: 230, h: 72 },
+      { state: 'paused_budget', rune: 'ᚠ', sub: 'raise or stop', c: GOLD, x: 540, y: 250, w: 150, h: 52 }
+    ];
+    const taken = new Set(st === 'refinement_review' ? ['refining'] : ['refining', 'refinement_review', 'queued', 'building', 'reviewing']);
+    const nodes = main.concat(side).map((n) => {
+      const cur = n.state === st;
+      const was = taken.has(n.state) && !cur;
+      const needs = ['refinement_review', 'awaiting_decision', 'paused_budget'].includes(n.state);
+      const ring = cur ? (needs ? GOLD : n.c) : was ? '#6f8f5f' : (needs ? '#5c4a24' : '#33383b');
+      return { ...n, ring, cls: cur ? 'pulse-soft' : '', glow: cur ? 18 : 0,
+        bg: cur ? (needs ? '#2a2414' : '#22262a') : '#1a1d1f',
+        runeC: cur ? ring : was ? '#92bf7a' : '#6a6f72', textC: cur ? '#f4efe3' : was ? '#c9d9bd' : '#a8a293',
+        sub: cur ? '◆ this task is here' : n.sub, subC: cur ? (needs ? '#f6d68c' : '#ece6d8') : '#9a9486' };
+    });
+    const centerY = { merged: 36, approved: 116, reviewing: 196, building: 276, queued: 356, refinement_review: 436, refining: 516 };
+    const topMain = st === 'approved' ? 'approved' : st === 'refinement_review' ? 'refinement_review' : 'reviewing';
+    const litTop = centerY[topMain];
+    const isAw = st === 'awaiting_decision', isPa = st === 'paused_budget';
+    const dim = '#3a3f42', green = '#92bf7a';
+    const lines = [
+      { x: 500, y: 195, w: 140, h: 2, c: isAw ? GOLD : dim, glow: isAw ? 8 : 0 },
+      { x: 500, y: 275, w: 40, h: 2, c: isPa ? GOLD : dim, glow: isPa ? 8 : 0 },
+      { x: 749, y: 232, w: 2, h: 284, c: isAw ? GOLD : dim, glow: 0 },
+      { x: 500, y: 355, w: 250, h: 2, c: isAw ? GOLD : dim, glow: 0 },
+      { x: 500, y: 515, w: 250, h: 2, c: isAw ? GOLD : dim, glow: 0 }
+    ];
+    return { treeNodes: nodes, treeLines: lines, litTop, litH: 516 - litTop, returnLabel: isAw ? '#f6d68c' : '#9a9486', green };
+  }
   renderVals() {
-    const st = this.props.taskState ?? 'building';
+    const st = this.state.st ?? this.props.taskState ?? 'refinement_review';
+    const stateTabs = ['refinement_review', 'building', 'paused_budget', 'awaiting_decision', 'approved'].map((s) => {
+      const on = s === st;
+      const needsYou = ['refinement_review', 'paused_budget', 'awaiting_decision'].includes(s);
+      return { label: s, pressed: on ? 'true' : 'false', pick: () => this.setState({ st: s, stop: false, merge: false }),
+        bg: on ? (needsYou ? '#f0c05a' : '#ece6d8') : 'transparent', fg: on ? '#1a1408' : '#c9c2b3', border: on ? 'transparent' : '#3a3f42' };
+    });
     const blocked = this.props.mergeBlocked ?? false;
     const GOLD = '#f0c05a';
     const defs = [
@@ -369,7 +454,10 @@ class Component extends DCLogic {
       ['You → Saga', 'ᛗ', '#ece6d8', 'Asked Saga', '#92bf7a', '54m']
     ].map(([who, rune, color, text, tone, ago]) => ({ who, rune, color, text, tone, ago }));
     return {
-      sideActive: 'well', badge, cost: { building: '$3.07', refinement_review: '$0.52', awaiting_decision: '$4.12', paused_budget: '$5.00', approved: '$3.06' }[st],
+      sideActive: 'well', badge, stateTabs, ...this.tree(st),
+      treeOpen: this.state.tree, treeClosed: !this.state.tree, treeExpanded: this.state.tree ? 'true' : 'false',
+      treeLabel: this.state.tree ? 'Fold the tree' : 'Show the whole tree', treeChevron: this.state.tree ? '▴' : '▾',
+      toggleTree: () => this.setState({ tree: !this.state.tree }), cost: { building: '$3.07', refinement_review: '$0.52', awaiting_decision: '$4.12', paused_budget: '$5.00', approved: '$3.06' }[st],
       nodes, trunkPct: Math.max(0, cur) * 14.3,
       fixRound, fixColor: fixActive ? '#e3a24b' : '#4b5053',
       branchColor: isDecision ? GOLD : '#3a3f42', branchBg: isDecision ? '#221d12' : 'transparent', branchFg: isDecision ? '#f6d68c' : '#6a6f72',
