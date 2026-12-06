@@ -49,6 +49,25 @@ describe('UsageHeader', () => {
     expect(title).toContain(`as of ${new Date('2026-11-30T11:59:00Z').toLocaleString()}`);
   });
 
+  it('labels the bar and shows a status chip per window: allowed, warning, rejected, none', async () => {
+    api.spend.mockResolvedValue(spend([
+      snap({ rateLimitType: 'five_hour', status: 'allowed_warning', utilization: 0.82, resetsAt: inSecs(3600) }),
+      snap({ rateLimitType: 'seven_day', status: 'rejected', utilization: 1, resetsAt: inSecs(86400 * 2) }),
+    ]));
+    const { unmount } = render(<UsageHeader />);
+    await screen.findAllByRole('meter');
+    expect(screen.getByText('Plan usage').querySelector('.usage-title-rune')?.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByRole('group', { name: 'Plan usage' })).toBeTruthy();
+    expect(screen.getByTestId('usage-five_hour').querySelector('.usage-chip')?.textContent).toBe('warning');
+    expect(screen.getByTestId('usage-seven_day').querySelector('.usage-chip')?.textContent).toBe('rejected');
+    unmount();
+    api.spend.mockResolvedValue(spend([snap({ rateLimitType: 'five_hour', status: 'allowed', utilization: 0.1, resetsAt: inSecs(600) })]));
+    render(<UsageHeader />);
+    await screen.findAllByRole('meter');
+    expect(screen.getByTestId('usage-five_hour').querySelector('.usage-chip')?.textContent).toBe('allowed');
+    expect(screen.getByTestId('usage-seven_day').querySelector('.usage-chip')).toBeNull();
+  });
+
   it('colours an allowed window as allowed', async () => {
     api.spend.mockResolvedValue(spend([snap({ rateLimitType: 'five_hour', utilization: 0.1, resetsAt: inSecs(600) })]));
     render(<UsageHeader />);

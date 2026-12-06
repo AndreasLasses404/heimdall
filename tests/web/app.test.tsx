@@ -79,6 +79,46 @@ describe('App navigation', () => {
     expect(toggle.classList.contains('council-toggle')).toBe(true);
   });
 
+  it('Brand_SubtitleIsADescriptionNotPartOfTheName', () => {
+    render(<App />);
+    const brand = screen.getByRole('link', { name: 'Heimdall' });
+    expect(document.getElementById(brand.getAttribute('aria-describedby')!)?.textContent).toBe('Warden of the Bifröst');
+  });
+
+  it('Nav_UrdsWellHasTheTaskBoardDescription', () => {
+    render(<App />);
+    const id = screen.getByRole('link', { name: "Urd's Well" }).getAttribute('aria-describedby');
+    expect(document.getElementById(id!)?.textContent).toBe('The task board');
+  });
+
+  it('Nav_RunesAreDecorativeAndColoured', () => {
+    render(<App />);
+    const sidebar = screen.getByRole('banner');
+    const runes = Array.from(sidebar.querySelectorAll('.nav-rune'));
+    expect(runes.map((r) => r.textContent)).toEqual(['ᛟ', 'ᛚ', 'ᚨ', 'ᚦ', 'ᛏ', 'ᛇ']);
+    expect(runes.map((r) => r.className.replace('nav-rune tone-', ''))).toEqual(['gold', 'well', 'saga', 'thor', 'forseti', 'muted']);
+    for (const el of [...runes, sidebar.querySelector('.brand-tile'), sidebar.querySelector('.rune-divider')]) expect(el?.getAttribute('aria-hidden')).toBe('true');
+    expect(sidebar.querySelector('.rune-divider')?.textContent).toBe('ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ');
+  });
+
+  it('Sidebar_FooterShowsTheHost', () => {
+    render(<App />);
+    const footer = screen.getByRole('banner').querySelector('.sidebar-footer');
+    expect(footer?.textContent).toBe(location.host);
+  });
+
+  it('Council_ToggleIsInsideTheTopBarAfterTheUsageHeader', () => {
+    render(<App />);
+    const toggle = screen.getByRole('button', { name: 'Council' });
+    const bar = toggle.closest('.topbar')!;
+    expect(bar).toBeTruthy();
+    expect(bar.closest('main')).toBeTruthy();
+    expect(bar.firstElementChild).toBe(screen.getByTestId('usage-header'));
+    expect(toggle.querySelector('.council-rune')?.getAttribute('aria-hidden')).toBe('true');
+    expect(toggle.getAttribute('aria-controls')).toBe('c');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('Brand_Rune_IsHiddenFromAssistiveTech', () => {
     render(<App />);
     expect(screen.getByRole('link', { name: 'Heimdall' })).toBeTruthy();

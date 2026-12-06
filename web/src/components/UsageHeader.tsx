@@ -3,6 +3,7 @@ import { api } from '../api.ts';
 import type { RateLimitSnapshot, SpendSummary } from '../api.ts';
 import { useEventStream } from '../ws.ts';
 import { utilizationPercent } from './RateLimit.tsx';
+import { Meter } from './ui.tsx';
 
 type HeaderWindow = 'five_hour' | 'seven_day';
 
@@ -97,7 +98,9 @@ function useNow(): number {
   return now;
 }
 
-/** The 5-hour and weekly claude.ai plan usage as two thin bars, shown at the top of every page. */
+const CHIP: Record<RateLimitSnapshot['status'], string> = { allowed: 'allowed', allowed_warning: 'warning', rejected: 'rejected' };
+
+/** The 5-hour and weekly claude.ai plan usage as two inset meters with status chips, shown at the left of the top bar. */
 export function UsageHeader() {
   const spend = useSpend();
   const now = useNow();
@@ -106,21 +109,19 @@ export function UsageHeader() {
   if (spend.auth === 'apiKey' && !WINDOWS.some((w) => pickWindow(limits, w.type))) return null;
   return (
     <div className="usage-header" role="group" aria-label="Plan usage">
+      <span className="usage-title"><span className="usage-title-rune" aria-hidden="true">ᚷ</span>Plan usage</span>
       {WINDOWS.map((w) => {
         const v = meterView(pickWindow(limits, w.type), now);
         return (
           <div key={w.type} className="usage-item" title={v.title} data-testid={`usage-${w.type}`}>
-            <div className="usage-line">
-              <span className="usage-label">{w.label}</span>
-              {v.status !== 'none' && <span className="usage-pct">{v.percent}%</span>}
-              {v.note && <span className="usage-note">{v.note}</span>}
-            </div>
-            <div
-              className={`usage-meter usage-meter--${v.status}`} data-status={v.status}
-              role="meter" aria-label={w.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={v.percent}
-            >
-              <div className="usage-fill" style={{ width: `${v.percent}%` }} />
-            </div>
+            <span className="usage-label">{w.label}</span>
+            <Meter
+              value={v.percent} className={`usage-meter usage-meter--${v.status}`} fillClassName="usage-fill"
+              data-status={v.status} aria-label={w.name}
+            />
+            {v.status !== 'none' && <span className="usage-pct">{v.percent}%</span>}
+            {v.note && <span className="usage-note">{v.note}</span>}
+            {v.status !== 'none' && <span className={`usage-chip usage-chip--${v.status}`}>{CHIP[v.status]}</span>}
           </div>
         );
       })}
