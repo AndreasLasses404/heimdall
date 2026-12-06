@@ -39,7 +39,9 @@
   --drawer-bg: #131517; --stream-bg: #0b0c0d; --stream-head: #15181a; --stream-line: #1d2022; --code-box: #15181a;
   --needs-bg: #221d12; --approve-bg: #182116; --approve-text: #cfe6c2; --warning-bg: #241d10; --warning-border: #8a6a2a; --warning-fg: #f0d29a;
   --blocked-bg: #2a1412; --blocked-border: #7a3530; --saga-bg: #1c2a2c; --saga-ink: #bfe3e7; --thor-bg: #2c1f16; --thor-ink: #f4c4a2; --thor-edge: #f4a874; --thor-btn-ink: #1e1006;
-  --bubble-saga-bg: #142022; --bubble-saga-border: #2f5459; --bubble-saga-rule: #25393c; --bubble-owner-bg: var(--tile);
+  --bubble-saga-bg: #142022; --bubble-saga-border: var(--saga-line); --bubble-saga-rule: #25393c; --bubble-owner-bg: var(--tile);
+  /* Saga page */
+  --saga-line: #2f5459; --saga-light: #a6dbe0; --saga-glow: rgba(124, 192, 200, .18); --amber-line: #7a6230;
   --timeline-line: #3a3128; --backdrop: rgba(5, 6, 7, .72); --dim-ink: #6a6f72;
   color-scheme: dark;
 }
@@ -54,6 +56,7 @@ main { min-width: 0; width: 100%; display: flex; flex-direction: column; }
 .page:has(.home) { max-width: 1280px; }
 .page:has(.urds-well) { max-width: none; }
 .page:has(.task-page) { max-width: 1280px; }
+.page:has(.saga-page) { max-width: 1180px; }
 .rune { font-family: var(--font-runic); }
 
 /* Sidebar navigation on the left; the page scrolls beside it. */
@@ -189,9 +192,6 @@ button.primary { background: var(--gold); border-color: var(--gold-light); color
 button.primary:hover:not(:disabled) { filter: brightness(1.08); }
 button.danger { background: var(--danger-bg); border-color: var(--danger); color: var(--danger-fg); font-weight: 600; }
 button.danger:hover:not(:disabled) { border-color: var(--danger-border-hi); }
-.tabs { display: flex; gap: 4px; margin: 12px 0 8px; }
-.tabs button[aria-selected=true] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-.issues { list-style: none; padding: 0; max-height: 320px; overflow: auto; }
 .conversation { display: flex; flex-direction: column; gap: 14px; }
 .bubble-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .bubble-row.owner { align-self: flex-end; align-items: flex-end; max-width: 78%; }
@@ -610,3 +610,59 @@ a.card-title:hover { color: var(--gold-light); text-decoration: underline; }
 .state-approved, .state-merged { color: var(--success); border-color: var(--success); }
 .state-chip.needs-fill { background: var(--needs-gold); border-color: var(--needs-gold); color: var(--gold-ink); }
 .rune-footer { text-align: center; font-family: var(--font-runic); letter-spacing: 10px; color: var(--line-strong); font-size: 14px; overflow: hidden; }
+
+/* Saga: new task */
+.saga-page { display: flex; flex-direction: column; gap: 22px; }
+.saga-hero { display: flex; align-items: center; gap: 16px; }
+.saga-hero h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .06em; color: var(--text); text-shadow: var(--text-shadow-heading); }
+.saga-hero p { margin: 2px 0 0; }
+.saga-tile {
+  width: 64px; height: 64px; flex: none; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--saga-line); box-shadow: var(--shadow-tile), 0 0 18px var(--saga-glow);
+  font-family: var(--font-runic); font-size: 34px; color: var(--agent-saga);
+}
+.saga-columns { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.saga-form { flex: 999 1 520px; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 18px; padding: 22px 24px; }
+.saga-form .panel-heading { margin: 0; }
+.saga-form > .error { margin: 0; }
+.saga-side { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.saga-side > .panel { margin: 0; }
+.saga-field { display: flex; flex-direction: column; gap: 6px; }
+.saga-field > label, .issue-list > legend { margin: 0; font-size: 12px; color: var(--muted-text); }
+.saga-field-note { color: var(--muted-dim); }
+.saga-field > select { width: 100%; max-width: 360px; min-height: 44px; padding: 0 12px; }
+.saga-field > select[data-missing] { border-color: var(--amber-line); }
+.saga-field > textarea { padding: 12px; line-height: 1.5; box-shadow: var(--shadow-inset); }
+/* Prompt / From issue: folder tabs; the selected one is raised. */
+.source-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.source-tabs > button {
+  min-height: 44px; padding: 0 18px; background: transparent; color: var(--muted-text); font-weight: 600;
+  border: 1px solid var(--line); border-bottom: none; border-radius: 6px 6px 0 0; box-shadow: none;
+}
+.source-tabs > button[aria-selected=true] { background: var(--current-bg); color: var(--text); }
+.issue-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: none; min-width: 0; max-height: 360px; overflow: auto; }
+.issue-list > legend { margin-bottom: 8px; padding: 0; }
+.issue-list > .muted { margin: 0; }
+.issue-option {
+  display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 6px;
+  background: var(--card); border: 1px solid var(--line-soft); cursor: pointer;
+}
+.issue-option:hover, .issue-option:has(input:checked) { border-color: var(--saga-line); }
+.issue-option > input { margin-top: 3px; }
+.issue-text { flex: 1; min-width: 0; }
+.issue-title { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.issue-meta { font-size: 12px; color: var(--muted-dim); }
+.issue-num { font-family: var(--font-mono); }
+.saga-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+/* Start with Saga: the Saga teal instead of the default gold. */
+button.primary.saga-start { min-height: 48px; padding: 0 24px; font-size: 15px; background: var(--agent-saga); border-color: var(--saga-light); color: var(--ink-re-refine); }
+button.primary.saga-start:disabled { opacity: 1; background: var(--line-soft); border-color: var(--line-strong); color: var(--muted-dim); box-shadow: var(--shadow-button); }
+button.primary.saga-start:hover:not(:disabled) { border-color: var(--saga-light); }
+.saga-hint { font-size: 12px; color: var(--muted-dim); }
+.saga-gives { margin: 0; padding-left: 18px; line-height: 1.8; color: var(--text-soft); }
+.saga-note { margin: 12px 0 0; font-size: 12px; color: var(--muted-dim); }
+.weaving-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.weaving-item { display: block; padding: 10px 12px; border-radius: 6px; background: var(--card); border: 1px solid var(--saga-line); color: var(--text); text-decoration: none; }
+.weaving-item:hover { color: var(--text); border-color: var(--agent-saga); }
+.weaving-title { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.weaving-meta { font-family: var(--font-mono); font-size: 11px; color: var(--agent-saga); }
