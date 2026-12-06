@@ -944,6 +944,37 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(logs).toEqual([]);
   });
 
+  it('Send to Thor after a failed handoff records the issue, then Thor runs', async () => {
+    gh.failNext('createIssue', new Error('Resource not accessible by personal access token'));
+    fake.script('saga', ok('saga-1', reply()));
+    fake.script('thor', ok('thor-1', report));
+    const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+    await inState(t.id, 'refinement_review');
+    await orch.send(t.id, { type: 'handoff' });
+    await inState(t.id, 'awaiting_decision');
+
+    await orch.send(t.id, { type: 'owner_decision', choice: 'thor' });
+    await until(() => specs('thor').length === 1);
+    expect(callsOf('createIssue')).toHaveLength(2);
+    expect(task(t.id).issueNumber).toBeDefined();
+  });
+
+  it('Send to Thor fails again without queueing when the issue still cannot be recorded', async () => {
+    gh.failNext('createIssue', new Error('502 Bad Gateway'));
+    gh.failNext('createIssue', new Error('502 Bad Gateway'));
+    fake.script('saga', ok('saga-1', reply()));
+    const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+    await inState(t.id, 'refinement_review');
+    await orch.send(t.id, { type: 'handoff' });
+    await inState(t.id, 'awaiting_decision');
+
+    await orch.send(t.id, { type: 'owner_decision', choice: 'thor' });
+    await until(() => callsOf('createIssue').length === 2 && task(t.id).state === 'awaiting_decision');
+    expect(task(t.id).decisionDetail).toBe('GitHub: could not record the handoff: 502 Bad Gateway');
+    expect(task(t.id).queuePosition).toBeUndefined();
+    expect(specs('thor')).toHaveLength(0);
+  });
+
   it('owner_stop during push keeps the PR number, so discard closes the PR', async () => {
     let open!: () => void;
     const gate = new Promise<void>((res) => { open = res; });

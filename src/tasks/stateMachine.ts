@@ -128,7 +128,9 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         }
         const changes: Partial<Task> = { state: 'queued', fixRound: 0, ...cleared };
         if (event.notes) changes.ownerNotes = event.notes;
-        return to(changes, [{ kind: 'enqueue', front: true }]);
+        // A handoff whose issue failed to record left no issue; record it now, or Thor cannot run.
+        const record: Effect[] = task.issueNumber === undefined ? [{ kind: 'record_handoff' }] : [];
+        return to(changes, [...record, { kind: 'enqueue', front: true }]);
       }
       const parts: string[] = [];
       if (task.lastVerdict) parts.push(renderFindings(task.lastVerdict));

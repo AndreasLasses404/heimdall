@@ -190,12 +190,19 @@ describe('transition table', () => {
   });
 
   it('awaiting_decision + owner_decision thor → queued', () => {
-    const t = base('awaiting_decision', { decisionReason: 'fix_cap_reached', fixRound: 2, refined });
+    const t = base('awaiting_decision', { decisionReason: 'fix_cap_reached', fixRound: 2, refined, issueNumber: 7 });
     const r = run(t, { type: 'owner_decision', choice: 'thor', notes: 'try again' });
     expect(r.task.state).toBe('queued');
     expect(r.task.fixRound).toBe(0);
     expect(r.task.ownerNotes).toBe('try again');
     expect(r.effects).toEqual([{ kind: 'enqueue', front: true }]);
+  });
+
+  it('awaiting_decision + owner_decision thor without an issue records the handoff before queueing', () => {
+    const t = base('awaiting_decision', { decisionReason: 'error', refined });
+    const r = run(t, { type: 'owner_decision', choice: 'thor' });
+    expect(r.task.state).toBe('queued');
+    expect(r.effects).toEqual([{ kind: 'record_handoff' }, { kind: 'enqueue', front: true }]);
   });
 
   it('awaiting_decision + owner_decision thor without a refined task is rejected', () => {
