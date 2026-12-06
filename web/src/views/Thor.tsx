@@ -1,5 +1,6 @@
 import { LiveRun } from '../components/LiveRun.tsx';
 import { QueueList } from '../components/QueueList.tsx';
+import { PageTitle, PanelHeading, RepoTag, RunningDot, StateBadge, StonePanel } from '../components/ui.tsx';
 import { newestFirst, queueOf, taskLabel } from '../tasks.ts';
 import { useTasks } from '../useTasks.ts';
 import { api } from '../api.ts';
@@ -14,31 +15,52 @@ export function Thor() {
   const building = tasks.filter((t) => t.state === 'building');
   const recent = newestFirst(tasks).flatMap((t) => (t.lastReport ? [{ t, r: t.lastReport }] : []));
   return (
-    <div>
+    <div className="agent-page">
       {error && <p className="error">{error}</p>}
-      <section className="panel">
-        <h3>At the forge</h3>
-        {building.length === 0 && <p className="muted">Thor is idle.</p>}
-        {building.map((t) => <LiveRun key={t.id} task={t} agent="thor" apiEquivalent={apiEquivalent} />)}
+      <PageTitle rune="ᚦ" tone="thor" title="Thor" tagline="Writes the code, opens the PR and reports back. Up to 3 helpers at his side." />
+
+      <section className="forge" aria-labelledby="thor-forge">
+        <div className="panel-head">
+          <PanelHeading id="thor-forge" rune="ᛋ" runeClassName="tone-thor">At the forge</PanelHeading>
+          {building.length > 0 && <RunningDot />}
+        </div>
+        {building.length === 0 && (
+          <div className="forge-idle stone">
+            <span className="forge-idle-rune" aria-hidden="true">ᚦ</span>
+            <p>Thor is idle.</p>
+          </div>
+        )}
+        <div className="forge-runs">
+          {building.map((t) => <LiveRun key={t.id} task={t} agent="thor" apiEquivalent={apiEquivalent} />)}
+        </div>
       </section>
-      <section className="panel">
-        <h3>Queue</h3>
-        <QueueList queue={queueOf(tasks)} onChanged={refresh} onError={setError} />
-      </section>
-      <section className="panel">
-        <h3>Recent work</h3>
-        {recent.length === 0 && <p className="muted">Thor has not finished any work yet.</p>}
-        {recent.map(({ t, r }) => {
-          return (
-            <div key={t.id} className="item">
-              <a href={`#/task/${t.id}`}>{taskLabel(t)}</a> <span className="badge">{t.state}</span>{' '}
-              <span className={`badge ${r.testsPassed ? 'ok' : 'sev-blocker'}`}>{r.testsPassed ? 'tests passed' : 'tests failed'}</span>{' '}
-              <span className="muted">{r.filesChanged.length} {r.filesChanged.length === 1 ? 'file' : 'files'} changed</span>
-              <div>{r.summary}</div>
-            </div>
-          );
-        })}
-      </section>
+
+      <div className="agent-grid">
+        <StonePanel>
+          <PanelHeading rune="ᛁ" runeClassName="tone-muted">Queue</PanelHeading>
+          <QueueList queue={queueOf(tasks)} onChanged={refresh} onError={setError} />
+        </StonePanel>
+        <StonePanel>
+          <PanelHeading rune="ᛒ" runeClassName="tone-ok">Recent work</PanelHeading>
+          {recent.length === 0 && <p className="muted">Thor has not finished any work yet.</p>}
+          <div className="card-list">
+            {recent.map(({ t, r }) => (
+              <article key={t.id} className="work-card">
+                <span className="card-top">
+                  <a className="card-title" href={`#/task/${t.id}`}>{taskLabel(t)}</a>
+                  <span className={`tests-chip ${r.testsPassed ? 'tests-passed' : 'tests-failed'}`}>{r.testsPassed ? 'tests passed' : 'tests failed'}</span>
+                </span>
+                <span className="card-meta">
+                  <RepoTag>{t.repo}</RepoTag>
+                  <StateBadge>{t.state}</StateBadge>
+                  <span>{r.filesChanged.length} {r.filesChanged.length === 1 ? 'file' : 'files'} changed</span>
+                </span>
+                <p className="card-summary">{r.summary}</p>
+              </article>
+            ))}
+          </div>
+        </StonePanel>
+      </div>
     </div>
   );
 }

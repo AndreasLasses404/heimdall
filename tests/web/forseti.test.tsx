@@ -78,7 +78,7 @@ describe('Forseti page', () => {
     render(<Forseti />);
     const sec = (await screen.findByRole('heading', { name: 'Recent verdicts' })).closest('section')!;
     await within(sec).findByText('Needs work');
-    const items = sec.querySelectorAll('.item');
+    const items = sec.querySelectorAll('.verdict-card');
     expect(items[0]!.textContent).toContain('o/r#2');
     expect(items[1]!.textContent).toContain('o/r#1');
     expect(within(sec).getByText('2 major')).toBeTruthy();
@@ -107,7 +107,7 @@ describe('Forseti page', () => {
       const sec = (await screen.findByRole('heading', { name: 'Pull requests' })).closest('section')!;
       await within(sec).findByText(/Title 1/);
       expect(api.pulls).toHaveBeenCalledWith('o/r');
-      const items = Array.from(sec.querySelectorAll('.item')) as HTMLElement[];
+      const items = Array.from(sec.querySelectorAll('.pr-row')) as HTMLElement[];
       expect(items).toHaveLength(4);
       expect(within(items[0]!).getByText('draft')).toBeTruthy();
       expect(within(items[0]!).getByText('fork')).toBeTruthy();
@@ -155,4 +155,14 @@ describe('Forseti page', () => {
     const link = await screen.findByRole('link', { name: /o\/r#3 Fix it/ });
     expect(link.getAttribute('href')).toBe('#/review/rv1');
   });
+
+  it('has an h1 beside a decorative Forseti rune tile, and a labelled repo picker', async () => {
+    api.taskPage.mockResolvedValue({ items: [] });
+    const { container } = render(<Forseti />);
+    await screen.findByText('Nothing is in review.');
+    expect(screen.getByRole('heading', { level: 1, name: 'Forseti' })).toBeTruthy();
+    expect(container.querySelector('.page-tile')!.getAttribute('aria-hidden')).toBe('true');
+    expect((await screen.findByLabelText('Repo') as HTMLSelectElement).value).toBe('o/r');
+  });
 });
+

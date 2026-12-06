@@ -4,6 +4,9 @@ import type { StreamEvent, TaskWithSpend } from '../api.ts';
 import { mergeEvents, useEventStream } from '../ws.ts';
 import { StreamPane } from './StreamPane.tsx';
 import { taskLabel } from '../tasks.ts';
+import { MAX_FIX_ROUNDS } from '../../../src/tasks/types.ts';
+import { API_EQUIVALENT_HINT, money } from './CostBadge.tsx';
+import { RepoTag } from './ui.tsx';
 
 /** A task being worked on by one agent: link, state, and that agent's live output. */
 export function LiveRun({ task, agent, apiEquivalent = false }: { task: TaskWithSpend; agent: 'thor' | 'forseti'; apiEquivalent?: boolean }) {
@@ -19,10 +22,15 @@ export function LiveRun({ task, agent, apiEquivalent = false }: { task: TaskWith
     if (ev.taskId === id && ev.agent === agent) setEvents((cur) => mergeEvents(cur, [ev]));
   });
   return (
-    <div className="item">
-      <a href={`#/task/${id}`}>{taskLabel(task)}</a> <span className="badge">{task.state}</span>
-      {failed && <p className="muted">Output unavailable</p>}
+    <article className={`forge-run forge-run-${agent}`}>
+      <header className="forge-run-head">
+        <a className="forge-run-title" href={`#/task/${id}`}>{taskLabel(task)}</a>
+        <RepoTag>{task.repo}</RepoTag>
+        <span className="forge-run-state">{task.state}{task.fixRound > 0 ? ` · fix ${task.fixRound}/${MAX_FIX_ROUNDS}` : ''}</span>
+        <span className="forge-run-cost" title={apiEquivalent ? API_EQUIVALENT_HINT : undefined}>{money(task.spend, apiEquivalent)}</span>
+      </header>
+      {failed && <p className="muted forge-run-note">Output unavailable</p>}
       <StreamPane events={events} apiEquivalent={apiEquivalent} />
-    </div>
+    </article>
   );
 }

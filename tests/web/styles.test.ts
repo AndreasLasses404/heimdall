@@ -141,3 +141,17 @@ describe('task page styles', () => {
     expect(rule('.modal-backdrop')).toMatch(/inset:\s*0/);
   });
 });
+
+describe('Thor, Forseti and Review page styles', () => {
+  it('tints the run header per agent and lets the panels wrap in an auto-fit grid', () => {
+    expect(rule('.forge-run-head')).toMatch(/background:\s*var\(--thor-run-head\)/);
+    expect(css).toMatch(/\.forge-run-forseti \.forge-run-head\s*\{[^}]*var\(--forseti-run-head\)/);
+    expect(rule('.agent-grid')).toMatch(/repeat\(auto-fit,\s*minmax\(min\(360px,\s*100%\),\s*1fr\)\)/);
+  });
+
+  it('marks blocker and major findings with a coloured left edge', () => {
+    expect(css).toMatch(/\.finding-group-blocker \.finding-card\s*\{\s*border-left-color:\s*var\(--danger\)/);
+    expect(css).toMatch(/\.finding-group-major \.finding-card\s*\{\s*border-left-color:\s*var\(--warning\)/);
+  });
+});
+

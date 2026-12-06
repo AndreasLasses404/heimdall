@@ -3,6 +3,7 @@ import { api } from '../api.ts';
 import type { PullRequest, StreamEvent } from '../api.ts';
 import { mergeEvents, useEventStream } from '../ws.ts';
 import { StreamPane } from './StreamPane.tsx';
+import { DangerButton, PanelHeading, StonePanel } from './ui.tsx';
 
 const POLL_MS = 2000;
 
@@ -24,12 +25,14 @@ function ReviewRun({ id, onDone, apiEquivalent }: { id: string; onDone: () => vo
   }, [id, onDone]);
   const stop = () => api.stopReview(id).then(onDone).catch((e: Error) => setError(e.message));
   return (
-    <div className="item">
-      <a href={`#/review/${encodeURIComponent(id)}`}>Review running</a>{' '}
-      <button className="danger" onClick={stop}>Stop</button>
-      {error && <p className="muted">{error}</p>}
+    <article className="forge-run forge-run-forseti">
+      <header className="forge-run-head">
+        <a className="forge-run-title" href={`#/review/${encodeURIComponent(id)}`}>Review running</a>
+        <DangerButton className="forge-run-stop" onClick={stop}><span aria-hidden="true">■ </span>Stop</DangerButton>
+      </header>
+      {error && <p className="muted forge-run-note">{error}</p>}
       <StreamPane events={events} apiEquivalent={apiEquivalent} />
-    </div>
+    </article>
   );
 }
 
@@ -41,8 +44,8 @@ function ReviewBadge({ pr }: { pr: PullRequest }) {
     <>
       <a href={`#/review/${encodeURIComponent(r.id)}`} className={`badge ${r.verdict ? `verdict-${r.verdict.verdict}` : ''}`}>
         {r.verdict ? r.verdict.verdict : r.state}
-      </a>{' '}
-      {moved && <span className="badge needs" title="The PR head has changed since this review">head moved</span>}{' '}
+      </a>
+      {moved && <span className="badge head-moved" title="The PR head has changed since this review">head moved</span>}
     </>
   );
 }
@@ -72,33 +75,41 @@ export function PullRequests({ apiEquivalent = false }: { apiEquivalent?: boolea
   };
 
   return (
-    <section className="panel">
-      <h3>Pull requests</h3>
-      <p className="muted">Forseti reads the PR in a sandbox and keeps the verdict here. Nothing is posted to GitHub.</p>
-      <label>Repo{' '}
-        <select value={repo} onChange={(e) => setRepo(e.target.value)} aria-label="Repo">
+    <StonePanel className="pr-panel">
+      <div className="panel-head">
+        <PanelHeading rune="ᛈ" runeClassName="tone-forseti">Pull requests</PanelHeading>
+        <label className="pr-repo-label" htmlFor="pr-repo">Repo</label>
+        <select id="pr-repo" className="pr-repo" value={repo} onChange={(e) => setRepo(e.target.value)}>
           {repos.map((r) => <option key={r} value={r}>{r}</option>)}
         </select>
-      </label>
+      </div>
+      <p className="panel-note">Every open PR, whoever opened it. Forseti reads it in a sandbox and keeps the verdict here. Nothing is posted to GitHub.</p>
       {error && <p className="error">{error}</p>}
       {repos.length === 0 && <p className="muted">No repos are configured.</p>}
       {prs && prs.length === 0 && <p className="muted">No open pull requests.</p>}
       {runningId && <ReviewRun key={runningId} id={runningId} onDone={done} apiEquivalent={apiEquivalent} />}
-      {prs?.map((pr) => {
-        const owned = pr.taskId !== undefined || pr.heimdall === true;
-        return (
-          <div key={pr.number} className="item">
-            <a href={pr.url} target="_blank" rel="noreferrer">#{pr.number}</a> {pr.title}{' '}
-            <span className="muted">by {pr.author}</span>{' '}
-            {pr.draft && <span className="badge">draft</span>}{' '}
-            {pr.isFork && <span className="badge">fork</span>}{' '}
-            <ReviewBadge pr={pr} />
-            {pr.taskId ? <a href={`#/task/${pr.taskId}`}>Heimdall task</a>
-              : owned ? <span className="muted">Heimdall branch</span>
-              : <button disabled={runningId !== undefined} onClick={() => review(pr)}>Review</button>}
-          </div>
-        );
-      })}
-    </section>
+      <div className="pr-list">
+        {prs?.map((pr) => {
+          const owned = pr.taskId !== undefined || pr.heimdall === true;
+          return (
+            <div key={pr.number} className="pr-row">
+              <a className="pr-num" href={pr.url} target="_blank" rel="noreferrer">#{pr.number}</a>
+              <span className="pr-main">
+                <span className="pr-title">{pr.title}</span>
+                <span className="pr-author">by {pr.author}</span>
+              </span>
+              <span className="pr-badges">
+                {pr.draft && <span className="badge pr-draft">draft</span>}
+                {pr.isFork && <span className="badge pr-fork">fork</span>}
+                <ReviewBadge pr={pr} />
+              </span>
+              {pr.taskId ? <a className="pr-action" href={`#/task/${pr.taskId}`}>Heimdall task<span aria-hidden="true"> →</span></a>
+                : owned ? <span className="pr-action muted">Heimdall branch</span>
+                : <button type="button" className="pr-action pr-review" disabled={runningId !== undefined} onClick={() => review(pr)}><span aria-hidden="true">ᛏ </span>Review</button>}
+            </div>
+          );
+        })}
+      </div>
+    </StonePanel>
   );
 }

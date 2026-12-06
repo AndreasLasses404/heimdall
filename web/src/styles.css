@@ -40,6 +40,10 @@
   --needs-bg: #221d12; --approve-bg: #182116; --approve-text: #cfe6c2; --warning-bg: #241d10; --warning-border: #8a6a2a; --warning-fg: #f0d29a;
   --blocked-bg: #2a1412; --blocked-border: #7a3530; --saga-bg: #1c2a2c; --saga-ink: #bfe3e7; --thor-bg: #2c1f16; --thor-ink: #f4c4a2; --thor-edge: #f4a874; --thor-btn-ink: #1e1006;
   --bubble-saga-bg: #142022; --bubble-saga-border: #2f5459; --bubble-saga-rule: #25393c; --bubble-owner-bg: var(--tile);
+  /* Thor, Forseti and Review pages */
+  --thor-line: #5a3a24; --thor-run-line: #7a4a2a; --thor-run-head: #1a1613; --thor-run-rule: #3a2a1e; --thor-glow: rgba(232, 139, 75, .22);
+  --forseti-line: #4b4466; --forseti-run-head: #17151d; --forseti-run-rule: #2e2a3c; --forseti-btn-bg: #221e2e; --forseti-btn-ink: #ddd5f5;
+  --card-line: #2f3437; --finding-bg: #181a1c;
   --timeline-line: #3a3128; --backdrop: rgba(5, 6, 7, .72); --dim-ink: #6a6f72;
   color-scheme: dark;
 }
@@ -610,3 +614,101 @@ a.card-title:hover { color: var(--gold-light); text-decoration: underline; }
 .state-approved, .state-merged { color: var(--success); border-color: var(--success); }
 .state-chip.needs-fill { background: var(--needs-gold); border-color: var(--needs-gold); color: var(--gold-ink); }
 .rune-footer { text-align: center; font-family: var(--font-runic); letter-spacing: 10px; color: var(--line-strong); font-size: 14px; overflow: hidden; }
+
+/* Page titles: a rune tile beside the h1 (Thor, Forseti, Settings) */
+.page-title { display: flex; align-items: center; gap: 16px; }
+.page-title h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .06em; color: var(--text); text-shadow: var(--text-shadow-heading); }
+.page-title p { margin: 2px 0 0; }
+.page-tile {
+  width: 64px; height: 64px; flex: none; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-tile); font-family: var(--font-runic); font-size: 34px; color: var(--gold);
+}
+.tone-tile-thor { color: var(--agent-thor); border-color: var(--thor-line); box-shadow: var(--shadow-tile), 0 0 18px var(--thor-glow); }
+.tone-tile-forseti { color: var(--agent-forseti); border-color: var(--forseti-line); }
+.panel-heading-rune.tone-forseti { color: var(--agent-forseti); }
+.panel-heading-rune.tone-muted { color: var(--muted-text); }
+.panel-heading-rune.tone-ok { color: var(--ok); }
+.panel-note { margin: 0 0 12px; font-size: 12px; color: var(--muted-dim); }
+
+/* Thor and Forseti pages */
+.page:has(.agent-page) { max-width: 1240px; }
+.agent-page { display: flex; flex-direction: column; gap: 24px; }
+.agent-page > .error, .agent-page .panel { margin: 0; }
+.agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 20px; align-items: start; }
+.agent-grid > .panel { min-width: 0; }
+.forge-forseti .running-dot { background: var(--agent-forseti); }
+.forge-idle { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 32px; border: 1px dashed var(--line-strong); border-radius: 10px; color: var(--muted-text); text-align: center; }
+.forge-idle p { margin: 0; }
+.forge-idle-rune { font-family: var(--font-runic); font-size: 28px; color: var(--rune-dim); }
+.forge-runs { display: flex; flex-direction: column; gap: 14px; }
+/* A live run: a coloured header strip over the stream. */
+.forge-run { border: 1px solid var(--thor-run-line); border-radius: 10px; background: var(--stream-bg); overflow: hidden; }
+.forge-run-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; background: var(--thor-run-head); border-bottom: 1px solid var(--thor-run-rule); }
+.forge-run-forseti { border-color: var(--forseti-line); }
+.forge-run-forseti .forge-run-head { background: var(--forseti-run-head); border-bottom-color: var(--forseti-run-rule); }
+.forge-run-title { font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.forge-run-title:hover { color: var(--gold-light); text-decoration: underline; }
+.forge-run-state { padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; font-family: var(--font-mono); font-size: 11px; color: var(--agent-thor); }
+.forge-run-forseti .forge-run-state { color: var(--agent-forseti); }
+.forge-run-cost { margin-left: auto; font-family: var(--font-mono); font-size: 12px; color: var(--muted-text); }
+.forge-run-stop { margin-left: auto; min-height: 36px; }
+.forge-run-note { margin: 0; padding: 8px 16px 0; }
+.forge-run .stream-pane { border: 0; border-radius: 0; box-shadow: none; height: 320px; }
+/* Report, verdict and review cards */
+.card-list { display: flex; flex-direction: column; gap: 10px; }
+.work-card, .verdict-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 6px; background: var(--card); border: 1px solid var(--card-line); }
+.card-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card-title { font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.card-title:hover { color: var(--gold-light); text-decoration: underline; }
+.card-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted-dim); }
+.card-summary { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-soft); }
+.verdict-card .error { margin: 0; }
+.tests-chip { margin-left: auto; padding: 1px 7px; border-radius: 3px; font-size: 11px; font-weight: 600; }
+.tests-passed { background: var(--success); color: var(--ink-approve); }
+.tests-failed { background: var(--danger); color: var(--white); }
+.verdict-card .badge { font-family: var(--font-mono); font-size: 11px; }
+/* Pull requests */
+.pr-panel .panel-head { flex-wrap: wrap; }
+.pr-repo-label { margin: 0 0 0 auto; font-size: 12px; color: var(--muted-text); }
+.pr-repo { min-height: 40px; padding: 0 10px; max-width: 100%; }
+.pr-panel .forge-run { margin-bottom: 12px; }
+.pr-list { display: flex; flex-direction: column; gap: 8px; }
+.pr-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 6px; background: var(--card); border: 1px solid var(--card-line); }
+.pr-num { width: 34px; flex: none; font-family: var(--font-mono); color: var(--muted-text); }
+.pr-main { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; }
+.pr-title { font-weight: 500; overflow-wrap: anywhere; }
+.pr-author { font-size: 12px; color: var(--muted-dim); }
+.pr-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.pr-badges .badge { font-size: 11px; padding: 0 6px; }
+.pr-fork { border-color: var(--well); color: var(--well); }
+.badge.head-moved { border-color: var(--warning); color: var(--warning); }
+.badge.head-moved::before { content: "⚠ "; }
+.pr-action { min-height: 36px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 5px; font-size: 13px; }
+a.pr-action { border: 1px solid var(--line-strong); text-decoration: none; }
+button.pr-review { padding: 0 14px; background: var(--forseti-btn-bg); border-color: var(--agent-forseti); color: var(--forseti-btn-ink); font-weight: 600; }
+
+/* Standalone review */
+.page:has(.review-page) { max-width: 1240px; }
+.review-page { display: flex; flex-direction: column; gap: 22px; }
+.review-page > .error, .review-page .panel { margin: 0; }
+.review-crumb { margin: 0 0 6px; font-size: 12px; color: var(--muted-text); }
+.review-crumb a { color: var(--muted-text); }
+.review-head h1 { margin: 0 0 10px; font-size: 28px; font-weight: 700; letter-spacing: .03em; color: var(--text); text-shadow: var(--text-shadow-heading); overflow-wrap: anywhere; }
+.review-head > .error { margin: 10px 0 0; }
+.review-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.review-pr, .review-state { font-family: var(--font-mono); }
+.review-sha { color: var(--muted-dim); }
+.review-sha code { color: var(--text-soft); }
+.judgement .panel-heading { margin-bottom: 8px; }
+.judgement-summary { margin: 0; line-height: 1.55; color: var(--text-soft); }
+.judgement .muted { margin: 8px 0 0; }
+.finding-group { display: flex; flex-direction: column; gap: 10px; }
+.finding-group-head { display: flex; align-items: center; gap: 10px; margin: 0; font-family: var(--font-body); font-size: 13px; letter-spacing: .1em; color: var(--muted-text); }
+.finding-group-head .badge { font-family: var(--font-mono); letter-spacing: 0; }
+.finding-card { padding: 12px 16px; border-radius: 8px; background: var(--finding-bg); border: 1px solid var(--card-line); border-left: 4px solid var(--line-strong); }
+.finding-group-blocker .finding-card { border-left-color: var(--danger); }
+.finding-group-major .finding-card { border-left-color: var(--warning); }
+.finding-loc { font-size: 12px; color: var(--muted-text); }
+.finding-text { margin: 6px 0 4px; }
+.finding-fix { margin: 0; font-size: 13px; color: var(--muted-dim); }
+.review-stream .panel-heading { font-size: 14px; }
