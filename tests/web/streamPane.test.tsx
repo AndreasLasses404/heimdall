@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { StreamPane } from '../../web/src/components/StreamPane.tsx';
 import { API_EQUIVALENT_HINT } from '../../web/src/components/CostBadge.tsx';
@@ -58,9 +58,10 @@ describe('StreamPane', () => {
         ev('result', { total_cost_usd: 0.6, estimated: true }, 'r2'),
       ]} />);
       const lines = Array.from(container.querySelectorAll('.result')) as HTMLElement[];
-      expect(lines.map((l) => l.textContent)).toEqual(['done - 3 turns, $0.42', 'ended - ≈$0.60 (estimated)']);
-      expect(lines[0]!.getAttribute('title')).toBeNull();
-      expect(lines[1]!.getAttribute('title')).toBe('Run ended without a cost report; estimated from token usage');
+      // newest run first
+      expect(lines.map((l) => l.textContent)).toEqual(['ended - ≈$0.60 (estimated)', 'done - 3 turns, $0.42']);
+      expect(lines[1]!.getAttribute('title')).toBeNull();
+      expect(lines[0]!.getAttribute('title')).toBe('Run ended without a cost report; estimated from token usage');
       expect(container.textContent).not.toContain('API-equivalent');
     });
   });
@@ -81,13 +82,13 @@ describe('StreamPane', () => {
         ev('result', { total_cost_usd: 0.6, num_turns: 5 }, 'r2'),
       ]} />);
       const runs = screen.getAllByTestId('run');
-      expect(runs[0]!.tagName).toBe('DETAILS');
-      expect((runs[0] as HTMLDetailsElement).open).toBe(false);
-      const summary = runs[0]!.querySelector('summary')!;
+      expect(runs[0]!.tagName).not.toBe('DETAILS');
+      expect(runs[1]!.tagName).toBe('DETAILS');
+      expect((runs[1] as HTMLDetailsElement).open).toBe(false);
+      const summary = runs[1]!.querySelector('summary')!;
       expect(summary.textContent).toContain('thor');
       expect(summary.textContent).toContain('r1');
       expect(summary.textContent).toContain('done - 3 turns, $0.42');
-      expect(runs[1]!.tagName).not.toBe('DETAILS');
       expect(container.querySelectorAll('details.run-folded')).toHaveLength(1);
       expect(screen.getByText('second run work')).toBeTruthy();
     });
@@ -99,7 +100,34 @@ describe('StreamPane', () => {
       ]} />);
       expect(container.querySelectorAll('details.run-folded')).toHaveLength(0);
       expect(container.querySelectorAll('.running-dot')).toHaveLength(1);
-      expect(screen.getAllByTestId('run')[1]!.querySelector('.running-dot')).toBeTruthy();
+      expect(screen.getAllByTestId('run')[0]!.querySelector('.running-dot')).toBeTruthy();
+    });
+
+    it('lists runs newest first, with the live run on top and events in time order inside a run', () => {
+      render(<StreamPane events={[
+        ev('text', { text: 'a1' }, 'r1'), ev('result', { total_cost_usd: 0.1, num_turns: 1 }, 'r1'),
+        ev('text', { text: 'b1' }, 'r2'), ev('result', { total_cost_usd: 0.1, num_turns: 1 }, 'r2'),
+        ev('text', { text: 'c1' }, 'r3'), ev('text', { text: 'c2' }, 'r3'),
+      ]} />);
+      const runs = screen.getAllByTestId('run');
+      expect(runs.map((r) => r.querySelector('.run-title .muted')!.textContent)).toEqual(['r3', 'r2', 'r1']);
+      expect(runs[0]!.tagName).not.toBe('DETAILS');
+      expect(runs[0]!.querySelector('.running-dot')).toBeTruthy();
+      expect(runs[1]!.tagName).toBe('DETAILS');
+      expect(runs[2]!.tagName).toBe('DETAILS');
+      expect([...runs[0]!.querySelectorAll('[data-testid="text-block"]')].map((b) => b.textContent)).toEqual(['c1', 'c2']);
+    });
+
+    it('does not scroll the pane to the bottom', () => {
+      // jsdom has no layout: give elements a scrollHeight so the old auto-scroll effect would have moved scrollTop.
+      const spy = vi.spyOn(Element.prototype,'scrollHeight', 'get').mockReturnValue(1000);
+      try {
+        const { container, rerender } = render(<StreamPane events={[ev('text', { text: 'x' }, 'r1')]} />);
+        rerender(<StreamPane events={[ev('text', { text: 'x' }, 'r1'), ev('text', { text: 'y' }, 'r2')]} />);
+        expect((container.querySelector('.stream-pane') as HTMLElement).scrollTop).toBe(0);
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('shows no running dot once the last run has its result', () => {

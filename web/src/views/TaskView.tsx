@@ -134,7 +134,6 @@ export function TaskView({ id }: { id: string }) {
 
         <StonePanel className="saga-panel">
           <PanelHeading rune="ᚨ" runeClassName="tone-saga">Saga conversation</PanelHeading>
-          <Conversation entries={task.conversation} awaitingOwner={task.state === 'refinement_review'} />
           {task.state === 'refinement_review' && (
             <div className="reply-box">
               <label className="field-label" htmlFor={replyId}>Your reply to Saga</label>
@@ -155,6 +154,7 @@ export function TaskView({ id }: { id: string }) {
               </div>
             </div>
           )}
+          <Conversation entries={task.conversation} awaitingOwner={task.state === 'refinement_review'} />
         </StonePanel>
 
         <section className="live-stream" aria-label="Live stream">

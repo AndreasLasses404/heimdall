@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { StreamEvent } from '../../../src/tasks/taskStore.ts';
 import { API_EQUIVALENT_HINT, money } from './CostBadge.tsx';
@@ -89,30 +88,18 @@ function toItems(events: StreamEvent[], apiEquivalent: boolean): Item[] {
 }
 
 export function StreamPane({ events, apiEquivalent = false }: { events: StreamEvent[]; apiEquivalent?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   const runs: Array<{ runId: string; agent: string; events: StreamEvent[] }> = [];
   for (const e of events) {
     let g = runs.find((r) => r.runId === e.runId);
     if (!g) { g = { runId: e.runId, agent: e.agent, events: [] }; runs.push(g); }
     g.events.push(e);
   }
-  useEffect(() => {
-    const el = ref.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events]);
+  // Newest run first; 'last' (open run, RunningDot) still means the run that appeared last in events.
+  const shown = runs.map((r, i) => ({ r, last: i === runs.length - 1 })).reverse();
   return (
-    <div
-      className="stream-pane"
-      ref={ref}
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-      }}
-    >
+    <div className="stream-pane">
       {runs.length === 0 && <div className="muted">No output yet.</div>}
-      {runs.map((r, i) => {
-        const last = i === runs.length - 1;
+      {shown.map(({ r, last }) => {
         const result = r.events.findLast((e) => e.kind === 'result');
         const body = toItems(r.events, apiEquivalent).map((it) => (
           <div key={it.key} data-testid="event" className={`event${it.sub ? ' subagent' : ''}`}>

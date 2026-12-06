@@ -20,6 +20,13 @@ describe('Conversation', () => {
     expect(screen.getByText(/Refined task: Add widget/)).toBeTruthy();
   });
 
+  it('renders the newest message first', () => {
+    const entries = [owner('A'), saga({ findings: 'B', questions: [] }), owner('C'), saga({ findings: 'D', questions: [] })];
+    render(<Conversation entries={entries} awaitingOwner={false} />);
+    const bubbles = document.querySelectorAll('[data-testid="saga-msg"], [data-testid="owner-msg"]');
+    expect([...bubbles].map((b) => b.querySelector('.saga-summary, pre')!.textContent)).toEqual(['D', 'C', 'B', 'A']);
+  });
+
   it('puts a "You · time" and "Saga · time" meta line outside the message elements', () => {
     const ts = new Date(Date.now() - 5 * 60_000).toISOString();
     render(<Conversation entries={[{ role: 'owner', text: 'hi', ts }, { role: 'saga', ts, reply: { findings: 'f', questions: [] } }]} awaitingOwner={false} />);
@@ -110,7 +117,7 @@ describe('Conversation', () => {
       saga({ findings: 'Later.', questions: ['New question?'] }),
     ];
     render(<Conversation entries={entries} awaitingOwner />);
-    const [earlier, later] = screen.getAllByTestId('saga-msg');
+    const [later, earlier] = screen.getAllByTestId('saga-msg');
     expect(within(earlier!).getByText(/answered/i)).toBeTruthy();
     expect(earlier!.querySelector('ol')!.textContent).toBe('Old question?');
     expect(within(earlier!).queryByText('Needs your answer')).toBeNull();

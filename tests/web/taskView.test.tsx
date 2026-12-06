@@ -312,6 +312,33 @@ describe('TaskView', () => {
       expect((await screen.findByRole('button', { name: 'Hand to Thor' }) as HTMLButtonElement).disabled).toBe(false);
     });
 
+    it('puts the reply box in the Saga panel above the conversation, newest message first', async () => {
+      const conversation = [
+        { role: 'owner' as const, text: 'first ask', ts: 'now' }, sagaSaid(['Q?'], refined),
+        { role: 'owner' as const, text: 'my answer', ts: 'now' }, sagaSaid([], refined),
+      ];
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', refined, conversation }));
+      render(<TaskView id="t1" />);
+      const label = await screen.findByText('Your reply to Saga');
+      const heading = screen.getByText('Saga conversation');
+      const panel = heading.closest('.saga-panel')!;
+      const box = label.closest('.reply-box')!;
+      expect(panel.contains(box)).toBe(true);
+      const msgs = panel.querySelectorAll('[data-testid="saga-msg"], [data-testid="owner-msg"]');
+      expect(msgs).toHaveLength(4);
+      expect(heading.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(box.compareDocumentPosition(msgs[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(msgs[0]!.getAttribute('data-testid')).toBe('saga-msg');
+      expect(msgs[1]!.textContent).toBe('my answer');
+    });
+
+    it('renders no reply box outside refinement_review', async () => {
+      api.task.mockResolvedValue(detail({ state: 'building', refined }));
+      render(<TaskView id="t1" />);
+      await headerBadgeWord();
+      expect(screen.queryByText('Your reply to Saga')).toBeNull();
+    });
+
     it('Discard asks for confirmation, then discards the task', async () => {
       api.task.mockResolvedValue(detail({ state: 'refinement_review', refined }));
       render(<TaskView id="t1" />);
