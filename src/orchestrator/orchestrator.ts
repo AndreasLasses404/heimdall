@@ -410,7 +410,7 @@ export class Orchestrator {
       }
       const check = this.budget.check();
       if (!check.ok) {
-        this.followUp(taskId, { type: 'budget_exceeded' });
+        this.followUp(taskId, { type: 'budget_exceeded', unstartedPrompt: prompt });
         return;
       }
       const stream = this.runStream(taskId, agent);

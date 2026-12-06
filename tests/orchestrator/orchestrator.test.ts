@@ -433,6 +433,35 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(fake.specs).toHaveLength(0);
   });
 
+  it('a new task paused by the budget gives Saga the owner prompt once the budget is raised', async () => {
+    store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 20, ts: new Date().toISOString() });
+    const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+    await inState(t.id, 'paused_budget');
+
+    fake.script('saga', ok('saga-1', reply()));
+    budget.raiseDaily(6);
+    await orch.send(t.id, { type: 'budget_raised' });
+    await until(() => specs('saga').length === 1);
+    expect(specs('saga')[0].prompt).toContain('Add a verbose flag');
+  });
+
+  it('a handoff paused by the budget before Thor starts gives Thor the refined task once the budget is raised', async () => {
+    fake.script('saga', ok('saga-1', reply()));
+    const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+    await inState(t.id, 'refinement_review');
+    store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 20, ts: new Date().toISOString() });
+    await orch.send(t.id, { type: 'handoff' });
+    await inState(t.id, 'paused_budget');
+    expect(specs('thor')).toHaveLength(0);
+
+    fake.script('thor', ok('thor-1', report));
+    budget.raiseDaily(6);
+    await orch.send(t.id, { type: 'budget_raised' });
+    await until(() => specs('thor').length === 1);
+    expect(specs('thor')[0].prompt).not.toBe('Continue where you left off.');
+    expect(specs('thor')[0].prompt).toContain(task(t.id).refined!.title);
+  });
+
   describe('daily cap without a per-task cap', () => {
     const spendToday = (usd: number) => store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd, ts: new Date().toISOString() });
 

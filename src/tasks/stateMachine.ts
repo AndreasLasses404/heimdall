@@ -142,21 +142,23 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
 
     case 'budget_exceeded':
       if (s !== 'refining' && s !== 'building' && s !== 'reviewing') return bad();
-      return to({ state: 'paused_budget', pausedFrom: s });
+      return to({ state: 'paused_budget', pausedFrom: s, pausedPrompt: event.unstartedPrompt });
 
     case 'budget_raised': {
       if (s !== 'paused_budget' || !task.pausedFrom) return bad();
       const from = task.pausedFrom;
+      // A run stopped before it started has no session to continue: give it its own prompt again.
+      const prompt = task.pausedPrompt ?? CONTINUE_PROMPT;
       const effect: Effect =
-        from === 'refining' ? { kind: 'run_saga', prompt: CONTINUE_PROMPT }
-        : from === 'building' ? { kind: 'run_thor', prompt: CONTINUE_PROMPT }
+        from === 'refining' ? { kind: 'run_saga', prompt }
+        : from === 'building' ? { kind: 'run_thor', prompt }
         : { kind: 'run_forseti' };
-      return { task: { ...without(task, 'pausedFrom'), state: from, updatedAt: now() }, effects: [effect] };
+      return { task: { ...without(task, 'pausedFrom', 'pausedPrompt'), state: from, updatedAt: now() }, effects: [effect] };
     }
 
     case 'owner_stop':
       if (s === 'paused_budget') {
-        return decide('stopped', [{ kind: 'release_thor' }], { pausedFrom: undefined });
+        return decide('stopped', [{ kind: 'release_thor' }], { pausedFrom: undefined, pausedPrompt: undefined });
       }
       if (RUNNING.includes(s)) return decide('stopped', [{ kind: 'abort_run' }, { kind: 'release_thor' }]);
       if (s === 'queued') return decide('stopped', [], { queuePosition: undefined });

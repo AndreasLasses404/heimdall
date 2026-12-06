@@ -234,6 +234,17 @@ describe('transition table', () => {
     expect(r.task.state).toBe('building');
     expect(r.effects).toEqual([{ kind: 'run_thor', prompt: 'Continue where you left off.' }]);
   });
+  it('budget_exceeded before the run started keeps its prompt for the resume', () => {
+    const r = run(base('building'), { type: 'budget_exceeded', unstartedPrompt: 'Build the thing' });
+    expect(r.task.pausedFrom).toBe('building');
+    expect(r.task.pausedPrompt).toBe('Build the thing');
+  });
+  it('paused_budget + budget_raised resumes a run that never started with its own prompt', () => {
+    const r = run(base('paused_budget', { pausedFrom: 'building', pausedPrompt: 'Build the thing' }), { type: 'budget_raised' });
+    expect(r.task.state).toBe('building');
+    expect(r.task.pausedPrompt).toBeUndefined();
+    expect(r.effects).toEqual([{ kind: 'run_thor', prompt: 'Build the thing' }]);
+  });
   it('paused_budget + budget_raised → reviewing re-emits run_forseti', () => {
     const r = run(base('paused_budget', { pausedFrom: 'reviewing' }), { type: 'budget_raised' });
     expect(r.task.state).toBe('reviewing');
