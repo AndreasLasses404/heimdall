@@ -107,13 +107,14 @@ export function TaskView({ id }: { id: string }) {
           <NeedsYouPanel>
             <div className="needs-head">
               <span className="badge needs">needs you</span>
-              <PanelHeading>Budget paused</PanelHeading>
+              <PanelHeading>Daily cap reached</PanelHeading>
             </div>
-            {apiEquivalent && <p className="muted">On your subscription the caps count ≈ API-equivalent dollars: a usage brake, not a bill.</p>}
+            <p className="muted">Raising today's limit resumes every task the daily cap paused.</p>
+            {apiEquivalent && <p className="muted">On your subscription the cap counts ≈ API-equivalent dollars: a usage brake, not a bill.</p>}
             <div className="action-row">
-              <label className="inline-label" htmlFor={raiseId}>Raise by $</label>
+              <label className="inline-label" htmlFor={raiseId}>Raise today's limit by $</label>
               <input id={raiseId} className="needs-field raise-input" type="number" min="1" step="1" value={raise} onChange={(e) => setRaise(e.target.value)} />
-              <PrimaryButton disabled={!(Number(raise) > 0)} onClick={() => act(api.raiseBudget(id, Number(raise)))}>Raise</PrimaryButton>
+              <PrimaryButton disabled={!(Number(raise) > 0)} onClick={() => act(api.raiseDaily(Number(raise)))}>Raise</PrimaryButton>
               <StopButton state={task.state} onStop={() => act(api.stop(id))} />
             </div>
           </NeedsYouPanel>

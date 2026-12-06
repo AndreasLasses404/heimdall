@@ -56,7 +56,7 @@ describe('agent definitions', () => {
         thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
         forseti: { model: 'claude-opus-5-5', effort: 'xhigh', maxTurns: 60 },
       },
-      budgets: { taskUsd: 5, dailyUsd: 20 },
+      budgets: { dailyUsd: 20 },
       network: { defaultAllowedDomains: ['registry.npmjs.org'], perRepo: { 'acme/app': ['example.org'] } },
       git: { inheritNetworkEnv: false },
     };

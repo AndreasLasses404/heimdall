@@ -23,7 +23,7 @@ const config = (dir: string): HeimdallConfig => ({
     thor: { model: 'm', effort: 'high', maxTurns: 200 },
     forseti: { model: 'm', effort: 'high', maxTurns: 60 },
   },
-  budgets: { taskUsd: 5, dailyUsd: 20 },
+  budgets: { dailyUsd: 20 },
   network: { defaultAllowedDomains: [], perRepo: {} },
   git: { inheritNetworkEnv: false },
 });
@@ -40,14 +40,14 @@ describe('start', { timeout: 20_000 }, () => {
     const h = await start({ cfg, github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: () => {} });
     try {
       h.store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 3, ts: new Date().toISOString() });
-      expect(h.budget.check('t1').ok).toBe(true);
+      expect(h.budget.check().ok).toBe(true);
       const host = new URL(h.url).host;
       const put = await h.app.inject({
         method: 'PUT', url: '/api/settings', headers: { host },
-        payload: { agents: cfg.agents, budgets: { taskUsd: 5, dailyUsd: 2 }, network: cfg.network },
+        payload: { agents: cfg.agents, budgets: { dailyUsd: 2 }, network: cfg.network },
       });
       expect(put.statusCode).toBe(200);
-      expect(h.budget.check('t1')).toEqual({ ok: false, reason: 'daily_cap' });
+      expect(h.budget.check()).toEqual({ ok: false, reason: 'daily_cap' });
     } finally {
       await h.stop();
     }
@@ -157,7 +157,7 @@ describe('start', { timeout: 20_000 }, () => {
         thor: { model: 'm', effort: 'high', maxTurns: 200 },
         forseti: { model: 'm', effort: 'high', maxTurns: 60 },
       },
-      budgets: { taskUsd: 5, dailyUsd: 20 },
+      budgets: { dailyUsd: 20 },
       network: { defaultAllowedDomains: [], perRepo: {} },
       git: { inheritNetworkEnv: false },
     };

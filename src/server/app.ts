@@ -78,7 +78,7 @@ const cardListQuery = z.object({
 const settingsBody = z.object({
   auth: z.enum(AUTH_MODES).optional(), // omitted: keep the current mode
   agents: z.object({ saga: agent, thor: agent, forseti: agent }).strict(),
-  budgets: z.object({ taskUsd: z.number().positive(), dailyUsd: z.number().positive() }).strict(),
+  budgets: z.object({ dailyUsd: z.number().positive() }).strict(),
   network: z.object({
     defaultAllowedDomains: z.array(z.string()),
     perRepo: z.record(z.string(), z.array(z.string())),
@@ -273,11 +273,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>('/api/tasks/:id/merge', async (req) => {
     need(req.params.id);
     return orchestrator.merge(req.params.id);
-  });
-  app.post<{ Params: { id: string } }>('/api/tasks/:id/budget', async (req) => {
-    const b = parse(extraUsd, req.body);
-    need(req.params.id);
-    return orchestrator.raiseBudget(req.params.id, b.extraUsd);
   });
 
   app.get('/api/queue', async () =>

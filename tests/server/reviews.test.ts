@@ -38,7 +38,7 @@ describe('standalone PR review routes', () => {
     const db = openDb(join(dir, 'h.db'));
     store = new TaskStore(db);
     const cfg = {
-      home: dir, port: 4321, budgets: { taskUsd: 5, dailyUsd: 20 },
+      home: dir, port: 4321, budgets: { dailyUsd: 20 },
       agents: { forseti: { model: 'm', effort: 'high', maxTurns: 5 } }, network: { defaultAllowedDomains: [], perRepo: {} },
     } as unknown as HeimdallConfig;
     const workspaces = {

@@ -33,7 +33,7 @@ describe('cards api', () => {
     created = []; n = 0;
     const cfg = {
       home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription',
-      agents: {}, budgets: { taskUsd: 5, dailyUsd: 20 }, network: { defaultAllowedDomains: [], perRepo: {} },
+      agents: {}, budgets: { dailyUsd: 20 }, network: { defaultAllowedDomains: [], perRepo: {} },
     } as unknown as HeimdallConfig;
     const repos = staticRepos(['o/r', 'o/s']);
     cards = new CardStore(db, () => repos.list());

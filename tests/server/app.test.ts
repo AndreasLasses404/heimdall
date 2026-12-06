@@ -56,7 +56,7 @@ describe('http api', () => {
         thor: { model: 'm', effort: 'high', maxTurns: 200 },
         forseti: { model: 'm', effort: 'high', maxTurns: 60 },
       },
-      budgets: { taskUsd: 5, dailyUsd: 20 },
+      budgets: { dailyUsd: 20 },
       network: { defaultAllowedDomains: ['a.com'], perRepo: {} },
       git: { inheritNetworkEnv: false },
     };
@@ -67,7 +67,6 @@ describe('http api', () => {
         sent.push({ id, event });
         return store.get(id)!;
       },
-      raiseBudget: async (id: string) => store.get(id)!,
       mergePreview: async (id: string) => { previews.push(id); return { prNumber: 7, ok: true, method: 'squash', base: 'main' }; },
       merge: async (id: string) => {
         if (failWith) throw failWith;
@@ -148,21 +147,24 @@ describe('http api', () => {
     const r = await app.inject({ method: 'GET', url: '/api/settings', headers: HOST });
     expect(r.statusCode).toBe(200);
     expect(r.body).not.toContain('SECRET');
-    expect(r.json().budgets).toEqual({ taskUsd: 5, dailyUsd: 20 });
-    const body = { agents: cfg.agents, budgets: { taskUsd: 7, dailyUsd: 30 }, network: cfg.network, githubToken: 'ghp_NEW' };
+    expect(r.json().budgets).toEqual({ dailyUsd: 20 });
+    const body = { agents: cfg.agents, budgets: { dailyUsd: 30 }, network: cfg.network, githubToken: 'ghp_NEW' };
     const put = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: body });
     expect(put.statusCode).toBe(200);
     expect(put.body).not.toContain('ghp_');
-    expect(cfg.budgets.taskUsd).toBe(7);
+    expect(cfg.budgets.dailyUsd).toBe(30);
     expect(cfg.githubToken).toBe('ghp_NEW');
     expect(saved).toHaveLength(1);
-    const bad = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, budgets: { taskUsd: -1, dailyUsd: 1 } } });
+    const bad = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, budgets: { dailyUsd: -1 } } });
     expect(bad.statusCode).toBe(400);
+    // There is no per-task cap any more: an old client sending one is refused, not silently half-applied.
+    const legacy = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, budgets: { taskUsd: 5, dailyUsd: 30 } } });
+    expect(legacy.statusCode).toBe(400);
   });
 
   it('settings PUT keeps cfg.git (it is not part of the settings body)', async () => {
     cfg.git = { inheritNetworkEnv: true };
-    const body = { agents: cfg.agents, budgets: { taskUsd: 7, dailyUsd: 30 }, network: { defaultAllowedDomains: ['b.com'], perRepo: {} } };
+    const body = { agents: cfg.agents, budgets: { dailyUsd: 30 }, network: { defaultAllowedDomains: ['b.com'], perRepo: {} } };
     const put = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: body });
     expect(put.statusCode).toBe(200);
     expect(saved).toHaveLength(1);
@@ -230,13 +232,17 @@ describe('http api', () => {
     });
   });
 
-  it('budget rejects 0 and 101', async () => {
-    store.insert(mkTask('t1', 'paused_budget'));
+  it('raise-daily rejects 0 and 101', async () => {
     for (const extraUsd of [0, 101]) {
-      const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/budget', headers: HOST, payload: { extraUsd } });
+      const r = await app.inject({ method: 'POST', url: '/api/spend/raise-daily', headers: HOST, payload: { extraUsd } });
       expect(r.statusCode).toBe(400);
     }
-    expect((await app.inject({ method: 'POST', url: '/api/tasks/t1/budget', headers: HOST, payload: { extraUsd: 5 } })).statusCode).toBe(200);
+  });
+
+  it('has no per-task budget endpoint', async () => {
+    store.insert(mkTask('t1', 'paused_budget'));
+    const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/budget', headers: HOST, payload: { extraUsd: 5 } });
+    expect(r.statusCode).toBe(404);
   });
 
   it('raise-daily resumes paused tasks', async () => {
@@ -245,7 +251,7 @@ describe('http api', () => {
     const r = await app.inject({ method: 'POST', url: '/api/spend/raise-daily', headers: HOST, payload: { extraUsd: 5 } });
     expect(r.statusCode).toBe(200);
     expect(sent).toEqual([{ id: 'p1', event: { type: 'budget_raised' } }]);
-    expect(r.json().caps).toEqual({ taskUsd: 5, dailyUsd: 20 });
+    expect(r.json().caps).toEqual({ dailyUsd: 20 });
   });
 
   it('foreign Host header rejected with 403', async () => {

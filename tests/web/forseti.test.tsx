@@ -21,7 +21,7 @@ describe('Forseti page', () => {
     api.pulls.mockResolvedValue([]);
     api.reviews.mockResolvedValue([]);
     api.reviewStream.mockResolvedValue([]);
-    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'apiKey', rateLimits: [] });
+    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { dailyUsd: 20 }, auth: 'apiKey', rateLimits: [] });
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -41,7 +41,7 @@ describe('Forseti page', () => {
   });
 
   it('labels run costs as API-equivalent in subscription mode, in LiveRun and in a running PR review', async () => {
-    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimits: [] });
+    api.spend.mockResolvedValue({ todayUsd: 0, monthUsd: 0, caps: { dailyUsd: 20 }, auth: 'subscription', rateLimits: [] });
     const result = (taskId: string, agent: StreamEvent['agent']): StreamEvent =>
       ({ taskId, runId: `run-${taskId}`, agent, seq: 1, ts: 'x', kind: 'result', payload: { total_cost_usd: 0.42, num_turns: 3 } });
     api.taskPage.mockResolvedValue({ items: [mkTask('r1', { state: 'reviewing', issueNumber: 4 })] });

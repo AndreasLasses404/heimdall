@@ -132,15 +132,14 @@ export class PrReviews {
       const ts = this.iso();
       const review: PrReview = { id, repo, prNumber, title: pr.title, state: 'running', createdAt: ts, updatedAt: ts };
       this.reviews.insert(review);
-      const check = this.budget.reserve(id);
+      const check = this.budget.check();
       if (!check.ok) {
-        const cap = check.reason === 'daily_cap' ? 'daily' : 'per-review';
-        this.reviews.finishIfRunning(id, { state: 'failed', error: `Budget: the ${cap} cap is reached; no review was started` }, this.iso());
+        this.reviews.finishIfRunning(id, { state: 'failed', error: 'Budget: the daily cap is reached; no review was started' }, this.iso());
         return this.need(id);
       }
       const entry: Active = { stopRequested: false, job: Promise.resolve() };
       this.active.set(id, entry);
-      entry.job = this.execute(review, pr, check.maxBudgetUsd, check.release, entry).catch((e) => this.log(`review ${id}: ${message(e)}`))
+      entry.job = this.execute(review, pr, check.maxBudgetUsd, entry).catch((e) => this.log(`review ${id}: ${message(e)}`))
         .finally(() => { this.active.delete(id); });
       return review;
     } finally {
@@ -164,7 +163,7 @@ export class PrReviews {
 
   // ---- the run ----
 
-  private async execute(review: PrReview, pr: OpenPr, maxBudgetUsd: number, release: () => void, entry: Active): Promise<void> {
+  private async execute(review: PrReview, pr: OpenPr, maxBudgetUsd: number, entry: Active): Promise<void> {
     const { id, repo, prNumber } = review;
     let worktreePath: string | undefined;
     const interrupted = () => entry.stopRequested || this.shuttingDown;
@@ -202,8 +201,6 @@ export class PrReviews {
       this.log(`review ${id}: ${message(e)}`);
       result = { state: 'failed', error: message(e) };
     } finally {
-      // The run's cost is recorded by now (or the run never started): give the reserved budget back.
-      release();
       if (worktreePath) await this.workspaces.removePrWorktree(repo, worktreePath).catch((e) => this.log(`review ${id}: cleanup: ${message(e)}`));
       await this.workspaces.removePrScratch(id).catch(() => {});
       // A stop already marked the review stopped; finishIfRunning leaves that alone.

@@ -13,16 +13,36 @@ describe('Budget', () => {
 
   beforeEach(() => {
     store = new TaskStore(openDb(':memory:'));
-    budget = new Budget(store, { taskUsd: 5, dailyUsd: 20 }, () => NOW);
+    budget = new Budget(store, { dailyUsd: 20 }, () => NOW);
   });
 
   it('reads caps through a getter, so changed caps apply to the next check', () => {
-    let caps = { taskUsd: 5, dailyUsd: 20 };
+    let caps = { dailyUsd: 20 };
     const live = new Budget(store, () => caps, () => NOW);
     spend('t1', 3);
-    expect(live.check('t2')).toEqual({ ok: true, maxBudgetUsd: 5 });
-    caps = { taskUsd: 5, dailyUsd: 2 };
-    expect(live.check('t2')).toEqual({ ok: false, reason: 'daily_cap' });
+    expect(live.check()).toEqual({ ok: true, maxBudgetUsd: 17 });
+    caps = { dailyUsd: 2 };
+    expect(live.check()).toEqual({ ok: false, reason: 'daily_cap' });
+  });
+
+  it('check_FreshDay_GrantsTheWholeDailyCap', () => {
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
+  });
+
+  it('check_OneTaskSpentMoreThanTheOldPerTaskCap_StillGrantsTheDailyHeadroom', () => {
+    spend('t1', 12);
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 8 });
+  });
+
+  it('check_DailyCapExhausted_RefusesTheRun', () => {
+    spend('other', 20);
+    expect(budget.check()).toEqual({ ok: false, reason: 'daily_cap' });
+  });
+
+  it('check_CalledRepeatedly_GrantsTheSameHeadroomBecauseNothingIsReserved', () => {
+    spend('other', 17);
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 3 });
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 3 });
   });
 
   it('recordEstimate_ThenResumedSessionReports_OnlyChargesTheRemainder', () => {
@@ -33,47 +53,15 @@ describe('Budget', () => {
     // The resumed run's reported total covers r1, the aborted r2 and its own spend.
     budget.recordRun({ taskId: 't', runId: 'r3', agent: 'thor', sessionId: 's', totalCostUsd: 2.25 });
     expect(store.taskSpend('t')).toBeCloseTo(2.25);
-    expect(budget.check('t')).toEqual({ ok: true, maxBudgetUsd: expect.closeTo(2.75) });
-  });
-
-  it('fresh task gets min(task, daily)', () => {
-    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 5 });
-  });
-
-  it('daily cap binds', () => {
-    spend('other', 18);
-    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 2 });
-  });
-
-  it('exhausted daily cap blocks the run', () => {
-    spend('other', 20);
-    expect(budget.check('t1')).toEqual({ ok: false, reason: 'daily_cap' });
-  });
-
-  it('exhausted task cap blocks the run', () => {
-    spend('t1', 5);
-    expect(budget.check('t1')).toEqual({ ok: false, reason: 'task_cap' });
-  });
-
-  it('task_cap takes precedence when both are exhausted', () => {
-    spend('t1', 25);
-    expect(budget.check('t1')).toEqual({ ok: false, reason: 'task_cap' });
-  });
-
-  it('raiseTask lifts the task cap', () => {
-    spend('t1', 5);
-    budget.raiseTask('t1', 3);
-    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 3 });
-    budget.raiseTask('t1', 1);
-    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 4 });
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: expect.closeTo(17.75) });
   });
 
   it('raiseDaily lifts today only', () => {
     spend('other', 20);
     budget.raiseDaily(4);
-    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 4 });
-    const tomorrow = new Budget(store, { taskUsd: 5, dailyUsd: 20 }, () => new Date(2026, 10, 27, 9, 0, 0));
-    expect(tomorrow.check('t1')).toEqual({ ok: true, maxBudgetUsd: 5 });
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 4 });
+    const tomorrow = new Budget(store, { dailyUsd: 20 }, () => new Date(2026, 10, 27, 9, 0, 0));
+    expect(tomorrow.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
   });
 
   it('recordRun records the delta for a resumed session', () => {
@@ -92,63 +80,7 @@ describe('Budget', () => {
 
   it("yesterday's spend does not count", () => {
     spend('other', 19, new Date(2026, 10, 25, 23, 59, 0));
-    expect(budget.check('t1')).toEqual({ ok: true, maxBudgetUsd: 5 });
-  });
-
-  describe('reservations', () => {
-    const grant = (id: string) => {
-      const r = budget.reserve(id);
-      if (!r.ok) throw new Error(`refused: ${r.reason}`);
-      return r;
-    };
-
-    it('shares the daily headroom between open reservations, and a release gives it back', () => {
-      spend('other', 12);
-      const a = grant('A');
-      expect(a.maxBudgetUsd).toBe(5);
-      expect(grant('B').maxBudgetUsd).toBe(3);
-      expect(budget.reserve('C')).toEqual({ ok: false, reason: 'daily_cap' });
-      a.release();
-      expect(grant('C').maxBudgetUsd).toBe(5);
-    });
-
-    it('after release and recording, the next grant reflects only recorded spend', () => {
-      const a = grant('A');
-      expect(a.maxBudgetUsd).toBe(5);
-      budget.recordRun({ taskId: 'A', runId: 'r1', agent: 'thor', sessionId: 's', totalCostUsd: 2 });
-      a.release();
-      expect(grant('B')).toMatchObject({ maxBudgetUsd: 5 });
-      expect(budget.check('A')).toEqual({ ok: true, maxBudgetUsd: expect.closeTo(3) });
-      expect(budget.summary().todayUsd).toBeCloseTo(2);
-    });
-
-    it('two reservations for one task never exceed the task headroom; task_cap wins over daily_cap', () => {
-      spend('A', 1);
-      expect(grant('A').maxBudgetUsd).toBe(4);
-      expect(budget.reserve('A')).toEqual({ ok: false, reason: 'task_cap' });
-      spend('other', 20);
-      expect(budget.reserve('A')).toEqual({ ok: false, reason: 'task_cap' });
-    });
-
-    it('release is idempotent and unknown ids are ignored', () => {
-      spend('other', 10); // 10 of daily headroom left
-      const a = grant('A');
-      const b = grant('B');
-      expect([a.maxBudgetUsd, b.maxBudgetUsd]).toEqual([5, 5]);
-      a.release();
-      a.release();
-      budget.release('nope');
-      expect(grant('C').maxBudgetUsd).toBe(5); // b still holds its 5: a's was freed once, not twice
-      expect(budget.reserve('D')).toEqual({ ok: false, reason: 'daily_cap' });
-    });
-
-    it('check() previews without reserving', () => {
-      spend('other', 17);
-      expect(budget.check('A')).toEqual({ ok: true, maxBudgetUsd: 3 });
-      expect(budget.check('A')).toEqual({ ok: true, maxBudgetUsd: 3 });
-      grant('A');
-      expect(budget.check('B')).toEqual({ ok: false, reason: 'daily_cap' });
-    });
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
   });
 
   it('summary reports today and month-to-date', () => {

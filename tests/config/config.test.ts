@@ -28,12 +28,20 @@ describe('config', () => {
     expect(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'))).not.toHaveProperty('repos');
   });
 
+  it('loadConfig_LegacyPerTaskCap_IsIgnoredAndDroppedOnSave', () => {
+    writeCfg({ githubToken: 't', budgets: { taskUsd: 5, dailyUsd: 30 } });
+    const c = loadConfig(env);
+    expect(c.budgets).toEqual({ dailyUsd: 30 });
+    saveConfig(c);
+    expect(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).budgets).toEqual({ dailyUsd: 30 });
+  });
+
   it('loads defaults merged with file', () => {
     writeCfg({ githubToken: 't', repos: ['a/b'] });
     const c = loadConfig(env);
     expect(c.home).toBe(home);
     expect(c.port).toBe(4321);
-    expect(c.budgets).toEqual({ taskUsd: 5, dailyUsd: 20 });
+    expect(c.budgets).toEqual({ dailyUsd: 20 });
     for (const a of ['saga', 'thor', 'forseti'] as const) {
       expect(c.agents[a].model).toBe('claude-opus-5-5');
       expect(c.agents[a].effort).toBe('high');

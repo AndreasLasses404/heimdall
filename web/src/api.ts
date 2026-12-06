@@ -17,7 +17,7 @@ export type TaskWithSpend =Task & { spend: number; spendEstimated?: boolean };
 export type Transition = TransitionWithPayload;
 export type TaskDetail = TaskWithSpend & { transitions: Transition[]; auth: AuthMode };
 export type SpendSummary = {
-  todayUsd: number; monthUsd: number; caps: { taskUsd: number; dailyUsd: number };
+  todayUsd: number; monthUsd: number; caps: { dailyUsd: number };
   auth: AuthMode; rateLimits: RateLimitSnapshot[];
 };
 export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
@@ -64,7 +64,6 @@ export const api = {
   mergePreview: (id: string) => call<MergePreview>('GET', `/api/tasks/${enc(id)}/merge`),
   merge: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/merge`, {}),
   stop: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/stop`, {}),
-  raiseBudget: (id: string, extraUsd: number) => call<Task>('POST', `/api/tasks/${enc(id)}/budget`, { extraUsd }),
   queue: () => call<Task[]>('GET', '/api/queue'),
   reorder: (taskIds: string[]) => call<Task[]>('POST', '/api/queue/reorder', { taskIds }),
   spend: () => call<SpendSummary>('GET', '/api/spend'),

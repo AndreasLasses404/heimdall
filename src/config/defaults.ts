@@ -18,7 +18,7 @@ export const DEFAULT_AGENTS: Readonly<Record<AgentName, AgentSettings>> = {
   forseti: { model: DEFAULT_MODEL, effort: 'high', maxTurns: 60 },
 };
 
-export const DEFAULT_BUDGETS = { taskUsd: 5, dailyUsd: 20 } as const;
+export const DEFAULT_BUDGETS = { dailyUsd: 20 } as const;
 
 export const DEFAULT_ALLOWED_DOMAINS: readonly string[] = [
   'registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org',
