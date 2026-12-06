@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { StreamPane } from '../../web/src/components/StreamPane.tsx';
 import { API_EQUIVALENT_HINT } from '../../web/src/components/CostBadge.tsx';
@@ -58,9 +58,10 @@ describe('StreamPane', () => {
         ev('result', { total_cost_usd: 0.6, estimated: true }, 'r2'),
       ]} />);
       const lines = Array.from(container.querySelectorAll('.result')) as HTMLElement[];
-      expect(lines.map((l) => l.textContent)).toEqual(['done - 3 turns, $0.42', 'ended - ≈$0.60 (estimated)']);
-      expect(lines[0]!.getAttribute('title')).toBeNull();
-      expect(lines[1]!.getAttribute('title')).toBe('Run ended without a cost report; estimated from token usage');
+      // newest run first
+      expect(lines.map((l) => l.textContent)).toEqual(['ended - ≈$0.60 (estimated)', 'done - 3 turns, $0.42']);
+      expect(lines[1]!.getAttribute('title')).toBeNull();
+      expect(lines[0]!.getAttribute('title')).toBe('Run ended without a cost report; estimated from token usage');
       expect(container.textContent).not.toContain('API-equivalent');
     });
   });
@@ -118,8 +119,15 @@ describe('StreamPane', () => {
     });
 
     it('does not scroll the pane to the bottom', () => {
-      const { container } = render(<StreamPane events={[ev('text', { text: 'x' }, 'r1'), ev('text', { text: 'y' }, 'r2')]} />);
-      expect((container.querySelector('.stream-pane') as HTMLElement).scrollTop).toBe(0);
+      // jsdom has no layout: give elements a scrollHeight so the old auto-scroll effect would have moved scrollTop.
+      const spy = vi.spyOn(Element.prototype,'scrollHeight', 'get').mockReturnValue(1000);
+      try {
+        const { container, rerender } = render(<StreamPane events={[ev('text', { text: 'x' }, 'r1')]} />);
+        rerender(<StreamPane events={[ev('text', { text: 'x' }, 'r1'), ev('text', { text: 'y' }, 'r2')]} />);
+        expect((container.querySelector('.stream-pane') as HTMLElement).scrollTop).toBe(0);
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('shows no running dot once the last run has its result', () => {
