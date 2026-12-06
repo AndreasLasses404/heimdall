@@ -20,6 +20,17 @@ describe('Conversation', () => {
     expect(screen.getByText(/Refined task: Add widget/)).toBeTruthy();
   });
 
+  it('puts a "You · time" and "Saga · time" meta line outside the message elements', () => {
+    const ts = new Date(Date.now() - 5 * 60_000).toISOString();
+    render(<Conversation entries={[{ role: 'owner', text: 'hi', ts }, { role: 'saga', ts, reply: { findings: 'f', questions: [] } }]} awaitingOwner={false} />);
+    const owner = screen.getByTestId('owner-msg');
+    expect(owner.textContent).toBe('hi');
+    expect(owner.parentElement!.textContent).toContain('You · 5 min ago');
+    const saga = screen.getByTestId('saga-msg');
+    expect(saga.textContent).not.toContain('Saga · ');
+    expect(saga.parentElement!.textContent).toContain('Saga · 5 min ago');
+  });
+
   it('a Saga reply without a refined task says so instead of showing a draft (F2/F6)', () => {
     render(<Conversation entries={[saga({ findings: 'This duplicates #3.', questions: [] })]} awaitingOwner />);
     expect(screen.getByText('This duplicates #3.')).toBeTruthy();

@@ -9,6 +9,8 @@ import { useTasks } from '../useTasks.ts';
 const NAMES = { owner: 'You', saga: 'Saga', thor: 'Thor', forseti: 'Forseti', heimdall: 'Heimdall' } as const;
 const TERMINAL = new Set(['merged', 'closed', 'discarded']);
 
+const RUNES = { owner: 'ᛗ', saga: 'ᚨ', thor: 'ᚦ', forseti: 'ᛏ', heimdall: 'ᚺ' } as const;
+
 const Agent = ({ who }: { who: keyof typeof NAMES }) => <span className={`agent agent-${who}`}>{NAMES[who]}</span>;
 
 export function DialogueList({ entries }: { entries: DialogueEntry[] }) {
@@ -17,13 +19,16 @@ export function DialogueList({ entries }: { entries: DialogueEntry[] }) {
     <ol className="exchanges">
       {[...entries].reverse().map((e, i) => (
         <li key={i} className={`exchange${e.tone ? ` tone-${e.tone}` : ''}`}>
-          <div className="exchange-head">
-            <span><Agent who={e.from} />{e.to && <> <span aria-hidden="true">→</span> <span className="sr-only">to</span> <Agent who={e.to} /></>}</span>
-            <time className="muted" dateTime={e.ts} title={new Date(e.ts).toLocaleString()}>{relativeTime(e.ts)}</time>
+          <span className={`exchange-icon agent-${e.from}`} aria-hidden="true">{RUNES[e.from]}</span>
+          <div className="exchange-main">
+            <div className="exchange-head">
+              <span><Agent who={e.from} />{e.to && <> <span aria-hidden="true">→</span> <span className="sr-only">to</span> <Agent who={e.to} /></>}</span>
+              <time className="muted" dateTime={e.ts} title={new Date(e.ts).toLocaleString()}>{relativeTime(e.ts)}</time>
+            </div>
+            <div className="exchange-title">{e.title}</div>
+            {e.body && <p className="exchange-body">{e.body}</p>}
+            {e.items && e.items.length > 0 && <ul>{e.items.map((it, j) => <li key={j}>{it}</li>)}</ul>}
           </div>
-          <div className="exchange-title">{e.title}</div>
-          {e.body && <p className="exchange-body">{e.body}</p>}
-          {e.items && e.items.length > 0 && <ul>{e.items.map((it, j) => <li key={j}>{it}</li>)}</ul>}
         </li>
       ))}
     </ol>
@@ -64,7 +69,10 @@ function CouncilBody({ routeTaskId }: { routeTaskId?: string }) {
   return (
     <>
       {routeTaskId ? (
-        <p className="muted">{routed ? taskLabel(routed) : 'This task'}</p>
+        <div className="drawer-task">
+          <div className="drawer-task-label">{routed ? taskLabel(routed) : 'This task'}</div>
+          <div className="drawer-sub">Following this task · newest first</div>
+        </div>
       ) : (
         <label>Task
           <select value={taskId ?? ''} onChange={(e) => setPicked(e.target.value)} disabled={newest.length === 0}>
@@ -100,8 +108,9 @@ export function CouncilDrawer({ open, onClose, routeTaskId }: { open: boolean; o
     <>
       <aside id={COUNCIL_ID} className={`drawer${open ? ' open' : ''}`} aria-label="Council" inert={!open}>
         <div className="drawer-head">
-          <h2>Council</h2>
-          <button ref={closeRef} onClick={onClose} aria-label="Close council">Close</button>
+          <span className="drawer-rune" aria-hidden="true">ᛗ</span>
+          <h2>The Council</h2>
+          <button ref={closeRef} className="drawer-close" onClick={onClose} aria-label="Close council"><span aria-hidden="true">✕</span></button>
         </div>
         <div className="drawer-body">
           {open && <CouncilBody routeTaskId={routeTaskId} />}

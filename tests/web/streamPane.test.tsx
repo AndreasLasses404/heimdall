@@ -72,6 +72,56 @@ describe('StreamPane', () => {
     expect(row.className).toContain('blocked');
   });
 
+  describe('runs', () => {
+    it('folds a finished earlier run into a closed details with the agent, run id and result, and keeps the last run open', () => {
+      const { container } = render(<StreamPane events={[
+        ev('text', { text: 'first run work' }, 'r1'),
+        ev('result', { total_cost_usd: 0.42, num_turns: 3 }, 'r1'),
+        ev('text', { text: 'second run work' }, 'r2'),
+        ev('result', { total_cost_usd: 0.6, num_turns: 5 }, 'r2'),
+      ]} />);
+      const runs = screen.getAllByTestId('run');
+      expect(runs[0]!.tagName).toBe('DETAILS');
+      expect((runs[0] as HTMLDetailsElement).open).toBe(false);
+      const summary = runs[0]!.querySelector('summary')!;
+      expect(summary.textContent).toContain('thor');
+      expect(summary.textContent).toContain('r1');
+      expect(summary.textContent).toContain('done - 3 turns, $0.42');
+      expect(runs[1]!.tagName).not.toBe('DETAILS');
+      expect(container.querySelectorAll('details.run-folded')).toHaveLength(1);
+      expect(screen.getByText('second run work')).toBeTruthy();
+    });
+
+    it('does not fold an earlier run that never reported a result, and shows a running dot only on the live last run', () => {
+      const { container } = render(<StreamPane events={[
+        ev('text', { text: 'crashed' }, 'r1'),
+        ev('text', { text: 'working' }, 'r2'),
+      ]} />);
+      expect(container.querySelectorAll('details.run-folded')).toHaveLength(0);
+      expect(container.querySelectorAll('.running-dot')).toHaveLength(1);
+      expect(screen.getAllByTestId('run')[1]!.querySelector('.running-dot')).toBeTruthy();
+    });
+
+    it('shows no running dot once the last run has its result', () => {
+      const { container } = render(<StreamPane events={[ev('text', { text: 'x' }, 'r1'), ev('result', { total_cost_usd: 0.1, num_turns: 1 }, 'r1')]} />);
+      expect(container.querySelector('.running-dot')).toBeNull();
+    });
+
+    it('titles a run with the agent in its colour class and the run id', () => {
+      render(<StreamPane events={[ev('text', { text: 'x' }, 'r-9')]} />);
+      const title = screen.getByTestId('run').querySelector('.run-title')!;
+      expect(title.querySelector('.agent-thor')!.textContent).toBe('thor');
+      expect(title.textContent).toContain('r-9');
+    });
+
+    it('boxes tool calls in details and marks the helper chip', () => {
+      const { container } = render(<StreamPane events={[ev('tool_use', { name: 'Edit', input: { a: 1 } }), ev('tool_result', { content: 'ok' }), ev('thinking', { text: 'hm' })]} />);
+      expect(container.querySelector('details.tool')).toBeTruthy();
+      expect(container.querySelector('details.tool-result')).toBeTruthy();
+      expect(container.querySelector('details.thinking')).toBeTruthy();
+    });
+  });
+
   it('indents subagent events', () => {
     render(<StreamPane events={[ev('text', { text: 'main work' }), ev('text', { text: 'helper work', subagent: true })]} />);
     const sub = screen.getByText('helper work').closest('[data-testid="event"]')!;

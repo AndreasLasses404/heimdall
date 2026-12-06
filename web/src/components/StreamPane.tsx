@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { StreamEvent } from '../../../src/tasks/taskStore.ts';
 import { API_EQUIVALENT_HINT, money } from './CostBadge.tsx';
+import { RunningDot } from './ui.tsx';
 
 type Item = { key: string; sub: boolean; node: ReactNode };
 
@@ -14,6 +15,19 @@ const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined ? '' : 
 function summarize(input: unknown): string {
   const s = str(input).replace(/\s+/g, ' ');
   return s.length > 80 ? `${s.slice(0, 77)}...` : s;
+}
+
+/** The text and tooltip of a run's result line. */
+function resultOf(p: Record<string, unknown>, apiEquivalent: boolean): { text: string; title?: string } {
+  const total = Number(p.total_cost_usd ?? 0);
+  const label = apiEquivalent ? ' API-equivalent' : '';
+  if (p.estimated === true) {
+    return {
+      text: `ended - ${money(total, true)}${label} (estimated)`,
+      title: `Run ended without a cost report; estimated from token usage${apiEquivalent ? ` ${API_EQUIVALENT_HINT}` : ''}`,
+    };
+  }
+  return { text: `done - ${str(p.num_turns)} turns, ${money(total, apiEquivalent)}${label}`, title: apiEquivalent ? API_EQUIVALENT_HINT : undefined };
 }
 
 function toItems(events: StreamEvent[], apiEquivalent: boolean): Item[] {
@@ -64,22 +78,8 @@ function toItems(events: StreamEvent[], apiEquivalent: boolean): Item[] {
     } else if (e.kind === 'error') {
       items.push({ key, sub, node: <div className="blocked">error: {str(p.message ?? p.error ?? p)}</div> });
     } else if (e.kind === 'result') {
-      const total = Number(p.total_cost_usd ?? 0);
-      const label = apiEquivalent ? ' API-equivalent' : '';
-      items.push({
-        key, sub,
-        node: p.estimated === true
-          ? (
-            <div className="result" title={`Run ended without a cost report; estimated from token usage${apiEquivalent ? ` ${API_EQUIVALENT_HINT}` : ''}`}>
-              {`ended - ${money(total, true)}${label} (estimated)`}
-            </div>
-          )
-          : (
-            <div className="result" title={apiEquivalent ? API_EQUIVALENT_HINT : undefined}>
-              {`done - ${str(p.num_turns)} turns, ${money(total, apiEquivalent)}${label}`}
-            </div>
-          ),
-      });
+      const r = resultOf(p, apiEquivalent);
+      items.push({ key, sub, node: <div className="result" title={r.title}>{r.text}</div> });
     } else if (e.kind === 'state') {
       items.push({ key, sub, node: <div className="state">{str(p.message ?? p.state)}</div> });
     }
@@ -111,17 +111,35 @@ export function StreamPane({ events, apiEquivalent = false }: { events: StreamEv
       }}
     >
       {runs.length === 0 && <div className="muted">No output yet.</div>}
-      {runs.map((r) => (
-        <div className="run" key={r.runId} data-testid="run">
-          <div className="run-title">{r.agent} <span className="muted">{r.runId}</span></div>
-          {toItems(r.events, apiEquivalent).map((it) => (
-            <div key={it.key} data-testid="event" className={`event${it.sub ? ' subagent' : ''}`}>
-              {it.sub && <span className="label">helper</span>}
-              {it.node}
-            </div>
-          ))}
-        </div>
-      ))}
+      {runs.map((r, i) => {
+        const last = i === runs.length - 1;
+        const result = r.events.findLast((e) => e.kind === 'result');
+        const body = toItems(r.events, apiEquivalent).map((it) => (
+          <div key={it.key} data-testid="event" className={`event${it.sub ? ' subagent' : ''}`}>
+            {it.sub && <span className="label">helper</span>}
+            {it.node}
+          </div>
+        ));
+        const name = <span className={`run-agent agent-${r.agent}`}>{r.agent}</span>;
+        // A finished run that is not the latest one folds away behind its result line.
+        if (!last && result) {
+          return (
+            <details className="run run-folded" key={r.runId} data-testid="run">
+              <summary className="run-title">
+                {name} <span className="muted">{r.runId}</span>
+                <span className="run-summary-result muted">{' · '}{resultOf(payloadOf(result), apiEquivalent).text}</span>
+              </summary>
+              {body}
+            </details>
+          );
+        }
+        return (
+          <div className="run" key={r.runId} data-testid="run">
+            <div className="run-title">{name} <span className="muted">{r.runId}</span>{last && !result && <RunningDot />}</div>
+            {body}
+          </div>
+        );
+      })}
     </div>
   );
 }

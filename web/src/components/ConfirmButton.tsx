@@ -1,12 +1,33 @@
 import { useState } from 'react';
 
-/** A danger button that asks once more before calling onConfirm. */
-export function ConfirmButton({ label, confirmLabel, onConfirm }: { label: string; confirmLabel: string; onConfirm: () => void }) {
+/**
+ * A danger button that asks once more before calling onConfirm.
+ * With a `prompt` the second step is an inline question ("Stop Thor's run?") with Cancel and the confirm button;
+ * without one it is just the confirm button and Cancel. `className` styles the idle and the confirm button.
+ */
+export function ConfirmButton({ label, confirmLabel, onConfirm, prompt, className }: {
+  label: string; confirmLabel: string; onConfirm: () => void; prompt?: string; className?: string;
+}) {
   const [confirming, setConfirming] = useState(false);
-  if (!confirming) return <button className="danger" onClick={() => setConfirming(true)}>{label}</button>;
+  const cls = className ? `danger ${className}` : 'danger';
+  if (!confirming) return <button className={cls} onClick={() => setConfirming(true)}>{label}</button>;
+  const buttons = (
+    <>
+      <button onClick={() => setConfirming(false)}>Cancel</button>
+      <button className="danger solid" onClick={() => { setConfirming(false); onConfirm(); }}>{confirmLabel}</button>
+    </>
+  );
+  if (prompt) {
+    return (
+      <span className="confirm-inline" role="group" aria-label={prompt}>
+        <span className="confirm-prompt">{prompt}</span>
+        {buttons}
+      </span>
+    );
+  }
   return (
     <>
-      <button className="danger" onClick={() => { setConfirming(false); onConfirm(); }}>{confirmLabel}</button>
+      <button className={cls} onClick={() => { setConfirming(false); onConfirm(); }}>{confirmLabel}</button>
       <button onClick={() => setConfirming(false)}>Cancel</button>
     </>
   );
