@@ -81,13 +81,13 @@ describe('StreamPane', () => {
         ev('result', { total_cost_usd: 0.6, num_turns: 5 }, 'r2'),
       ]} />);
       const runs = screen.getAllByTestId('run');
-      expect(runs[0]!.tagName).toBe('DETAILS');
-      expect((runs[0] as HTMLDetailsElement).open).toBe(false);
-      const summary = runs[0]!.querySelector('summary')!;
+      expect(runs[0]!.tagName).not.toBe('DETAILS');
+      expect(runs[1]!.tagName).toBe('DETAILS');
+      expect((runs[1] as HTMLDetailsElement).open).toBe(false);
+      const summary = runs[1]!.querySelector('summary')!;
       expect(summary.textContent).toContain('thor');
       expect(summary.textContent).toContain('r1');
       expect(summary.textContent).toContain('done - 3 turns, $0.42');
-      expect(runs[1]!.tagName).not.toBe('DETAILS');
       expect(container.querySelectorAll('details.run-folded')).toHaveLength(1);
       expect(screen.getByText('second run work')).toBeTruthy();
     });
@@ -99,7 +99,27 @@ describe('StreamPane', () => {
       ]} />);
       expect(container.querySelectorAll('details.run-folded')).toHaveLength(0);
       expect(container.querySelectorAll('.running-dot')).toHaveLength(1);
-      expect(screen.getAllByTestId('run')[1]!.querySelector('.running-dot')).toBeTruthy();
+      expect(screen.getAllByTestId('run')[0]!.querySelector('.running-dot')).toBeTruthy();
+    });
+
+    it('lists runs newest first, with the live run on top and events in time order inside a run', () => {
+      render(<StreamPane events={[
+        ev('text', { text: 'a1' }, 'r1'), ev('result', { total_cost_usd: 0.1, num_turns: 1 }, 'r1'),
+        ev('text', { text: 'b1' }, 'r2'), ev('result', { total_cost_usd: 0.1, num_turns: 1 }, 'r2'),
+        ev('text', { text: 'c1' }, 'r3'), ev('text', { text: 'c2' }, 'r3'),
+      ]} />);
+      const runs = screen.getAllByTestId('run');
+      expect(runs.map((r) => r.querySelector('.run-title .muted')!.textContent)).toEqual(['r3', 'r2', 'r1']);
+      expect(runs[0]!.tagName).not.toBe('DETAILS');
+      expect(runs[0]!.querySelector('.running-dot')).toBeTruthy();
+      expect(runs[1]!.tagName).toBe('DETAILS');
+      expect(runs[2]!.tagName).toBe('DETAILS');
+      expect([...runs[0]!.querySelectorAll('[data-testid="text-block"]')].map((b) => b.textContent)).toEqual(['c1', 'c2']);
+    });
+
+    it('does not scroll the pane to the bottom', () => {
+      const { container } = render(<StreamPane events={[ev('text', { text: 'x' }, 'r1'), ev('text', { text: 'y' }, 'r2')]} />);
+      expect((container.querySelector('.stream-pane') as HTMLElement).scrollTop).toBe(0);
     });
 
     it('shows no running dot once the last run has its result', () => {

@@ -69,7 +69,8 @@ function SagaMessage({ reply, ts, last, answered, awaitingOwner }: {
 export function Conversation({ entries, awaitingOwner }: { entries: ConversationEntry[]; awaitingOwner: boolean }) {
   return (
     <div className="conversation">
-      {entries.map((e, i) =>
+      {/* Newest first: last/answered use the time-order index, only the rendering is reversed. */}
+      {entries.map((e, i) => ({ e, i })).reverse().map(({ e, i }) =>
         e.role === 'owner' ? (
           <div key={i} className="bubble-row owner">
             <div className="msg-meta">{meta('You', e.ts)}</div>
