@@ -11,8 +11,10 @@ export type ModalProps = {
   /** The id of the heading that names the dialog. */
   labelledBy?: string;
   describedBy?: string;
-  /** Escape asks for this. */
+  /** Escape asks for this, and so does a click on the backdrop when closeOnBackdrop is set. */
   onClose: () => void;
+  /** Close on a click that starts and ends on the backdrop (a drag out of a text field does not count). */
+  closeOnBackdrop?: boolean;
   /** Where focus goes when the modal closes. Defaults to whatever had focus when it opened. */
   returnFocus?: RefObject<HTMLElement | null>;
   className?: string;
@@ -24,8 +26,9 @@ export type ModalProps = {
  * and Shift+Tab inside, closes on Escape, and gives focus back when it goes away. A child with autoFocus keeps its focus;
  * otherwise the first control gets it.
  */
-export function Modal({ role = 'dialog', label, labelledBy, describedBy, onClose, returnFocus, className, children }: ModalProps) {
+export function Modal({ role = 'dialog', label, labelledBy, describedBy, onClose, closeOnBackdrop, returnFocus, className, children }: ModalProps) {
   const box = useRef<HTMLDivElement>(null);
+  const pressOnBackdrop = useRef(false);
   const close = useRef(onClose);
   close.current = onClose;
   // Read while rendering: a child's autoFocus runs before any effect and would hide what had focus before.
@@ -62,7 +65,14 @@ export function Modal({ role = 'dialog', label, labelledBy, describedBy, onClose
   }, []);
 
   return createPortal(
-    <div className="modal-backdrop">
+    <div className="modal-backdrop"
+      onMouseDown={(e) => { pressOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        // A click with no mousedown before it (keyboard, tests) counts as starting on the backdrop.
+        const started = pressOnBackdrop.current || e.detail === 0;
+        pressOnBackdrop.current = false;
+        if (closeOnBackdrop && started && e.target === e.currentTarget) onClose();
+      }}>
       <div ref={box} role={role} aria-modal="true" aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy}
         aria-describedby={describedBy} tabIndex={-1} className={`stone modal${className ? ` ${className}` : ''}`}>
         {children}

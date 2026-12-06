@@ -46,6 +46,17 @@ describe('Council drawer', () => {
     expect(await screen.findByText('No exchanges yet.')).toBeTruthy();
   });
 
+  it('is headed The Council with a hidden rune and says it follows the task on a task route', async () => {
+    location.hash = '#/task/t1';
+    api.taskPage.mockResolvedValue({ items: [mkTask('t1')] });
+    render(<App />);
+    fireEvent.click(toggle());
+    const drawer = screen.getByRole('complementary', { name: 'Council', hidden: true });
+    expect(drawer.querySelector('h2')!.textContent).toBe('The Council');
+    expect(drawer.querySelector('.drawer-rune')!.getAttribute('aria-hidden')).toBe('true');
+    expect(await screen.findByText('Following this task · newest first')).toBeTruthy();
+  });
+
   it('Esc closes it and returns focus to the toggle', () => {
     render(<App />);
     fireEvent.click(toggle());
@@ -132,6 +143,13 @@ describe('Council drawer', () => {
     expect(rows[2]!.textContent).toContain('form works');
     expect(rows[1]!.className).toContain('tone-warn');
     expect(rows[0]!.querySelector('.exchange-head')!.textContent).toMatch(/^You/);
+    // The sender's rune sits outside the head, hidden from assistive tech.
+    const icon = rows[2]!.querySelector('.exchange-icon')!;
+    expect(icon.getAttribute('aria-hidden')).toBe('true');
+    expect(icon.textContent).toBe('ᚨ');
+    expect(head.contains(icon)).toBe(false);
+    expect(rows[1]!.querySelector('.exchange-icon')!.textContent).toBe('ᛏ');
+    expect(rows[0]!.querySelector('.exchange-icon')!.textContent).toBe('ᛗ');
   });
 
   it('lists exchanges newest first without mutating the entries', async () => {

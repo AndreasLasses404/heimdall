@@ -122,3 +122,22 @@ describe('styles', () => {
     expect(MAX_FIX_ROUNDS).toBe(2);
   });
 });
+
+describe('task page styles', () => {
+  it('widens only the task page, and wraps its aside under the main column below 1000px', () => {
+    expect(rule('.page')).toContain('max-width: 960px');
+    expect(css).toMatch(/\.page:has\(\.task-page\)\s*\{\s*max-width:\s*1280px/);
+    expect(rule('.task-page')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+320px/);
+    expect(css).toMatch(/@media \(max-width: 1000px\)\s*\{\s*\.task-page\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  });
+
+  it('keeps task-page and dialog buttons at least 44px tall and stops the new animations for reduced motion', () => {
+    expect(rule('.task-page button, .merge-dialog button')).toMatch(/min-height:\s*44px/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.running-dot, \.needs-you/);
+  });
+
+  it('keeps the merge dialog above the page with a fixed backdrop', () => {
+    expect(rule('.modal-backdrop')).toMatch(/position:\s*fixed/);
+    expect(rule('.modal-backdrop')).toMatch(/inset:\s*0/);
+  });
+});

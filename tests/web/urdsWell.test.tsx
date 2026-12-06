@@ -164,7 +164,7 @@ describe('UrdsWell', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
       expect(api.merge).not.toHaveBeenCalled();
       fireEvent.click(within(taskCard('a2')).getByRole('button', { name: 'Merge' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirm merge' }));
       await waitFor(() => expect(api.merge).toHaveBeenCalledWith('a2'));
       await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
     });

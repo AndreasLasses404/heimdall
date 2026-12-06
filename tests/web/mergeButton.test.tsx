@@ -34,12 +34,12 @@ describe('MergeButton', () => {
     expect(dialog.textContent).toContain('main');
     expect(dialog.textContent).toContain('squash');
     expect(dialog.textContent).not.toMatch(/non-required checks/);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm merge' }));
   });
 
   it('merges only on Confirm, then reports the merge', async () => {
     const onMerged = await open(preview());
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm merge' }));
     await waitFor(() => expect(api.merge).toHaveBeenCalledWith('t1'));
     await waitFor(() => expect(onMerged).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -54,25 +54,6 @@ describe('MergeButton', () => {
     expect(screen.getByRole('button', { name: 'Merge' })).toBeTruthy();
   });
 
-  it('the confirm panel is a modal over a backdrop: focus stays inside and comes back to Merge', async () => {
-    await open(preview());
-    const dialog = screen.getByRole('alertdialog', { name: 'Confirm merge' });
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(dialog.closest('.modal-backdrop')).toBeTruthy();
-    const confirm = screen.getByRole('button', { name: 'Confirm' });
-    const cancel = screen.getByRole('button', { name: 'Cancel' });
-    // The PR link is first and Confirm last: Tab from Confirm wraps to the link and Shift+Tab goes back.
-    const prLink = screen.getByRole('link', { name: 'PR #12' });
-    fireEvent.keyDown(confirm, { key: 'Tab' });
-    expect(document.activeElement).toBe(prLink);
-    fireEvent.keyDown(prLink, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement).toBe(confirm);
-    const merge = screen.getByRole('button', { name: 'Merge' });
-    fireEvent.click(cancel);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Merge' })).toBe(merge);
-  });
-
   it('Escape closes the panel without a merge request', async () => {
     await open(preview());
     fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
@@ -80,16 +61,95 @@ describe('MergeButton', () => {
     expect(api.merge).not.toHaveBeenCalled();
   });
 
+  describe('modal dialog', () => {
+    it('is a modal alertdialog named by its heading, with the title, base ← head and a read-only method', async () => {
+      await open(preview());
+      const dialog = screen.getByRole('alertdialog', { name: 'Merge PR #12?' });
+      expect(dialog.getAttribute('aria-modal')).toBe('true');
+      expect(dialog.textContent).toContain('Add verbose flag');
+      expect(dialog.textContent).toContain('main ← heimdall/3-add-verbose-flag');
+      expect(dialog.textContent).toContain('squash');
+      expect(dialog.querySelector('input')).toBeNull();
+      expect(document.querySelector('.modal-backdrop')!.contains(dialog)).toBe(true);
+    });
+
+    it('is called "Merge this PR?" without a PR number', async () => {
+      await open(preview({ prNumber: undefined, url: undefined }));
+      expect(screen.getByRole('alertdialog', { name: 'Merge this PR?' })).toBeTruthy();
+    });
+
+    it('focuses Confirm merge on open when ok, otherwise Cancel', async () => {
+      await open(preview());
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm merge' }));
+      cleanup();
+      await open(preview({ ok: false, reason: 'conflicts' }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    });
+
+    it('a refusal shows only Cancel and the reason in a danger box', async () => {
+      await open(preview({ ok: false, reason: 'conflicts' }));
+      expect(screen.getByText('conflicts').className).toContain('danger');
+      expect(screen.getAllByRole('button').filter((b) => b.closest('[role=alertdialog]')).map((b) => b.textContent)).toEqual(['Cancel']);
+    });
+
+    it('shows the unstable-checks warning in a warning box', async () => {
+      await open(preview({ mergeableState: 'unstable' }));
+      expect(screen.getByRole('alert').className).toContain('warning');
+    });
+
+    it('Escape closes it without a merge and returns focus to Merge', async () => {
+      await open(preview());
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(api.merge).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Merge' }));
+    });
+
+    it('Cancel returns focus to Merge', async () => {
+      await open(preview());
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Merge' }));
+    });
+
+    it('a click on the backdrop closes it without a merge and returns focus to Merge', async () => {
+      await open(preview());
+      fireEvent.click(document.querySelector('.modal-backdrop')!);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(api.merge).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Merge' }));
+    });
+
+    it('a click inside the dialog does not close it', async () => {
+      await open(preview());
+      fireEvent.click(screen.getByRole('alertdialog'));
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+    });
+
+    it('Tab and Shift+Tab stay inside the dialog', async () => {
+      await open(preview());
+      const confirm = screen.getByRole('button', { name: 'Confirm merge' });
+      const link = screen.getByRole('link', { name: 'PR #12' });
+      confirm.focus();
+      fireEvent.keyDown(confirm, { key: 'Tab' });
+      expect(document.activeElement).toBe(link);
+      fireEvent.keyDown(link, { key: 'Tab', shiftKey: true });
+      expect(document.activeElement).toBe(confirm);
+      (document.body as HTMLElement).focus();
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      expect(screen.getByRole('alertdialog').contains(document.activeElement)).toBe(true);
+    });
+  });
+
   it('warns when the mergeable state is unstable', async () => {
     await open(preview({ mergeableState: 'unstable' }));
     expect(screen.getByRole('alertdialog').textContent).toMatch(/some non-required checks are failing or pending/);
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirm merge' })).toBeTruthy();
   });
 
   it('a refused preview shows the reason and no Confirm button', async () => {
     await open(preview({ ok: false, reason: "The PR's head moved since Forseti's review", mergeableState: 'blocked' }));
     expect(screen.getByRole('alertdialog').textContent).toContain("The PR's head moved since Forseti's review");
-    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirm merge' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.merge).not.toHaveBeenCalled();
   });
@@ -97,7 +157,7 @@ describe('MergeButton', () => {
   it('a refusal at merge time is shown and the task is not reported merged', async () => {
     const onMerged = await open(preview());
     api.merge.mockRejectedValue(new Error('GitHub is still checking mergeability; try again'));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm merge' }));
     await screen.findByText(/still checking mergeability/);
     expect(onMerged).not.toHaveBeenCalled();
   });
