@@ -8,6 +8,8 @@ block whose `renderVals()` holds the sample data. `{{name}}` holes and `<sc-for>
 tags are the design tool's templating (loops, conditionals, imported components); read them as such.
 `support.js` is the design tool's runtime and is not included, so the files do not render in a plain browser.
 Treat them as the visual spec: colours, fonts, spacing, layout and copy. The sample data is invented.
+Controls marked "Prototype" (such as the "view task as" state switcher on `Task.dc.html`) exist only to preview
+states in the design tool: don't build them.
 
 | File | Screen |
 |---|---|
@@ -15,7 +17,7 @@ Treat them as the visual spec: colours, fonts, spacing, layout and copy. The sam
 | `Topbar.dc.html` | Usage header component (5h / Week bars) |
 | `Main.dc.html` | Home |
 | `Well.dc.html` | Urd's Well |
-| `Task.dc.html` | Task detail |
+| `Task.dc.html` | Task detail, including the Yggdrasil lifecycle panel (folded track and the whole tree) |
 | `Saga.dc.html` | Saga: new task |
 | `Thor.dc.html` | Thor |
 | `Forseti.dc.html` | Forseti |
