@@ -31,8 +31,7 @@ export function needsYouReason(task: TaskWithSpend, spend?: SpendSummary): strin
     case 'awaiting_decision':
       return decisionSentence(task.decisionReason) ?? 'Waiting for your decision';
     case 'paused_budget':
-      if (!spend) return 'Paused: budget reached';
-      return task.spend >= spend.caps.taskUsd ? `Hit the ${usd(spend.caps.taskUsd)} task budget` : `Hit the ${usd(spend.caps.dailyUsd)} daily cap`;
+      return spend ? `Hit the ${usd(spend.caps.dailyUsd)} daily cap` : 'Paused: budget reached';
     default:
       return '';
   }

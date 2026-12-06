@@ -5,7 +5,7 @@ import { mkTask } from './helpers.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 
 const api = vi.hoisted(() => ({ taskPage: vi.fn(), stream: vi.fn(), reorder: vi.fn(), spend: vi.fn() }));
-const spendOf = (auth: 'subscription' | 'apiKey') => ({ todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth, rateLimits: [] });
+const spendOf = (auth: 'subscription' | 'apiKey') => ({ todayUsd: 0, monthUsd: 0, caps: { dailyUsd: 20 }, auth, rateLimits: [] });
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({ ...(await orig<typeof import('../../web/src/ws.ts')>()), useEventStream: () => {} }));
 const { Thor } = await import('../../web/src/views/Thor.tsx');

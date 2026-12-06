@@ -17,7 +17,7 @@ export type HeimdallConfig = {
   anthropicApiKey?: string;   // file only; env fallback resolved at use site
   // No repos list: Heimdall works on exactly the repos the fine-grained GitHub token can reach (see RepoRegistry).
   agents: Record<AgentName, AgentSettings>;
-  budgets: { taskUsd: number; dailyUsd: number };
+  budgets: { dailyUsd: number };
   network: { defaultAllowedDomains: string[]; perRepo: Record<string, string[]> };
   // Top level, not under network: PUT /api/settings replaces cfg.network wholesale. Edited in the file only.
   git: { inheritNetworkEnv: boolean };
@@ -36,7 +36,8 @@ const fileSchema = z.object({
   // Older config files list repos; the token decides now, so the key is accepted, ignored and dropped on the next save.
   repos: z.array(z.string()).optional(),
   agents: z.object({ saga: agent, thor: agent, forseti: agent }).partial().optional(),
-  budgets: z.object({ taskUsd: z.number().positive(), dailyUsd: z.number().positive() }).partial().optional(),
+  // Older config files have a per-task cap (taskUsd); it is accepted, ignored and dropped on the next save.
+  budgets: z.object({ dailyUsd: z.number().positive() }).partial().optional(),
   network: z.object({
     defaultAllowedDomains: z.array(z.string()),
     perRepo: z.record(z.string(), z.array(z.string())),

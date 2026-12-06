@@ -17,7 +17,7 @@ const { act } = await import('@testing-library/react');
 
 const inSeconds = (s: number) => Math.floor(Date.now() / 1000) + s;
 const spend = (over: Partial<SpendSummary> = {}): SpendSummary => ({
-  todayUsd: 1.25, monthUsd: 3.5, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimits: [], ...over,
+  todayUsd: 1.25, monthUsd: 3.5, caps: { dailyUsd: 20 }, auth: 'subscription', rateLimits: [], ...over,
 });
 const tasksOf = (items: TaskWithSpend[]) => api.taskPage.mockResolvedValue({ items });
 /** The h2 texts as assistive tech reads them: aria-hidden runes left out. */
@@ -195,7 +195,7 @@ describe('Home', () => {
       expect(panel('Needs you').classList.contains('needs-you')).toBe(true);
       expect(screen.getByTestId('needs-count').textContent).toBe('3');
       expect(needs.getByText('Forseti escalated: findings remain after 2 fix rounds')).toBeTruthy();
-      expect(needs.getByText('Hit the $5.00 task budget')).toBeTruthy();
+      expect(needs.getByText('Hit the $20.00 daily cap')).toBeTruthy();
       expect(needs.getAllByText('needs you')).toHaveLength(3);
       for (const [label, id, repo, state] of [['o/refine#1', 'r', 'o/refine', 'refinement_review'], ['o/decide#2', 'd', 'o/decide', 'awaiting_decision'], ['o/pause#3', 'p', 'o/pause', 'paused_budget']] as const) {
         const link = needs.getByText(label).closest('a')!;
@@ -208,7 +208,7 @@ describe('Home', () => {
 
     it('words the paused_budget reason by the cap that was hit, and falls back before spend loads', async () => {
       tasksOf([mkTask('p', { state: 'paused_budget', repo: 'o/pause', issueNumber: 3, spend: 1 })]);
-      api.spend.mockResolvedValue(spend({ caps: { taskUsd: 5, dailyUsd: 7.5 } }));
+      api.spend.mockResolvedValue(spend({ caps: { dailyUsd: 7.5 } }));
       render(<Home />);
       expect(await screen.findByText('Hit the $7.50 daily cap')).toBeTruthy();
       cleanup();

@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-li
 import type { TaskDetail } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({
-  mergePreview: vi.fn(), merge: vi.fn(), task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(), message: vi.fn(), handoff: vi.fn(),
+  mergePreview: vi.fn(), merge: vi.fn(), task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(), raiseDaily: vi.fn(), message: vi.fn(), handoff: vi.fn(),
 }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
@@ -252,7 +252,18 @@ describe('TaskView', () => {
     api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5, auth: 'subscription' }));
     render(<TaskView id="t1" />);
     expect(await screen.findByText('≈$5.00 API-equivalent')).toBeTruthy();
-    expect(screen.getByText(/caps count ≈ API-equivalent dollars/)).toBeTruthy();
+    expect(screen.getByText(/cap counts ≈ API-equivalent dollars/)).toBeTruthy();
+  });
+
+  it('raises today\'s limit from the budget panel, then reloads the task', async () => {
+    api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5 }));
+    api.raiseDaily.mockResolvedValue({});
+    render(<TaskView id="t1" />);
+    expect(await screen.findByText('Daily cap reached')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Raise today's limit by $"), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Raise' }));
+    await waitFor(() => expect(api.raiseDaily).toHaveBeenCalledWith(10));
+    await waitFor(() => expect(api.task).toHaveBeenCalledTimes(2));
   });
 
   it('does not call api.spend: the auth mode comes with the task', async () => {

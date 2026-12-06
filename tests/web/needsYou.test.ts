@@ -3,7 +3,7 @@ import type { SpendSummary } from '../../web/src/api.ts';
 import { DECISION_HEADINGS, decisionSentence, needsYouReason } from '../../web/src/needsYou.ts';
 import { mkTask } from './helpers.ts';
 
-const spend: SpendSummary = { todayUsd: 0, monthUsd: 0, caps: { taskUsd: 5, dailyUsd: 20 }, auth: 'subscription', rateLimits: [] };
+const spend: SpendSummary = { todayUsd: 0, monthUsd: 0, caps: { dailyUsd: 20 }, auth: 'subscription', rateLimits: [] };
 const refined = { title: 't', goal: '', context: '', acceptanceCriteria: [], outOfScope: [], notesForThor: '' };
 const saga = (questions: string[] | undefined, refinedTask?: typeof refined) =>
   ({ role: 'saga', ts: 't', reply: { findings: '', ...(questions ? { questions } : {}), ...(refinedTask ? { refinedTask } : {}) } }) as never;
@@ -66,14 +66,10 @@ describe('needsYouReason', () => {
   describe('paused_budget', () => {
     const paused = (taskSpend: number) => mkTask('a', { state: 'paused_budget', spend: taskSpend });
 
-    it('names the task budget when the task has spent its cap', () => {
-      expect(needsYouReason(paused(5), spend)).toBe('Hit the $5.00 task budget');
-      expect(needsYouReason(paused(6.5), spend)).toBe('Hit the $5.00 task budget');
-    });
-
-    it('names the daily cap otherwise', () => {
+    it('names the daily cap, however much the task itself has spent', () => {
       expect(needsYouReason(paused(4.99), spend)).toBe('Hit the $20.00 daily cap');
-      expect(needsYouReason(paused(0), { ...spend, caps: { taskUsd: 5, dailyUsd: 12.5 } })).toBe('Hit the $12.50 daily cap');
+      expect(needsYouReason(paused(50), spend)).toBe('Hit the $20.00 daily cap');
+      expect(needsYouReason(paused(0), { ...spend, caps: { dailyUsd: 12.5 } })).toBe('Hit the $12.50 daily cap');
     });
 
     it('is generic before spend has loaded', () => {

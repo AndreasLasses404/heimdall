@@ -39,7 +39,7 @@ describe('PrReviews', () => {
   let prSha: string;
   let prNumber: number;
   let seed: string;
-  let caps = { taskUsd: 5, dailyUsd: 20 };
+  let caps = { dailyUsd: 20 };
 
   const cfg = (): HeimdallConfig => ({
     home, port: 4321, githubToken: 'tok', auth: 'subscription',
@@ -62,7 +62,7 @@ describe('PrReviews', () => {
   const verdictOutcome = (cost = 0.4) => ({ status: 'success' as const, sessionId: 's1', totalCostUsd: cost, structured: VERDICT });
 
   beforeEach(async () => {
-    caps = { taskUsd: 5, dailyUsd: 20 };
+    caps = { dailyUsd: 20 };
     root = await mkdtemp(join(tmpdir(), 'heimdall-prr-'));
     home = join(root, 'home');
     bare = join(root, 'remote.git');
@@ -227,7 +227,7 @@ describe('PrReviews', () => {
     const a = await reviews.start({ repo: REPO, prNumber });
     expect(await settled(a.id)).toMatchObject({ state: 'failed', error: 'boom' });
 
-    caps = { taskUsd: 5, dailyUsd: 0.01 };
+    caps = { dailyUsd: 0.01 };
     store.recordCost({ taskId: 'x', runId: 'r', agent: 'thor', usd: 1, ts: new Date().toISOString() });
     const b = await reviews.start({ repo: REPO, prNumber });
     expect(b.state).toBe('failed');
@@ -242,20 +242,18 @@ describe('PrReviews', () => {
     expect(done.state).toBe('failed');
     expect(done.error).toBeTruthy();
     expect(runner.specs).toHaveLength(0);
-    // The failed review gave its reservation back: the next grant is the full headroom again.
-    expect(budget.check('next')).toEqual({ ok: true, maxBudgetUsd: 5 });
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
   });
 
-  it('holds its budget while running and gives it back when it ends', async () => {
+  it('is granted the daily headroom without holding it, and its recorded cost counts once it ends', async () => {
     runner.script('forseti', verdictOutcome(0.4), [], { hold: true });
     const r = await reviews.start({ repo: REPO, prNumber });
     await vi.waitFor(() => { if (runner.specs.length === 0) throw new Error('not started'); });
-    expect(runner.specs[0]!.options.maxBudgetUsd).toBe(5);
-    expect(budget.reserve('other')).toMatchObject({ ok: true, maxBudgetUsd: 5 });
+    expect(runner.specs[0]!.options.maxBudgetUsd).toBe(20);
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
     runner.release('forseti');
     await settled(r.id);
-    // Only the recorded 0.4 is subtracted now; the review's reservation is gone (the 'other' one stays open).
-    expect(budget.reserve('third')).toMatchObject({ ok: true, maxBudgetUsd: expect.closeTo(5) });
+    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: expect.closeTo(19.6) });
     expect(budget.summary().todayUsd).toBeCloseTo(0.4);
   });
 

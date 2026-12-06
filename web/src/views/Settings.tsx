@@ -116,9 +116,6 @@ export function Settings() {
       </SettingGroup>
       <SettingGroup id="budgets" title="Budgets (USD)" help={HELP.budgets}>
         <div className="budget-fields">
-          <Setting id="taskUsd" title="Per task" help={HELP.taskUsd}>
-            {(c) => <input {...c} type="number" min="0" step="0.5" value={s.budgets.taskUsd} onChange={(e) => setS({ ...s, budgets: { ...s.budgets, taskUsd: Number(e.target.value) } })} />}
-          </Setting>
           <Setting id="dailyUsd" title="Per day" help={HELP.dailyUsd}>
             {(c) => <input {...c} type="number" min="0" step="0.5" value={s.budgets.dailyUsd} onChange={(e) => setS({ ...s, budgets: { ...s.budgets, dailyUsd: Number(e.target.value) } })} />}
           </Setting>

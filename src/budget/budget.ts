@@ -1,22 +1,20 @@
-import { randomUUID } from 'node:crypto';
 import type { TaskStore } from '../tasks/taskStore.ts';
 
-export type BudgetCheck = { ok: true; maxBudgetUsd: number } | { ok: false; reason: 'task_cap' | 'daily_cap' };
+export type BudgetCheck = { ok: true; maxBudgetUsd: number } | { ok: false; reason: 'daily_cap' };
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
-/** A granted reservation: `release` is idempotent; call it once the run's cost is recorded (or the run never started). */
-export type Reservation = { ok: true; maxBudgetUsd: number; id: string; release: () => void };
-export type ReserveResult = Reservation | { ok: false; reason: 'task_cap' | 'daily_cap' };
+export type Caps = { dailyUsd: number };
 
-export type Caps = { taskUsd: number; dailyUsd: number };
-
+/**
+ * The daily spending brake. There is no per-task cap: the subscription's own usage windows already limit
+ * how much one task can use. Runs are not reserved against each other, so runs going at the same time may
+ * together pass the daily cap by what they spend while running.
+ */
 export class Budget {
   private store: TaskStore;
   private getCaps: () => Caps;
   private now: () => Date;
-  /** Budget granted to runs that are still going. Counted against the daily and per-task headroom. In memory only. */
-  private reservations = new Map<string, { taskId: string; usd: number }>();
 
   /** Pass a getter (e.g. `() => cfg.budgets`) so caps changed in Settings are enforced on the next check. */
   constructor(store: TaskStore, caps: Caps | (() => Caps), now: () => Date = () => new Date()) {
@@ -33,50 +31,11 @@ export class Budget {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString();
   }
 
-  /** Headroom right now: recorded spend and open reservations already subtracted. */
-  private headroom(taskId: string): { taskLeft: number; dayLeft: number } {
+  /** Whether a run may start now, and the most it may spend: what is left of today's cap after recorded spend. */
+  check(): BudgetCheck {
     const now = this.now();
-    const caps = this.getCaps();
-    let reserved = 0;
-    let taskReserved = 0;
-    for (const r of this.reservations.values()) {
-      reserved += r.usd;
-      if (r.taskId === taskId) taskReserved += r.usd;
-    }
-    return {
-      taskLeft: caps.taskUsd + this.store.getTaskExtra(taskId) - this.store.taskSpend(taskId) - taskReserved,
-      dayLeft: caps.dailyUsd + this.store.getDailyExtra(this.dayKey(now)) - this.store.spendSince(this.startOfDayIso(now)) - reserved,
-    };
-  }
-
-  /** Read-only preview of what `reserve` would answer. Grants nothing: a run must use `reserve`. */
-  check(taskId: string): BudgetCheck {
-    const { taskLeft, dayLeft } = this.headroom(taskId);
-    if (taskLeft <= 0) return { ok: false, reason: 'task_cap' };
-    if (dayLeft <= 0) return { ok: false, reason: 'daily_cap' };
-    return { ok: true, maxBudgetUsd: Math.min(taskLeft, dayLeft) };
-  }
-
-  /**
-   * Grant a run its budget out of the shared headroom and hold it until released. Synchronous on purpose:
-   * the headroom is read and the reservation recorded with nothing in between, so runs starting at the
-   * same time can never be granted more than the headroom in total.
-   */
-  reserve(taskId: string): ReserveResult {
-    const c = this.check(taskId);
-    if (!c.ok) return c;
-    const id = randomUUID();
-    this.reservations.set(id, { taskId, usd: c.maxBudgetUsd });
-    return { ok: true, maxBudgetUsd: c.maxBudgetUsd, id, release: () => this.release(id) };
-  }
-
-  /** Give a reservation back. Releasing twice, or an unknown id, does nothing. */
-  release(id: string): void {
-    this.reservations.delete(id);
-  }
-
-  raiseTask(taskId: string, extraUsd: number): void {
-    this.store.addTaskExtra(taskId, extraUsd);
+    const dayLeft = this.getCaps().dailyUsd + this.store.getDailyExtra(this.dayKey(now)) - this.store.spendSince(this.startOfDayIso(now));
+    return dayLeft > 0 ? { ok: true, maxBudgetUsd: dayLeft } : { ok: false, reason: 'daily_cap' };
   }
 
   raiseDaily(extraUsd: number): void {

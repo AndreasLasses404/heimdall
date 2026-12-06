@@ -14,7 +14,7 @@ const cfg: S = {
     thor: { model: 'm', effort: 'high', maxTurns: 200 },
     forseti: { model: 'm', effort: 'high', maxTurns: 60 },
   },
-  budgets: { taskUsd: 5, dailyUsd: 20 },
+  budgets: { dailyUsd: 20 },
   network: { defaultAllowedDomains: [], perRepo: {} },
 };
 
@@ -106,11 +106,11 @@ describe('Settings', () => {
     it('gives each top-level setting a title and a short description', async () => {
       render(<Settings />);
       await screen.findByLabelText('Agent authentication');
-      for (const title of ['Agent authentication', 'GitHub token', 'Per task', 'Per day', 'Default allowed domains']) {
+      for (const title of ['Agent authentication', 'GitHub token', 'Per day', 'Default allowed domains']) {
         expect(help(screen.getByLabelText(title)), title).not.toBe('');
       }
       expect(help(screen.getByLabelText('Agent authentication'))).toMatch(/no extra charges/);
-      expect(help(screen.getByLabelText('Per task'))).toMatch(/not a bill/);
+      expect(screen.queryByLabelText('Per task')).toBeNull();
       // Section-level settings carry their description too.
       expect(screen.getByRole('group', { name: 'Repos' }).getAttribute('aria-describedby')).toBeTruthy();
       expect(help(screen.getByRole('group', { name: 'Repos' }))).toMatch(/token/);
