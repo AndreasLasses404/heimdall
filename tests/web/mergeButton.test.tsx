@@ -54,6 +54,25 @@ describe('MergeButton', () => {
     expect(screen.getByRole('button', { name: 'Merge' })).toBeTruthy();
   });
 
+  it('the confirm panel is a modal over a backdrop: focus stays inside and comes back to Merge', async () => {
+    await open(preview());
+    const dialog = screen.getByRole('alertdialog', { name: 'Confirm merge' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.closest('.modal-backdrop')).toBeTruthy();
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    // The PR link is first and Confirm last: Tab from Confirm wraps to the link and Shift+Tab goes back.
+    const prLink = screen.getByRole('link', { name: 'PR #12' });
+    fireEvent.keyDown(confirm, { key: 'Tab' });
+    expect(document.activeElement).toBe(prLink);
+    fireEvent.keyDown(prLink, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(confirm);
+    const merge = screen.getByRole('button', { name: 'Merge' });
+    fireEvent.click(cancel);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Merge' })).toBe(merge);
+  });
+
   it('Escape closes the panel without a merge request', async () => {
     await open(preview());
     fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });

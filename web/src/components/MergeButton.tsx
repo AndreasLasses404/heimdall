@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api.ts';
 import type { MergePreview } from '../api.ts';
+import { Modal } from './Modal.tsx';
 
 /**
  * The owner's Merge: pressing it only fetches a preview and opens a confirm panel. The merge is requested on
@@ -30,8 +31,11 @@ export function MergeButton({ taskId, onMerged }: { taskId: string; onMerged: ()
   };
 
   const dialog = preview && (
-    <div role="alertdialog" aria-label="Confirm merge" className="panel confirm-move"
-      onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
+    <Modal role="alertdialog" label="Confirm merge" onClose={close}>
+      <div className="modal-head">
+        <span className="modal-rune tone-gold" aria-hidden="true">ᛞ</span>
+        <h2 className="modal-title">Merge this pull request?</h2>
+      </div>
       {preview.prNumber !== undefined && (
         <p>
           {preview.url
@@ -47,16 +51,16 @@ export function MergeButton({ taskId, onMerged }: { taskId: string; onMerged: ()
       )}
       {!preview.ok && <p className="error">{preview.reason ?? 'This PR cannot be merged right now.'}</p>}
       {error && <p className="error">{error}</p>}
-      <div className="row">
-        {preview.ok && <button className="primary" autoFocus disabled={busy} onClick={confirm}>Confirm</button>}
+      <div className="modal-actions">
         <button autoFocus={!preview.ok} onClick={close}>Cancel</button>
+        {preview.ok && <button className="primary" autoFocus disabled={busy} onClick={confirm}>Confirm</button>}
       </div>
-    </div>
+    </Modal>
   );
 
   return (
     <>
-      {!preview && <button className="primary" disabled={busy} onClick={open}>Merge</button>}
+      <button className="primary" disabled={busy} onClick={open}>Merge</button>
       {!preview && error && <span className="error">{error}</span>}
       {dialog}
     </>
