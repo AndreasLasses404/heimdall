@@ -93,4 +93,26 @@ describe('Thor page', () => {
     expect(within(sec).getByText('2 files changed')).toBeTruthy();
     expect(within(sec).getByText('merged')).toBeTruthy();
   });
+
+  it('has an h1 beside a decorative Thor rune tile', async () => {
+    api.taskPage.mockResolvedValue({ items: [] });
+    const { container } = render(<Thor />);
+    await screen.findByText('Thor is idle.');
+    expect(screen.getByRole('heading', { level: 1, name: 'Thor' })).toBeTruthy();
+    const tile = container.querySelector('.page-tile')!;
+    expect(tile.getAttribute('aria-hidden')).toBe('true');
+    expect(tile.classList.contains('tone-tile-thor')).toBe(true);
+  });
+
+  it('heads a live run with its repo, state, fix round and cost', async () => {
+    api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5, fixRound: 1, spend: 0.71 })] });
+    api.stream.mockResolvedValue([]);
+    const { container } = render(<Thor />);
+    await screen.findByRole('link', { name: 'o/r#5' });
+    const head = container.querySelector('.forge-run-head') as HTMLElement;
+    expect(within(head).getByText('o/r')).toBeTruthy();
+    expect(within(head).getByText('building · fix 1/2')).toBeTruthy();
+    expect(within(head).getByText('$0.71')).toBeTruthy();
+  });
 });
+

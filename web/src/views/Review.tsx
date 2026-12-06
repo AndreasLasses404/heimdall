@@ -5,6 +5,7 @@ import type { Finding } from '../../../src/tasks/types.ts';
 import { mergeEvents, useEventStream } from '../ws.ts';
 import { CostBadge } from '../components/CostBadge.tsx';
 import { StreamPane } from '../components/StreamPane.tsx';
+import { DangerButton, PanelHeading, SeverityBadge, StonePanel, VerdictBadge } from '../components/ui.tsx';
 
 const SEVERITIES: Finding['severity'][] = ['blocker', 'major', 'minor'];
 const POLL_MS = 2000;
@@ -36,46 +37,48 @@ export function Review({ id }: { id: string }) {
   const v = review.verdict;
   const pr = `https://github.com/${review.repo}/pull/${review.prNumber}`;
   return (
-    <div>
+    <div className="review-page">
       {error && <p className="error">{error}</p>}
-      <section className="panel">
-        <h2>{review.title}</h2>
-        <p>
-          <a href={pr} target="_blank" rel="noreferrer">{review.repo}#{review.prNumber}</a>{' '}
-          <span className="badge">{review.state}</span>{' '}
-          {v && <span className={`badge verdict-${v.verdict}`}>{v.verdict}</span>}{' '}
+      <header className="review-head">
+        <p className="review-crumb"><a href="#/forseti">Forseti</a> › Standalone review · read-only, nothing posted to GitHub</p>
+        <h1>{review.title}</h1>
+        <div className="review-meta">
+          <a className="review-pr" href={pr} target="_blank" rel="noreferrer">{review.repo}#{review.prNumber}</a>
+          <span className="badge review-state">{review.state}</span>
+          {v && <VerdictBadge verdict={v.verdict} />}
           <CostBadge spend={review.spend} estimated={review.spendEstimated} apiEquivalent={auth === 'subscription'} />
-        </p>
-        <p>Reviewed commit: {review.reviewedSha ? <code>{review.reviewedSha}</code> : <span className="muted">not fetched yet</span>}</p>
-        {running && <button className="danger" onClick={() => api.stopReview(id).then(load).catch((e: Error) => setError(e.message))}>Stop</button>}
+          <span className="review-sha">Reviewed commit: {review.reviewedSha ? <code>{review.reviewedSha}</code> : <span className="muted">not fetched yet</span>}</span>
+          {running && <DangerButton onClick={() => api.stopReview(id).then(load).catch((e: Error) => setError(e.message))}><span aria-hidden="true">■ </span>Stop</DangerButton>}
+        </div>
         {review.error && <p className="error">{review.error}</p>}
-      </section>
+      </header>
       {v && (
-        <section className="panel">
-          <h3>Verdict</h3>
-          <p>{v.summary}</p>
-          {v.findings.length === 0 && <p className="muted">No findings</p>}
+        <>
+          <StonePanel className="judgement">
+            <PanelHeading rune="ᛏ" runeClassName="tone-forseti">Forseti's judgement</PanelHeading>
+            <p className="judgement-summary">{v.summary}</p>
+            {v.findings.length === 0 && <p className="muted">No findings</p>}
+          </StonePanel>
           {SEVERITIES.map((s) => {
             const items = v.findings.filter((f) => f.severity === s);
             if (items.length === 0) return null;
             return (
-              <div key={s} className="findings">
-                <h4><span className={`badge sev-${s}`}>{s}</span> {items.length}</h4>
-                <ul>
-                  {items.map((f, i) => (
-                    <li key={i}>
-                      {f.file && <code>{f.file}{f.line ? `:${f.line}` : ''}</code>} {f.explanation}
-                      {f.suggestion && <div className="muted">Suggestion: {f.suggestion}</div>}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <section key={s} className={`finding-group finding-group-${s}`} aria-label={`${s} findings`}>
+                <h2 className="finding-group-head"><SeverityBadge severity={s} /> {items.length}</h2>
+                {items.map((f, i) => (
+                  <article key={i} className="finding-card">
+                    {f.file && <code className="finding-loc">{f.file}{f.line ? `:${f.line}` : ''}</code>}
+                    <p className="finding-text">{f.explanation}</p>
+                    {f.suggestion && <p className="finding-fix">Suggestion: {f.suggestion}</p>}
+                  </article>
+                ))}
+              </section>
             );
           })}
-        </section>
+        </>
       )}
-      <section className="panel">
-        <h3>Live</h3>
+      <section className="review-stream" aria-labelledby="review-stream-head">
+        <h2 id="review-stream-head" className="panel-heading">Live stream</h2>
         <StreamPane events={events} apiEquivalent={auth === 'subscription'} />
       </section>
     </div>

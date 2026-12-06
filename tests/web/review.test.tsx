@@ -40,12 +40,16 @@ describe('Review page', () => {
     expect(screen.getByText('Two things to fix')).toBeTruthy();
     expect(screen.getByText('$0.42', { exact: false })).toBeTruthy();
     // Grouped: blocker first, then minor with both entries.
-    const headings = Array.from(document.querySelectorAll('.findings h4')).map((h) => h.textContent);
+    const headings = Array.from(document.querySelectorAll('.finding-group-head')).map((h) => h.textContent);
     expect(headings).toEqual(['blocker 1', 'minor 2']);
     expect(screen.getByText('crashes on empty input', { exact: false })).toBeTruthy();
     expect(screen.getByText('a.ts:7')).toBeTruthy();
     expect(screen.getByText('Suggestion: guard it')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Add widgets' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Forseti' }).getAttribute('href')).toBe('#/forseti');
+    expect(screen.getByRole('heading', { level: 2, name: "Forseti's judgement" })).toBeTruthy();
+    expect(document.querySelectorAll('.finding-group-minor .finding-card')).toHaveLength(2);
   });
 
   it('shows a failed review with its error and no verdict', async () => {

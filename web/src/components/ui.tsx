@@ -73,3 +73,18 @@ export function Meter({ value, className, fillClassName, ...rest }: HTMLAttribut
 export function RunningDot() {
   return <span className="running-dot" aria-hidden="true" />;
 }
+
+export type TileTone = 'thor' | 'forseti' | 'heimdall';
+
+/** A page title: a decorative rune tile (hidden from assistive tech) beside the h1 and a one-line tagline. */
+export function PageTitle({ rune, tone, title, tagline }: { rune: string; tone: TileTone; title: ReactNode; tagline: ReactNode }) {
+  return (
+    <header className="page-title">
+      <div className={`page-tile stone tone-tile-${tone}`} aria-hidden="true">{rune}</div>
+      <div>
+        <h1>{title}</h1>
+        <p className="muted">{tagline}</p>
+      </div>
+    </header>
+  );
+}
