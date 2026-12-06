@@ -177,3 +177,19 @@ describe('Saga page styles', () => {
     expect(rule('.saga-columns')).toMatch(/flex-wrap:\s*wrap/);
   });
 });
+
+describe('Yggdrasil panel styles', () => {
+  it('scrolls sideways instead of overflowing the page', () => {
+    expect(rule('.ygg-panel')).toMatch(/overflow-x:\s*auto/);
+    expect(rule('.ygg-folded')).toMatch(/min-width:\s*760px/);
+  });
+
+  it('stops the current node pulse for reduced motion, keeping the existing list first', () => {
+    expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.running-dot, \.needs-you[^{]*\.ygg-pulse\s*\{\s*animation:\s*none/);
+  });
+
+  it('keeps every colour of the panel in tokens: no hex outside :root', () => {
+    const panel = css.slice(css.indexOf('/* Yggdrasil:'));
+    expect(panel).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+});
