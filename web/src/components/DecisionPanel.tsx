@@ -1,18 +1,10 @@
 import { useState } from 'react';
-import type { Task } from '../api.ts';
+import { decisionSentence } from '../needsYou.ts';
 import { ConfirmDiscard } from './ConfirmDiscard.tsx';
 
 export type Choice = 'saga' | 'thor' | 'discard';
 
-const HEADINGS: Record<NonNullable<Task['decisionReason']>, string> = {
-  fix_cap_reached: 'Forseti escalated: findings remain after 2 fix rounds',
-  re_refine: 'Forseti escalated: the task needs re-refinement',
-  stopped: 'You stopped this task',
-  error: 'The run failed',
-  interrupted: 'The run was interrupted (Heimdall restarted)',
-};
-
-const heading = (reason: string): string => (Object.hasOwn(HEADINGS, reason) ? HEADINGS[reason as keyof typeof HEADINGS] : reason);
+const heading = (reason: string): string => decisionSentence(reason) ?? reason;
 
 export function DecisionPanel({ onDecide, reason, detail, canThor = true }: {
   onDecide: (choice: Choice, notes?: string) => void;

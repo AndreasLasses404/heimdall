@@ -13,14 +13,18 @@ export function QueueList({ queue, onChanged, onError }: { queue: TaskWithSpend[
   };
   if (queue.length === 0) return <p className="muted">Queue is empty.</p>;
   return (
-    <>
+    <ol className="queue-list">
       {queue.map((t, i) => (
-        <div key={t.id} className="item">
-          <span>{i + 1}.</span> <a href={`#/task/${t.id}`}>{taskLabel(t)}</a>
-          <button aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>Up</button>
-          <button aria-label="Move down" disabled={i === queue.length - 1} onClick={() => move(i, 1)}>Down</button>
-        </div>
+        <li key={t.id} className="queue-item">
+          <span className="queue-n">{i + 1}</span>
+          <span className="queue-main">
+            <a className="queue-title" href={`#/task/${t.id}`}>{taskLabel(t)}</a>
+            <span className="queue-repo">{t.repo}</span>
+          </span>
+          <button className="queue-move" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><span aria-hidden="true">↑</span></button>
+          <button className="queue-move" aria-label="Move down" disabled={i === queue.length - 1} onClick={() => move(i, 1)}><span aria-hidden="true">↓</span></button>
+        </li>
       ))}
-    </>
+    </ol>
   );
 }
