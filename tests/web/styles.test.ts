@@ -66,6 +66,13 @@ describe('styles', () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.needs-you[^}]*animation:\s*none/);
   });
 
+  it('turns the Home pulses off for reduced motion and lets the page use an auto-fit grid', () => {
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.lifecycle-step\.current[^}]*animation:\s*none/);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.cursor[^}]*animation:\s*none/);
+    expect(rule('.home-grid')).toMatch(/repeat\(auto-fit,\s*minmax\(min\(340px,\s*100%\),\s*1fr\)\)/);
+    expect(rule('.table-scroll')).toContain('overflow-x: auto');
+  });
+
   it('colours verdicts success / warning / Saga', () => {
     expect(rule('.badge.verdict-approve')).toContain('var(--success)');
     expect(rule('.badge.verdict-fix')).toContain('var(--warning)');
