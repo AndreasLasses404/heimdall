@@ -106,27 +106,25 @@ describe('styles', () => {
     expect(rule('.board-column.drop-ok')).toMatch(/dashed/);
   });
 
+  it('gives Urd\'s Well the dashed gold drop columns, a glowing drop line, and a fixed dark modal backdrop', () => {
+    expect(rule('.board-column.drop-ok')).toMatch(/dashed var\(--gold\)/);
+    expect(rule('.drop-indicator')).toMatch(/box-shadow:[^;]*var\(--accent\)/);
+    expect(rule('.modal-backdrop')).toMatch(/position:\s*fixed/);
+    expect(rule('.verdandi-scroll')).toMatch(/overflow-x:\s*auto/);
+    expect(rule('.verdandi-grid')).toMatch(/min-width:\s*1080px/);
+  });
+
   it('has no backdrop rule: the drawer is non-modal', () => {
     expect(css).not.toContain('drawer-backdrop');
   });
 
-  it('centres the merge dialog over a full-viewport dark backdrop, on a gold-bordered stone slab', () => {
-    const backdrop = rule('.merge-backdrop') ?? '';
-    expect(backdrop).toMatch(/position:\s*fixed/);
-    expect(backdrop).toMatch(/inset:\s*0/);
-    expect(backdrop).toContain('align-items: center');
-    expect(backdrop).toContain('justify-content: center');
-    expect(backdrop).toContain('var(--backdrop)');
-    const dialog = rule('.merge-dialog') ?? '';
-    expect(dialog).toContain('var(--stone-texture)');
-    expect(dialog).toContain('var(--needs-border)');
-    expect(rule('.merge-dialog-head h2')).toContain('var(--font-heading)');
-    expect(rule('.merge-dialog-branches')).toContain('var(--font-mono)');
+  it('makes the merge dialog a wider shared modal over the dark backdrop, with mono branches and boxed warnings and errors', () => {
+    expect(rule('.modal-backdrop')).toContain('var(--backdrop)');
+    expect(css).not.toContain('merge-backdrop');
+    expect(rule('.modal.merge-dialog')).toContain('width: 520px');
+    expect(rule('.merge-dialog .merge-dialog-branches')).toContain('var(--font-mono)');
     expect(rule('.merge-dialog-warn')).toContain('var(--warn-box-border)');
     expect(rule('.merge-dialog-error')).toContain('#7a3530');
-    expect(rule('.merge-dialog-actions')).toContain('justify-content: flex-end');
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.merge-backdrop \{ animation: none; \} \}/);
-    expect(rule('.confirm-move')).toBe(' border: 2px solid var(--accent); ');
   });
 
   it('styles the Council drawer as a recessed panel with tone-coloured entry cards and round rune avatars', () => {

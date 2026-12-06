@@ -1,18 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DragEvent, ReactNode } from 'react';
+import type { DragEvent, ReactNode, RefObject } from 'react';
 import { useDragAutoScroll } from '../useDragAutoScroll.ts';
 import { api } from '../api.ts';
 import type { BoardItem, Card, CardPatch, Task } from '../api.ts';
 import { useBoard } from '../useBoard.ts';
 import type { BoardSection } from '../useBoard.ts';
-import { SkuldCard, TaskCard } from '../components/BoardCard.tsx';
+import { DoneChip, SkuldCard, TaskCard } from '../components/BoardCard.tsx';
+import { Modal } from '../components/Modal.tsx';
 import { BOARD_ORDER, moveConfirm, moveFor, nextTarget } from '../../../src/well/moves.ts';
 import type { Dragged, Move } from '../../../src/well/moves.ts';
 import type { Column as BoardColumn } from '../../../src/well/types.ts';
 
-const VERDANDI_COLUMNS: Array<[BoardItem['column'], string]> = [
-  ['saga', 'Saga'], ['queued', 'Queued'], ['thor', 'Thor'], ['forseti', 'Forseti'], ['awaiting_merge', 'Awaiting your merge'],
+/** The Verdandi columns: id, title, rune and the tone (a styles.css .tone-* class) the rune is drawn in. */
+const VERDANDI_COLUMNS: Array<[BoardItem['column'], string, string, string]> = [
+  ['saga', 'Saga', 'ᚨ', 'tone-saga'], ['queued', 'Queued', 'ᛁ', 'tone-muted'], ['thor', 'Thor', 'ᚦ', 'tone-thor'],
+  ['forseti', 'Forseti', 'ᛏ', 'tone-forseti'], ['awaiting_merge', 'Awaiting your merge', 'ᛉ', 'tone-success'],
 ];
+
+/** What the confirm modal says for each move: the title, the rune, and the primary button. The body is moveConfirm(). */
+function moveCopy(m: Move): { rune: string; tone: string; title: string; cta: string } {
+  switch (m.action) {
+    case 'send_to_saga': return { rune: 'ᚨ', tone: 'tone-saga', title: 'Send to Saga?', cta: 'Start Saga' };
+    case 'handoff': return { rune: 'ᚦ', tone: 'tone-thor', title: 'Hand to Thor?', cta: 'Hand to Thor' };
+    case 'decision': return m.choice === 'saga'
+      ? { rune: 'ᚨ', tone: 'tone-saga', title: 'Send back to Saga?', cta: 'Send back to Saga' }
+      : { rune: 'ᚦ', tone: 'tone-thor', title: 'Send to Thor?', cta: 'Send to Thor' };
+  }
+}
 
 /** The before/after patch that puts `moving` at `targetIndex` of the list without it (0 = top). */
 export function neighboursFor(ids: string[], moving: string, targetIndex: number): CardPatch {
@@ -67,11 +81,19 @@ type Drop = { ok: boolean; over: boolean; onOver: () => void; onLeave: () => voi
 /** A reorderable list: `active` while an indicator is shown, so the gaps between cards accept the drop too. */
 type ListDrop = { active: boolean; onLeave: () => void; onDrop: () => void };
 
-function Column({ id, title, drop, list, children }: { id: string; title: string; drop?: Drop; list?: ListDrop; children: ReactNode }) {
+type ColumnHead = { rune: string; tone: string; count: number };
+
+/**
+ * A board column: a labelled region. With `head` it is a framed Verdandi column with its rune and card count; without, it is
+ * a bare list (Skuld, Urd) whose title is only there for assistive tech. `listClass` shapes the list (a grid, chips).
+ */
+function Column({ id, title, head, drop, list, listClass, children }: {
+  id: string; title: string; head?: ColumnHead; drop?: Drop; list?: ListDrop; listClass?: string; children: ReactNode;
+}) {
   const ok = drop?.ok ?? false;
   const over = ok && !!drop?.over;
   return (
-    <section className={`board-column${ok ? ' drop-ok' : ''}${over ? ' drop-over' : ''}`} aria-labelledby={id}
+    <section className={`board-column${head ? '' : ' board-column-bare'}${ok ? ' drop-ok' : ''}${over ? ' drop-over' : ''}`} aria-labelledby={id}
       onDragOver={(e) => {
         if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; drop!.onOver(); }
         else if (list?.active) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
@@ -85,37 +107,54 @@ function Column({ id, title, drop, list, children }: { id: string; title: string
         if (ok) { e.preventDefault(); drop!.onDrop(); }
         else if (list?.active) { e.preventDefault(); list.onDrop(); }
       }}>
-      <h3 id={id}>{title}</h3>
-      <ul className="board-list">{children}</ul>
+      {head ? (
+        <div className="column-head">
+          <span className={`column-rune ${head.tone}`} aria-hidden="true">{head.rune}</span>
+          <h3 id={id}>{title}</h3>
+          <span className="column-count">{head.count}</span>
+        </div>
+      ) : <h3 id={id} className="sr-only">{title}</h3>}
+      <ul className={`board-list${listClass ? ` ${listClass}` : ''}`}>{children}</ul>
     </section>
   );
 }
 
-function Norn({ name, stage, subtitle, children }: { name: string; stage: string; subtitle: string; children: ReactNode }) {
+/** One of the three stacked Norn sections: rune, "Name · Stage" heading, italic quote and an optional note at the right. */
+function Norn({ id, name, stage, rune, tone, quote, note, children }: {
+  id: string; name: string; stage: string; rune: string; tone: string; quote: string; note?: ReactNode; children: ReactNode;
+}) {
   return (
-    <section className="panel norn">
-      <h2>{name} ({stage})</h2>
-      <p className="muted norn-subtitle">{subtitle}</p>
-      <div className="board-columns">{children}</div>
-    </section>
-  );
-}
-
-function ConfirmMove({ text, onConfirm, onCancel }: { text: string; onConfirm: () => void; onCancel: () => void }) {
-  return (
-    <div role="alertdialog" aria-label="Confirm move" className="panel confirm-move"
-      onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }}>
-      <p>{text}</p>
-      <div className="row">
-        <button className="primary" autoFocus onClick={onConfirm}>Confirm</button>
-        <button onClick={onCancel}>Cancel</button>
+    <section className="norn" aria-labelledby={id}>
+      <div className="norn-head">
+        <span className={`norn-rune ${tone}`} aria-hidden="true">{rune}</span>
+        <h2 id={id}>{name} <span className="norn-stage">· {stage}</span></h2>
+        <span className="norn-quote">{quote}</span>
+        {note && <span className="norn-note">{note}</span>}
       </div>
-    </div>
+      {children}
+    </section>
   );
 }
 
-function AddCardDialog({ repos, initialRepo, onSubmit, onClose }: {
-  repos: string[]; initialRepo: string;
+function ConfirmMove({ move, text, onConfirm, onCancel }: { move: Move; text: string; onConfirm: () => void; onCancel: () => void }) {
+  const copy = moveCopy(move);
+  return (
+    <Modal role="alertdialog" label="Confirm move" describedBy="confirm-move-text" onClose={onCancel}>
+      <div className="modal-head">
+        <span className={`modal-rune ${copy.tone}`} aria-hidden="true">{copy.rune}</span>
+        <h2 className="modal-title">{copy.title}</h2>
+      </div>
+      <p id="confirm-move-text" className="modal-body">{text}</p>
+      <div className="modal-actions">
+        <button onClick={onCancel}>Cancel</button>
+        <button className="primary" autoFocus onClick={onConfirm}>{copy.cta}</button>
+      </div>
+    </Modal>
+  );
+}
+
+function AddCardDialog({ repos, initialRepo, returnFocus, onSubmit, onClose }: {
+  repos: string[]; initialRepo: string; returnFocus: RefObject<HTMLElement | null>;
   onSubmit: (card: { repo: string; title: string; notes?: string }) => Promise<unknown>; onClose: () => void;
 }) {
   const [repo, setRepo] = useState(initialRepo);
@@ -136,8 +175,8 @@ function AddCardDialog({ repos, initialRepo, onSubmit, onClose }: {
   };
 
   return (
-    <div role="dialog" aria-label="Add card" className="panel add-card"
-      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+    <Modal labelledBy="add-card-title" className="add-card" onClose={onClose} returnFocus={returnFocus}>
+      <h2 id="add-card-title" className="modal-title">Carve a new card into Skuld</h2>
       <label>Repo for the new card
         <select value={selected} onChange={(e) => setRepo(e.target.value)}>
           <option value="" disabled>Choose a repo…</option>
@@ -147,11 +186,11 @@ function AddCardDialog({ repos, initialRepo, onSubmit, onClose }: {
       <label>Title<input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></label>
       <label>Notes<textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="row">
-        <button className="primary" disabled={!title.trim() || !selected || busy} onClick={submit}>Add</button>
+      <div className="modal-actions">
         <button onClick={onClose}>Cancel</button>
+        <button className="primary" disabled={!title.trim() || !selected || busy} onClick={submit}>Add card</button>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -165,6 +204,7 @@ export function UrdsWell() {
   const { board, error: boardError, refresh, more } = useBoard(filter || undefined);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
   const [dragged, setDragged] = useState<Dragged | undefined>(undefined);
   const [pending, setPending] = useState<{ move: Move; text: string } | undefined>(undefined);
 
@@ -275,22 +315,29 @@ export function UrdsWell() {
 
   return (
     <div className="urds-well">
-      <div className="well-toolbar">
-        <button className="primary" aria-haspopup="dialog" onClick={() => setAdding(true)}>Add card</button>
-        <label>Show repo
+      <header className="well-header">
+        <div className="well-rune" aria-hidden="true">ᛚ</div>
+        <div className="well-title">
+          <h1>Urd's Well</h1>
+          <p className="muted">Where the three Norns weave every task. Drag a card to start an agent; every drop asks first.</p>
+        </div>
+        <label className="well-filter"><span className="sr-only">Show repo</span>
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">All repos</option>
             {repos.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
-      </div>
+        <button ref={addButton} className="primary well-add" aria-haspopup="dialog" onClick={() => setAdding(true)}>
+          <span aria-hidden="true">+</span> Add card
+        </button>
+      </header>
       {(error || boardError) && <p className="error">{error || boardError}</p>}
-      {pending && <ConfirmMove text={pending.text} onConfirm={() => runMove(pending.move)} onCancel={() => setPending(undefined)} />}
-      {adding && <AddCardDialog repos={repos} initialRepo={filter} onSubmit={submitCard} onClose={() => setAdding(false)} />}
+      {pending && <ConfirmMove move={pending.move} text={pending.text} onConfirm={() => runMove(pending.move)} onCancel={() => setPending(undefined)} />}
+      {adding && <AddCardDialog repos={repos} initialRepo={filter} returnFocus={addButton} onSubmit={submitCard} onClose={() => setAdding(false)} />}
 
       <div className="norns" data-testid="norns">
-      <Norn name="Skuld" stage="To Do" subtitle="what shall be">
-        <Column id="col-backlog" title="Backlog"
+      <Norn id="norn-skuld" name="Skuld" stage="To Do" rune="ᛊ" tone="tone-well" quote="what shall be" note="Reorder by drag or Alt+↑/↓">
+        <Column id="col-backlog" title="Backlog" listClass="skuld-grid"
           list={{ active: hover?.list === 'backlog', onLeave: () => setHover(undefined), onDrop: commitHover }}>
           {withIndicator(skuld.map((card, i) => (
             <SkuldCard key={`${card.id}:${card.updatedAt}`} card={card} actions={{
@@ -321,29 +368,34 @@ export function UrdsWell() {
         <ShowMore label="Show more backlog" visible={!!board?.skuld.nextCursor} onClick={showMore('skuld')} />
       </Norn>
 
-      <Norn name="Verdandi" stage="In Progress" subtitle="what is becoming">
-        {VERDANDI_COLUMNS.map(([column, label]) => (
-          <Column key={column} id={`col-${column}`} title={label} drop={dropOn(column)}
-            list={column === 'queued' ? { active: hover?.list === 'queued', onLeave: () => setHover(undefined), onDrop: commitHover } : undefined}>
-            {(() => {
-              const cards = verdandi(column).map((i) => (
+      <Norn id="norn-verdandi" name="Verdandi" stage="In Progress" rune="ᛇ" tone="tone-gold" quote="what is becoming">
+        <div className="verdandi-scroll">
+          <div className="verdandi-grid">
+            {VERDANDI_COLUMNS.map(([column, label, rune, tone]) => {
+              const items = verdandi(column);
+              const cards = items.map((i) => (
                 <TaskCard key={i.taskId} item={i} actions={taskActions(i)} onMerged={column === 'awaiting_merge' ? refresh : undefined} />
               ));
-              return column === 'queued'
-                ? withIndicator(cards, queuedIds, movingTask?.id, hover?.list === 'queued' ? hover : undefined, commitHover)
-                : cards;
-            })()}
-          </Column>
-        ))}
+              return (
+                <Column key={column} id={`col-${column}`} title={label} head={{ rune, tone, count: items.length }} drop={dropOn(column)}
+                  list={column === 'queued' ? { active: hover?.list === 'queued', onLeave: () => setHover(undefined), onDrop: commitHover } : undefined}>
+                  {column === 'queued'
+                    ? withIndicator(cards, queuedIds, movingTask?.id, hover?.list === 'queued' ? hover : undefined, commitHover)
+                    : cards}
+                </Column>
+              );
+            })}
+          </div>
+        </div>
         <ShowMore label="Show more in progress" visible={!!board?.verdandi.nextCursor} onClick={showMore('verdandi')} />
       </Norn>
 
-      <Norn name="Urd" stage="Done" subtitle="what was">
-        <Column id="col-done" title="Done">
-          {(board?.urd.items ?? []).map((i) => <TaskCard key={i.taskId} item={i} />)}
+      <Norn id="norn-urd" name="Urd" stage="Done" rune="ᚢ" tone="tone-success" quote="what was"
+        note={board && `Discarded: ${board.urd.collapsed.discarded} · Closed: ${board.urd.collapsed.closed}`}>
+        <Column id="col-done" title="Done" listClass="done-chips">
+          {(board?.urd.items ?? []).map((i) => <DoneChip key={i.taskId} item={i} />)}
         </Column>
         <ShowMore label="Show more done" visible={!!board?.urd.nextCursor} onClick={showMore('urd')} />
-        {board && <p className="muted">Discarded: {board.urd.collapsed.discarded} · Closed: {board.urd.collapsed.closed}</p>}
       </Norn>
       </div>
     </div>
