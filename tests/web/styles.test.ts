@@ -162,3 +162,18 @@ describe('Settings page styles', () => {
   });
 });
 
+describe('Saga page styles', () => {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exact = (sel: string) => new RegExp(`(^|\\n)${esc(sel)}\\s*\\{([^}]*)\\}`).exec(css)?.[2];
+
+  it('raises the selected source tab, and borders a missing repo in amber', () => {
+    expect(exact('.source-tabs > button[aria-selected=true]')).toMatch(/background:\s*var\(--current-bg\)/);
+    expect(exact('.saga-field > select[data-missing]')).toMatch(/border-color:\s*var\(--amber-line\)/);
+    expect(rule(':root')).toContain('--amber-line: #7a6230');
+  });
+
+  it('colours Start with Saga in the Saga teal, and lets the columns wrap', () => {
+    expect(exact('button.primary.saga-start')).toMatch(/background:\s*var\(--agent-saga\)/);
+    expect(rule('.saga-columns')).toMatch(/flex-wrap:\s*wrap/);
+  });
+});
