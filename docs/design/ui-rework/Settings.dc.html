@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heimdall · Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0f1112}
+a{color:#e9bd5c}a:hover{color:#f6d68c}
+.stone{background-color:#1c1f21;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.28) 1px,transparent 1px);background-size:7px 7px,11px 11px;background-position:0 0,3px 5px}
+input,select,textarea,button{font-family:inherit}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #0f1112; color: #ece6d8; font-family: 'IBM Plex Sans', sans-serif; font-size: 14px">
+  <div style="flex: 1 0 232px; max-width: 100%; background: #111314; border-right: 1px solid #2a2e30">
+    <dc-import name="Sidebar" active="settings" hint-size="232px,640px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <dc-import name="Topbar" hint-size="100%,64px"></dc-import>
+    <form style="padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 20px; box-sizing: border-box; max-width: 920px; width: 100%">
+      <div style="display: flex; align-items: center; gap: 16px">
+        <div class="stone" aria-hidden="true" style="width: 56px; height: 56px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-family: 'Noto Sans Runic', sans-serif; font-size: 30px; color: #a8a293; border: 1px solid #3a3f42; box-shadow: inset 0 2px 0 rgba(255,255,255,.05), inset 0 -4px 0 rgba(0,0,0,.45), 0 3px 0 #08090a">ᛇ</div>
+        <div>
+          <h1 style="margin: 0; font-family: 'Cinzel', serif; font-weight: 700; font-size: 30px; letter-spacing: .06em; text-shadow: 0 2px 0 #000">Settings</h1>
+          <p style="margin: 2px 0 0; color: #a8a293">The runes that bind the agents.</p>
+        </div>
+      </div>
+
+      <fieldset class="stone" style="margin: 0; border-radius: 10px; padding: 18px 22px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35)">
+        <legend style="font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: #d8cfbd; padding: 0 8px">Agent authentication</legend>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px">
+          <label style="flex: 1 1 240px; display: flex; gap: 10px; padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #e9bd5c; cursor: pointer"><input type="radio" name="auth" checked=""><span><span style="display: block; font-weight: 600">Claude subscription</span><span style="font-size: 12px; color: #9a9486">Costs shown as ≈ API-equivalent, not billed.</span></span></label>
+          <label style="flex: 1 1 240px; display: flex; gap: 10px; padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #33383b; cursor: pointer"><input type="radio" name="auth"><span><span style="display: block; font-weight: 600">API key</span><span style="font-size: 12px; color: #9a9486">Costs are billed to your Anthropic account.</span></span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="stone" style="margin: 0; border-radius: 10px; padding: 18px 22px; border: 1px solid #33383b; display: flex; flex-direction: column; gap: 10px">
+        <legend style="font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: #d8cfbd; padding: 0 8px">GitHub</legend>
+        <label for="tok" style="font-size: 12px; color: #a8a293">Token</label>
+        <input id="tok" type="password" placeholder="leave blank to keep current" style="min-height: 44px; padding: 0 12px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8; max-width: 420px">
+        <p style="margin: 0; font-size: 12px; color: #9a9486">Needs repo and pull-request scopes. Changing it requires a restart.</p>
+        <div style="display: flex; align-items: center; gap: 10px; margin-top: 8px">
+          <span style="font-size: 12px; color: #a8a293">Repos (from the token's access)</span>
+          <button type="button" style="min-height: 36px; padding: 0 12px; border-radius: 5px; background: #23272a; border: 1px solid #3a3f42; color: #ece6d8; cursor: pointer">↻ Refresh</button>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; padding: 4px 10px; border-radius: 4px; border: 1px solid #3a3f42; color: #c9c2b3">bifrost-api</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; padding: 4px 10px; border-radius: 4px; border: 1px solid #3a3f42; color: #c9c2b3">mimir-web</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; padding: 4px 10px; border-radius: 4px; border: 1px solid #3a3f42; color: #c9c2b3">gungnir-cli</span>
+        </div>
+      </fieldset>
+
+      <fieldset class="stone" style="margin: 0; border-radius: 10px; padding: 18px 22px; border: 1px solid #33383b">
+        <legend style="font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: #d8cfbd; padding: 0 8px">Agents</legend>
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <sc-for list="{{agents}}" as="a" hint-placeholder-count="3">
+            <div style="display: grid; grid-template-columns: 150px repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #2f3437">
+              <div style="display: flex; align-items: center; gap: 10px; padding-bottom: 10px"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 20px; color: {{a.color}}">{{a.rune}}</span><span style="font-weight: 600">{{a.name}}</span></div>
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a8a293">Model
+                <select style="min-height: 40px; padding: 0 8px; border-radius: 5px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8"><option>{{a.model}}</option></select></label>
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a8a293">Effort
+                <select style="min-height: 40px; padding: 0 8px; border-radius: 5px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8"><option>{{a.effort}}</option><option>low</option><option>medium</option><option>high</option><option>max</option></select></label>
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a8a293">Max turns
+                <input type="number" value="{{a.turns}}" style="min-height: 40px; padding: 0 8px; border-radius: 5px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8; font-family: 'IBM Plex Mono', monospace"></label>
+            </div>
+          </sc-for>
+        </div>
+      </fieldset>
+
+      <fieldset class="stone" style="margin: 0; border-radius: 10px; padding: 18px 22px; border: 1px solid #33383b">
+        <legend style="font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: #d8cfbd; padding: 0 8px">Budgets</legend>
+        <div style="display: flex; gap: 20px; flex-wrap: wrap">
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a8a293">Per task ($)
+            <input type="number" value="5" style="width: 140px; min-height: 44px; padding: 0 10px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8; font-family: 'IBM Plex Mono', monospace; font-size: 15px"></label>
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a8a293">Per day ($)
+            <input type="number" value="20" style="width: 140px; min-height: 44px; padding: 0 10px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8; font-family: 'IBM Plex Mono', monospace; font-size: 15px"></label>
+        </div>
+        <p style="margin: 10px 0 0; font-size: 12px; color: #9a9486">A task that hits its budget pauses and waits for you. On a subscription these are brakes, not bills.</p>
+      </fieldset>
+
+      <fieldset class="stone" style="margin: 0; border-radius: 10px; padding: 18px 22px; border: 1px solid #33383b; display: flex; flex-direction: column; gap: 10px">
+        <legend style="font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: #d8cfbd; padding: 0 8px">Network allowlist</legend>
+        <label for="nd" style="font-size: 12px; color: #a8a293">Default domains · one per line</label>
+        <textarea id="nd" rows="4" style="padding: 10px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8; font-family: 'IBM Plex Mono', monospace; font-size: 13px; line-height: 1.5">github.com
+api.github.com
+registry.npmjs.org
+pypi.org</textarea>
+        <label for="nr" style="font-size: 12px; color: #a8a293">Extra for <span style="font-family: 'IBM Plex Mono', monospace">bifrost-api</span></label>
+        <textarea id="nr" rows="2" style="padding: 10px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8; font-family: 'IBM Plex Mono', monospace; font-size: 13px">auth.example-idp.com</textarea>
+        <p style="margin: 0; font-size: 12px; color: #9a9486">Requests to other domains appear as red blocked rows in the live stream.</p>
+      </fieldset>
+
+      <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; position: sticky; bottom: 0; padding: 14px 0; background: #0f1112; border-top: 1px solid #2a2e30">
+        <button type="button" onClick="{{save}}" style="min-height: 48px; padding: 0 26px; border-radius: 6px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; font-size: 15px; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), inset 0 -3px 0 rgba(0,0,0,.25)">Save settings</button>
+        <sc-if value="{{saved}}" hint-placeholder-val="{{ false }}">
+          <span style="padding: 8px 12px; border-radius: 6px; background: #241d10; border: 1px solid #8a6a2a; color: #f0d29a">Saved. Restart Heimdall to use the new GitHub token.</span>
+        </sc-if>
+      </div>
+    </form>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1560}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { saved: false }; }
+  renderVals() {
+    return {
+      saved: this.state.saved, save: () => this.setState({ saved: true }),
+      agents: [
+        { name: 'Saga', rune: 'ᚨ', color: '#7cc0c8', model: 'claude-opus-5-5', effort: 'high', turns: 40 },
+        { name: 'Thor', rune: 'ᚦ', color: '#e88b4b', model: 'claude-sonnet-5-5', effort: 'medium', turns: 80 },
+        { name: 'Forseti', rune: 'ᛏ', color: '#b5a7e0', model: 'claude-opus-5-5', effort: 'high', turns: 30 }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

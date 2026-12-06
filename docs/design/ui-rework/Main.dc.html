@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heimdall · Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0f1112}
+a{color:#e9bd5c}a:hover{color:#f6d68c}
+.stone{background-color:#1c1f21;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.28) 1px,transparent 1px);background-size:7px 7px,11px 11px;background-position:0 0,3px 5px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes glow{0%,100%{box-shadow:0 0 0 1px #f0c05a,0 0 10px rgba(240,192,90,.35)}50%{box-shadow:0 0 0 1px #f0c05a,0 0 18px rgba(240,192,90,.6)}}
+.glow{animation:glow 2.4s ease-in-out infinite}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #0f1112; color: #ece6d8; font-family: 'IBM Plex Sans', sans-serif; font-size: 14px">
+  <div style="flex: 1 0 232px; max-width: 100%; background: #111314; border-right: 1px solid #2a2e30">
+    <dc-import name="Sidebar" active="home" hint-size="232px,640px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <dc-import name="Topbar" hint-size="100%,64px"></dc-import>
+    <div style="padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px; max-width: 1240px; width: 100%; box-sizing: border-box">
+
+      <div style="display: flex; align-items: center; gap: 16px">
+        <div class="stone" aria-hidden="true" style="width: 56px; height: 56px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-family: 'Noto Sans Runic', sans-serif; font-size: 30px; color: #e9bd5c; border: 1px solid #3a3f42; box-shadow: inset 0 2px 0 rgba(255,255,255,.05), inset 0 -4px 0 rgba(0,0,0,.45), 0 3px 0 #08090a; text-shadow: 0 -1px 0 rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.08)">ᛟ</div>
+        <div>
+          <h1 style="margin: 0; font-family: 'Cinzel', serif; font-weight: 700; font-size: 30px; letter-spacing: .06em; color: #ece6d8; text-shadow: 0 2px 0 #000, 0 -1px 0 rgba(255,255,255,.06)">Home</h1>
+          <p style="margin: 2px 0 0; color: #a8a293">From Himinbjörg the watcher sees every realm. Nothing is merged until you say so.</p>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px">
+
+        <section class="stone glow" style="border-radius: 8px; padding: 18px 20px; border: 1px solid #6b5426; box-shadow: 0 0 0 1px #f0c05a">
+          <h2 style="margin: 0 0 14px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #f0c05a; text-shadow: 0 1px 0 #000">
+            <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 18px">ᚷ</span>Needs you
+            <span style="margin-left: auto; font-family: 'IBM Plex Mono', monospace; font-size: 12px; background: #f0c05a; color: #1a1408; padding: 2px 8px; border-radius: 10px; letter-spacing: 0">{{needsCount}}</span>
+          </h2>
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <sc-for list="{{needs}}" as="t" hint-placeholder-count="3">
+              <a href="Task.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #3a3f42; text-decoration: none; color: #ece6d8; box-shadow: inset 0 -2px 0 rgba(0,0,0,.4)">
+                <span style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                  <span style="font-weight: 600">{{t.title}}</span>
+                  <span style="margin-left: auto; font-size: 11px; font-weight: 600; letter-spacing: .04em; background: #f0c05a; color: #1a1408; padding: 2px 8px; border-radius: 3px; text-transform: uppercase">needs you</span>
+                </span>
+                <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: #a8a293">
+                  <span style="font-family: 'IBM Plex Mono', monospace; border: 1px solid #3a3f42; padding: 1px 6px; border-radius: 3px">{{t.repo}}</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; color: #e9bd5c">{{t.state}}</span>
+                  <span>· {{t.why}}</span>
+                </span>
+              </a>
+            </sc-for>
+          </div>
+        </section>
+
+        <section class="stone" style="border-radius: 8px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+          <h2 style="margin: 0 0 14px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd; text-shadow: 0 1px 0 #000">
+            <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 18px; color: #e88b4b">ᛋ</span>Running
+            <span class="pulse" aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #e88b4b; margin-left: 4px"></span>
+          </h2>
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <sc-for list="{{running}}" as="t" hint-placeholder-count="3">
+              <a href="Task.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #2f3437; text-decoration: none; color: #ece6d8">
+                <span style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                  <span style="font-weight: 600">{{t.title}}</span>
+                  <span style="margin-left: auto; display: flex; gap: 6px">
+                    <span style="font-size: 11px; font-family: 'IBM Plex Mono', monospace; color: {{t.color}}; border: 1px solid {{t.color}}; padding: 1px 7px; border-radius: 3px">{{t.state}}</span>
+                    <span style="font-size: 11px; font-family: 'IBM Plex Mono', monospace; color: #a8a293; border: 1px solid #3a3f42; padding: 1px 7px; border-radius: 3px">≈{{t.cost}}</span>
+                  </span>
+                </span>
+                <span style="position: relative; display: flex; justify-content: space-between; align-items: center; height: 12px" aria-label="Lifecycle position: {{t.state}}" role="img">
+                  <span style="position: absolute; left: 4px; right: 4px; top: 5px; height: 2px; background: #33383b"></span>
+                  <sc-for list="{{t.steps}}" as="s" hint-placeholder-count="7">
+                    <span class="{{s.cls}}" style="position: relative; width: {{s.size}}px; height: {{s.size}}px; border-radius: 50%; background: {{s.bg}}; box-shadow: 0 0 0 2px #16181a"></span>
+                  </sc-for>
+                </span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #a8a293; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: {{t.color}}">{{t.agent}} ›</span> {{t.line}}<span class="pulse" style="color: {{t.color}}">▍</span></span>
+              </a>
+            </sc-for>
+          </div>
+        </section>
+
+        <section class="stone" style="border-radius: 8px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+          <h2 style="margin: 0 0 4px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd; text-shadow: 0 1px 0 #000">
+            <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 18px; color: #e9bd5c">ᚠ</span>Usage
+          </h2>
+          <p style="margin: 0 0 16px; font-size: 12px; color: #9a9486">≈ API-equivalent, not billed · a brake, not a bill</p>
+          <div style="display: flex; justify-content: space-between; align-items: baseline">
+            <span style="color: #a8a293">Today</span>
+            <span style="font-family: 'IBM Plex Mono', monospace"><span style="font-size: 22px; color: #ece6d8">≈$7.42</span> <span style="color: #9a9486">/ $20.00 cap</span></span>
+          </div>
+          <div style="margin: 8px 0 18px; height: 10px; border-radius: 5px; background: #111314; box-shadow: inset 0 2px 3px rgba(0,0,0,.7); overflow: hidden">
+            <div style="width: 37%; height: 100%; background: #e9bd5c; box-shadow: inset 0 1px 0 rgba(255,255,255,.3)"></div>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #2a2e30; padding-top: 12px">
+            <span style="color: #a8a293">Month to date</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 16px">≈$86.10</span>
+          </div>
+        </section>
+
+        <section class="stone" style="border-radius: 8px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+          <h2 style="margin: 0 0 16px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd; text-shadow: 0 1px 0 #000">
+            <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 18px; color: #7cc0c8">ᛃ</span>Pro usage
+          </h2>
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <div>
+              <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px">
+                <span style="font-weight: 600">Week</span>
+                <span style="font-size: 11px; color: #e3a24b; border: 1px solid #e3a24b; padding: 0 6px; border-radius: 3px">warning</span>
+                <span style="margin-left: auto; font-family: 'IBM Plex Mono', monospace">81%</span>
+              </div>
+              <div style="height: 8px; border-radius: 4px; background: #111314; box-shadow: inset 0 2px 3px rgba(0,0,0,.7); overflow: hidden"><div style="width: 81%; height: 100%; background: #e3a24b"></div></div>
+              <div style="font-size: 12px; color: #9a9486; margin-top: 4px">resets in 3d 4h</div>
+            </div>
+            <div>
+              <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px">
+                <span style="font-weight: 600">5h</span>
+                <span style="font-size: 11px; color: #92bf7a; border: 1px solid #92bf7a; padding: 0 6px; border-radius: 3px">allowed</span>
+                <span style="margin-left: auto; font-family: 'IBM Plex Mono', monospace">62%</span>
+              </div>
+              <div style="height: 8px; border-radius: 4px; background: #111314; box-shadow: inset 0 2px 3px rgba(0,0,0,.7); overflow: hidden"><div style="width: 62%; height: 100%; background: #7cc0c8"></div></div>
+              <div style="font-size: 12px; color: #9a9486; margin-top: 4px">resets in 2h 14m</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; align-items: start">
+        <section class="stone" style="border-radius: 8px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+          <h2 style="margin: 0 0 14px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd; text-shadow: 0 1px 0 #000">
+            <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 18px; color: #e88b4b">ᚦ</span>Thor's queue
+          </h2>
+          <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{queue}}" as="q" hint-placeholder-count="3">
+              <li style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #16181a; border: 1px solid #2f3437; border-radius: 6px">
+                <span style="font-family: 'Cinzel', serif; font-size: 16px; color: #e88b4b; width: 22px; text-align: center">{{q.n}}</span>
+                <span style="flex: 1; min-width: 0">
+                  <span style="display: block; font-weight: 500">{{q.title}}</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #9a9486">{{q.repo}}</span>
+                </span>
+                <button aria-label="Move up" onClick="{{q.up}}" style="width: 32px; height: 32px; border-radius: 4px; background: #23272a; border: 1px solid #3a3f42; color: #d8cfbd; cursor: pointer">↑</button>
+                <button aria-label="Move down" onClick="{{q.down}}" style="width: 32px; height: 32px; border-radius: 4px; background: #23272a; border: 1px solid #3a3f42; color: #d8cfbd; cursor: pointer">↓</button>
+              </li>
+            </sc-for>
+          </ol>
+        </section>
+
+        <section class="stone" style="grid-column: span 2; border-radius: 8px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+          <h2 style="margin: 0 0 10px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd; text-shadow: 0 1px 0 #000">
+            <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 18px; color: #d8cfbd">ᛞ</span>All tasks
+          </h2>
+          <div style="overflow-x: auto">
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px">
+              <thead>
+                <tr style="text-align: left; color: #9a9486; font-size: 11px; letter-spacing: .1em; text-transform: uppercase">
+                  <th style="padding: 8px 6px; font-weight: 500; border-bottom: 1px solid #33383b">Task</th>
+                  <th style="padding: 8px 6px; font-weight: 500; border-bottom: 1px solid #33383b">Repo</th>
+                  <th style="padding: 8px 6px; font-weight: 500; border-bottom: 1px solid #33383b">State</th>
+                  <th style="padding: 8px 6px; font-weight: 500; border-bottom: 1px solid #33383b; text-align: right">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{all}}" as="t" hint-placeholder-count="8">
+                  <tr>
+                    <td style="padding: 9px 6px; border-bottom: 1px solid #262a2c"><a href="Task.dc.html" style="color: #ece6d8; text-decoration: none">{{t.title}}</a></td>
+                    <td style="padding: 9px 6px; border-bottom: 1px solid #262a2c; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #a8a293">{{t.repo}}</td>
+                    <td style="padding: 9px 6px; border-bottom: 1px solid #262a2c"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: {{t.fg}}; background: {{t.bg}}; border: 1px solid {{t.color}}; padding: 1px 7px; border-radius: 3px">{{t.state}}</span></td>
+                    <td style="padding: 9px 6px; border-bottom: 1px solid #262a2c; font-family: 'IBM Plex Mono', monospace; text-align: right; color: #a8a293">≈{{t.cost}}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div aria-hidden="true" style="text-align: center; font-family: 'Noto Sans Runic', sans-serif; letter-spacing: 10px; color: #3a3f42; font-size: 14px">ᚠᚢᚦᚨᚱᚲ ᚷᚹᚺᚾᛁᛃ ᛇᛈᛉᛊᛏᛒ ᛖᛗᛚᛜᛞᛟ</div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1360}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { queue: [
+      { id: 'q1', title: 'Cache GitHub issue list', repo: 'bifrost-api' },
+      { id: 'q2', title: 'CLI: --json output for well list', repo: 'gungnir-cli' },
+      { id: 'q3', title: 'Retry policy for outbound webhooks', repo: 'bifrost-api' }
+    ] };
+  }
+  move(i, d) {
+    const q = this.state.queue.slice();
+    const j = i + d;
+    if (j < 0 || j >= q.length) return;
+    const t = q[i]; q[i] = q[j]; q[j] = t;
+    this.setState({ queue: q });
+  }
+  renderVals() {
+    const C = { refining: '#7cc0c8', building: '#e88b4b', reviewing: '#b5a7e0', queued: '#9a9486', approved: '#92bf7a', merged: '#92bf7a', needs: '#f0c05a', discarded: '#8a8577', closed: '#8a8577' };
+    const order = ['refining', 'refinement_review', 'queued', 'building', 'reviewing', 'approved', 'merged'];
+    const steps = (cur, color) => order.map((s, i) => {
+      const c = order.indexOf(cur);
+      if (i < c) return { size: 8, bg: '#6f8f5f', cls: '' };
+      if (i === c) return { size: 12, bg: color, cls: 'pulse' };
+      return { size: 8, bg: '#3a3f42', cls: '' };
+    });
+    const running = [
+      { title: 'Add rate limiting to /auth endpoints', repo: 'bifrost-api', state: 'building', agent: 'Thor', cost: '$1.84', line: 'Bash(npm test -- auth.spec) · 14 passed, 0 failed' },
+      { title: 'Paginate audit log view', repo: 'mimir-web', state: 'refining', agent: 'Saga', cost: '$0.31', line: 'Reading src/routes/audit.tsx' },
+      { title: 'Migrate config loader to zod', repo: 'gungnir-cli', state: 'reviewing', agent: 'Forseti', cost: '$2.40', line: 'Checking src/config/schema.ts:42 against acceptance criteria' }
+    ].map((t) => ({ ...t, color: C[t.state], steps: steps(t.state, C[t.state]) }));
+    const needs = [
+      { title: 'Fix flaky webhook retry test', repo: 'bifrost-api', state: 'refinement_review', why: 'Saga has 2 open questions' },
+      { title: 'Dark mode for settings page', repo: 'mimir-web', state: 'awaiting_decision', why: 'Forseti escalated after 2 fix rounds' },
+      { title: 'Bump Node to 22 in CI', repo: 'gungnir-cli', state: 'paused_budget', why: 'Hit the $5.00 task budget' }
+    ];
+    const queue = this.state.queue.map((q, i) => ({ ...q, n: i + 1, up: () => this.move(i, -1), down: () => this.move(i, 1) }));
+    const all = [
+      ['Add rate limiting to /auth endpoints', 'bifrost-api', 'building', '$1.84'],
+      ['Paginate audit log view', 'mimir-web', 'refining', '$0.31'],
+      ['Migrate config loader to zod', 'gungnir-cli', 'reviewing', '$2.40'],
+      ['Fix flaky webhook retry test', 'bifrost-api', 'refinement_review', '$0.52'],
+      ['Dark mode for settings page', 'mimir-web', 'awaiting_decision', '$4.12'],
+      ['Bump Node to 22 in CI', 'gungnir-cli', 'paused_budget', '$5.00'],
+      ['Structured logging for workers', 'bifrost-api', 'approved', '$3.06'],
+      ['Cache GitHub issue list', 'bifrost-api', 'queued', '$0.44'],
+      ['Empty state for repo list', 'mimir-web', 'merged', '$1.18']
+    ].map(([title, repo, state, cost]) => {
+      const needsYou = ['refinement_review', 'awaiting_decision', 'paused_budget'].includes(state);
+      const color = needsYou ? C.needs : (C[state] || '#9a9486');
+      return { title, repo, state, cost, color, fg: needsYou ? '#1a1408' : color, bg: needsYou ? '#f0c05a' : 'transparent' };
+    });
+    return { running, needs, needsCount: needs.length, queue, all };
+  }
+}
+</script>
+</body>
+</html>
