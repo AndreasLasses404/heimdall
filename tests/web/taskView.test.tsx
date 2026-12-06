@@ -18,6 +18,12 @@ const detail = (extra: Partial<TaskDetail>): TaskDetail => ({
   conversation: [], createdAt: 'now', updatedAt: 'now', spend: 0, transitions: [], auth: 'apiKey', ...extra,
 });
 
+/** The state word in the header's badge, once the task has loaded. Scoped, so the Yggdrasil track's own state labels never collide with it. */
+const headerBadgeWord = async (): Promise<HTMLElement> => {
+  await screen.findByRole('heading', { level: 1 });
+  return document.querySelector('.task-head .task-state-badge > span') as HTMLElement;
+};
+
 describe('TaskView', () => {
   beforeEach(() => {
     api.stream.mockResolvedValue([]);
@@ -87,7 +93,8 @@ describe('TaskView', () => {
     it.each(['refinement_review', 'awaiting_decision', 'paused_budget'] as const)('%s gets the filled needs-you badge', async (state) => {
       api.task.mockResolvedValue(detail({ state }));
       render(<TaskView id="t1" />);
-      const word = await screen.findByText(state);
+      const word = await headerBadgeWord();
+      expect(word.textContent).toBe(state);
       expect(word.parentElement!.textContent).toBe(`${state} · needs you`);
       expect(word.parentElement!.className).toContain('needs-fill');
     });
@@ -95,7 +102,8 @@ describe('TaskView', () => {
     it('other states get an outlined badge with just the state', async () => {
       api.task.mockResolvedValue(detail({ state: 'building' }));
       render(<TaskView id="t1" />);
-      const word = await screen.findByText('building');
+      const word = await headerBadgeWord();
+      expect(word.textContent).toBe('building');
       expect(word.parentElement!.textContent).toBe('building');
       expect(word.parentElement!.className).not.toContain('needs-fill');
     });
@@ -121,7 +129,7 @@ describe('TaskView', () => {
     it.each(['queued', 'building', 'reviewing', 'awaiting_decision', 'merged'] as const)('is absent in %s', async (state) => {
       api.task.mockResolvedValue(detail({ state, prNumber: 4 }));
       render(<TaskView id="t1" />);
-      await screen.findByText(state);
+      await headerBadgeWord();
       expect(screen.queryByText('Forseti approves')).toBeNull();
     });
   });
@@ -154,11 +162,106 @@ describe('TaskView', () => {
       expect(within(aside).queryByRole('heading', { name: 'Latest verdict' })).toBeNull();
     });
 
-    it('labels the reply box and leaves the Yggdrasil spot empty', async () => {
+    it('labels the reply box and shows the Yggdrasil lifecycle panel', async () => {
       api.task.mockResolvedValue(detail({ state: 'refinement_review' }));
       render(<TaskView id="t1" />);
       expect(await screen.findByLabelText('Your reply to Saga')).toBeTruthy();
-      expect(screen.queryByRole('region', { name: /lifecycle/i })).toBeNull();
+      const panel = screen.getByRole('region', { name: 'Task lifecycle' });
+      expect(within(panel).getByRole('heading', { name: 'Yggdrasil' })).toBeTruthy();
+    });
+  });
+
+  describe('Yggdrasil panel', () => {
+    const panel = async () => within(await screen.findByRole('region', { name: 'Task lifecycle' }));
+
+    it('has a native toggle that starts folded, can be focused, and switches between the track and the whole tree', async () => {
+      api.task.mockResolvedValue(detail({ state: 'building' }));
+      render(<TaskView id="t1" />);
+      const p = await panel();
+      const toggle = p.getByRole('button', { name: 'Show the whole tree' });
+      expect(toggle.tagName).toBe('BUTTON');
+      expect(toggle.getAttribute('type')).toBe('button');
+      toggle.focus();
+      expect(document.activeElement).toBe(toggle);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBeTruthy();
+      // folded: the track's labels, no side node, no tree
+      expect(p.getByText('building')).toBeTruthy();
+      expect(p.queryByText('paused_budget')).toBeNull();
+      expect(p.queryByText('TERMINAL')).toBeNull();
+
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(toggle.textContent).toContain('Fold the tree');
+      expect(p.getByText('paused_budget')).toBeTruthy();
+      expect(p.getByText('raise or stop')).toBeTruthy();
+      expect(p.getByText('TERMINAL')).toBeTruthy();
+      expect(p.getByText('◆ this task is here')).toBeTruthy();
+      expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBeTruthy();
+
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.textContent).toContain('Show the whole tree');
+      expect(p.queryByText('paused_budget')).toBeNull();
+    });
+
+    it.each([['building', 'folded'], ['building', 'tree']] as const)('marks exactly one node as the current step in the %2$s view', async (state, view) => {
+      api.task.mockResolvedValue(detail({ state }));
+      render(<TaskView id="t1" />);
+      const region = await screen.findByRole('region', { name: 'Task lifecycle' });
+      if (view === 'tree') fireEvent.click(within(region).getByRole('button', { name: 'Show the whole tree' }));
+      const current = region.querySelectorAll('[aria-current="step"]');
+      expect(current).toHaveLength(1);
+      expect(current[0]!.textContent).toContain('building');
+    });
+
+    it('draws the track for a paused task, naming the paused node and marking it as the step', async () => {
+      api.task.mockResolvedValue(detail({ state: 'paused_budget', pausedFrom: 'building', fixRound: 1 }));
+      render(<TaskView id="t1" />);
+      const region = await screen.findByRole('region', { name: 'Task lifecycle' });
+      const current = region.querySelectorAll('[aria-current="step"]');
+      expect(current).toHaveLength(1);
+      expect(current[0]!.textContent).toContain('building · paused');
+      expect(within(region).getByText('fix loop · round 1 of 2').closest('.ygg-fix')!.className).toContain('ygg-fix-active');
+    });
+
+    it('marks the awaiting_decision chip as the step, gold, with the origin node halted', async () => {
+      api.task.mockResolvedValue(detail({
+        state: 'awaiting_decision', decisionReason: 'fix_cap_reached', fixRound: 2,
+        transitions: [{ ts: 't', event: 'fix_cap_reached', fromState: 'reviewing', toState: 'awaiting_decision' }],
+      }));
+      render(<TaskView id="t1" />);
+      const region = await screen.findByRole('region', { name: 'Task lifecycle' });
+      const current = region.querySelectorAll('[aria-current="step"]');
+      expect(current).toHaveLength(1);
+      expect(current[0]!.className).toContain('ygg-chip-gold');
+      expect(region.querySelector('.ygg-status-halted')!.textContent).toContain('reviewing');
+      fireEvent.click(within(region).getByRole('button', { name: 'Show the whole tree' }));
+      expect(region.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+      expect(region.querySelector('[aria-current="step"]')!.textContent).toContain('this task is here');
+    });
+
+    it('shows a muted chip for closed and discarded tasks', async () => {
+      api.task.mockResolvedValue(detail({ state: 'closed', transitions: [{ ts: 't', event: 'pr_closed', fromState: 'reviewing', toState: 'closed' }] }));
+      render(<TaskView id="t1" />);
+      const p = await panel();
+      expect(p.getByText('closed · PR closed on GitHub')).toBeTruthy();
+    });
+
+    it('sits before the decision panel in document order for an awaiting_decision task', async () => {
+      api.task.mockResolvedValue(detail({ state: 'awaiting_decision', decisionReason: 'error', decisionDetail: 'boom' }));
+      render(<TaskView id="t1" />);
+      const region = await screen.findByRole('region', { name: 'Task lifecycle' });
+      const decision = (await screen.findByRole('button', { name: 'Send to Thor' })).closest('section')!;
+      expect(decision).not.toBe(region);
+      expect(region.compareDocumentPosition(decision) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.querySelector('.task-head')!.nextElementSibling).toBe(region);
+    });
+
+    it.each(['refining', 'merged', 'closed', 'discarded'] as const)('renders for a %s task', async (state) => {
+      api.task.mockResolvedValue(detail({ state }));
+      render(<TaskView id="t1" />);
+      expect(await screen.findByRole('region', { name: 'Task lifecycle' })).toBeTruthy();
     });
   });
 
@@ -230,14 +333,14 @@ describe('TaskView', () => {
       expect(api.merge).not.toHaveBeenCalled();
       fireEvent.click(await screen.findByRole('button', { name: 'Confirm merge' }));
       await waitFor(() => expect(api.merge).toHaveBeenCalledWith('t1'));
-      await waitFor(() => expect(screen.getByText('merged')).toBeTruthy());
+      await waitFor(() => expect(document.querySelector('.task-head .task-state-badge')!.textContent).toBe('merged'));
       expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
     });
 
     it.each(['queued', 'building', 'reviewing', 'awaiting_decision', 'merged', 'closed'] as const)('is absent in %s', async (state) => {
       api.task.mockResolvedValue(detail({ state, prNumber: 4 }));
       render(<TaskView id="t1" />);
-      await screen.findByText(state);
+      await headerBadgeWord();
       expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
     });
   });
@@ -269,7 +372,7 @@ describe('TaskView', () => {
   it('does not call api.spend: the auth mode comes with the task', async () => {
     api.task.mockResolvedValue(detail({ state: 'queued', auth: 'subscription' }));
     render(<TaskView id="t1" />);
-    await screen.findByText('queued');
+    await headerBadgeWord();
     expect(api.spend).not.toHaveBeenCalled();
   });
 

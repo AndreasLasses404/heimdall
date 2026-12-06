@@ -12,6 +12,7 @@ import { Conversation } from '../components/Conversation.tsx';
 import { DecisionPanel } from '../components/DecisionPanel.tsx';
 import { ConfirmDiscard } from '../components/ConfirmDiscard.tsx';
 import { MergeButton } from '../components/MergeButton.tsx';
+import { Yggdrasil } from '../components/Yggdrasil.tsx';
 
 const RUNNING = ['refining', 'building', 'reviewing'];
 const AGENT_NAME = { saga: 'Saga', thor: 'Thor', forseti: 'Forseti' } as const;
@@ -91,8 +92,7 @@ export function TaskView({ id }: { id: string }) {
           </div>
         </header>
 
-        {/* UI rework 4b/7: the Yggdrasil lifecycle panel goes here, directly after the header and before the decision
-            panel. Nothing is drawn in this spot yet; do not put anything else here. */}
+        <Yggdrasil task={task} />
 
         {task.state === 'awaiting_decision' && (
           <DecisionPanel
