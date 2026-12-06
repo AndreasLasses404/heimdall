@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { MAX_FIX_ROUNDS } from '../../src/tasks/types.ts';
 
 const css = readFileSync(new URL('../../web/src/styles.css', import.meta.url), 'utf8');
@@ -14,25 +15,79 @@ describe('styles', () => {
     expect(rule('.sr-only')).toContain('clip');
   });
 
-  it('keeps the Council toggle fixed in the top right, above the drawer', () => {
-    const t = rule('.council-toggle');
-    expect(t).toMatch(/position:\s*fixed/);
-    expect(t).toMatch(/top:/);
-    expect(t).toMatch(/right:/);
-    expect(Number(/z-index:\s*(\d+)/.exec(t ?? '')?.[1])).toBeGreaterThan(Number(/z-index:\s*(\d+)/.exec(rule('.drawer') ?? '')?.[1]));
+  it('sets the Council toggle at the right end of a sticky top bar, above the drawer', () => {
+    const bar = rule('.topbar');
+    expect(bar).toMatch(/position:\s*sticky/);
+    expect(bar).toMatch(/flex-wrap:\s*wrap/);
+    expect(rule('.council-toggle')).toMatch(/margin-left:\s*auto/);
+    expect(rule('.council-toggle')).not.toMatch(/position:\s*fixed/);
+    expect(Number(/z-index:\s*(\d+)/.exec(bar ?? '')?.[1])).toBeGreaterThan(Number(/z-index:\s*(\d+)/.exec(rule('.drawer') ?? '')?.[1]));
+    expect(rule('.drawer')).toContain('top: var(--council-h)');
   });
 
-  it('sits the usage header in the top strip of main, below the Council toggle', () => {
-    expect(rule('main')).toMatch(/position:\s*relative/);
+  it('lays the usage header out in normal flow inside the top bar, and wraps it', () => {
+    expect(rule('main')).not.toMatch(/padding:[^;]*council-h/);
     const h = rule('.usage-header');
-    expect(h).toMatch(/position:\s*absolute/);
-    expect(Number(/z-index:\s*(\d+)/.exec(h ?? '')?.[1])).toBeLessThan(Number(/z-index:\s*(\d+)/.exec(rule('.council-toggle') ?? '')?.[1]));
+    expect(h).not.toMatch(/position:\s*absolute/);
+    expect(h).toMatch(/flex-wrap:\s*wrap/);
     expect(css).toContain('.usage-meter[data-status=rejected] .usage-fill { background: var(--danger); }');
   });
 
-  it('outlines each sidebar link as a button, spaces them, and pushes Settings to the bottom', () => {
-    expect(rule('.sidebar nav a')).toMatch(/border:\s*1px solid/);
-    expect(rule('.sidebar nav')).toMatch(/gap:\s*1\dpx/);
+  it('is dark only, with one token block at the top', () => {
+    expect(css).not.toContain('prefers-color-scheme');
+    expect(css.match(/(^|\n):root\s*\{/g)).toHaveLength(1);
+    expect(css.indexOf(':root')).toBeLessThan(css.indexOf('body {'));
+    expect(rule(':root')).toContain('color-scheme: dark');
+  });
+
+  it('defines the stone palette tokens, with the old variable names pointing at them', () => {
+    const root = rule(':root') ?? '';
+    for (const hex of ['#0f1112', '#1c1f21', '#111314', '#ece6d8', '#a8a293', '#9a9486', '#33383b', '#3a3f42', '#e9bd5c', '#f0c05a',
+      '#7cc0c8', '#e88b4b', '#b5a7e0', '#7fa8d6', '#92bf7a', '#e3a24b', '#a8463f', '#e0675f']) expect(root).toContain(hex);
+    for (const name of ['--bg', '--panel', '--fg', '--muted', '--border', '--accent', '--accent-fg', '--danger', '--warn', '--ok', '--code-bg', '--rune',
+      '--agent-saga', '--agent-thor', '--agent-forseti', '--agent-heimdall', '--agent-owner']) expect(root).toContain(`${name}:`);
+  });
+
+  it('uses the self-hosted font stacks for headings, body, code and runes', () => {
+    const root = rule(':root') ?? '';
+    expect(root).toMatch(/--font-heading:\s*"Cinzel"/);
+    expect(root).toMatch(/--font-body:\s*"IBM Plex Sans"/);
+    expect(root).toMatch(/--font-mono:\s*"IBM Plex Mono"/);
+    expect(root).toMatch(/--font-runic:\s*"Noto Sans Runic",\s*"Segoe UI Historic"/);
+    expect(rule('body')).toContain('var(--font-body)');
+  });
+
+  it('gives panels the stone texture and turns the animations off for reduced motion', () => {
+    expect(rule('.stone')).toContain('#1c1f21');
+    expect(rule('.stone')?.match(/radial-gradient/g)).toHaveLength(2);
+    expect(rule('.panel')).toMatch(/border-radius:\s*8px/);
+    expect(rule('.panel')).toContain('var(--stone-texture)');
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.running-dot[^}]*animation:\s*none/);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.needs-you[^}]*animation:\s*none/);
+  });
+
+  it('colours verdicts success / warning / Saga', () => {
+    expect(rule('.badge.verdict-approve')).toContain('var(--success)');
+    expect(rule('.badge.verdict-fix')).toContain('var(--warning)');
+    expect(rule('.badge.verdict-re_refine')).toContain('var(--saga)');
+  });
+
+  it('does not load fonts from Google, anywhere under web/', () => {
+    const walk = (dir: URL): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (e.name === 'dist' ? [] : walk(new URL(`${e.name}/`, dir))) : [fileURLToPath(new URL(e.name, dir))]);
+    const files = walk(new URL('../../web/', import.meta.url));
+    expect(files.length).toBeGreaterThan(3);
+    for (const f of files) {
+      const text = readFileSync(f, 'utf8');
+      expect(text, f).not.toContain('fonts.googleapis.com');
+      expect(text, f).not.toContain('fonts.gstatic.com');
+    }
+  });
+
+  it('outlines the current sidebar link as a raised button, spaces them, and pushes Settings to the bottom', () => {
+    expect(rule('.sidebar nav a')).toMatch(/border:\s*1px solid transparent/);
+    expect(rule('.sidebar nav')).toMatch(/gap:\s*4px/);
+    expect(css).toMatch(/\.sidebar nav a\[aria-current=page\]\s*\{[^}]*box-shadow/);
     expect(rule('.sidebar nav .nav-bottom')).toMatch(/margin-top:\s*auto/);
     expect(rule('.sidebar nav')).toMatch(/flex:\s*1/);
   });

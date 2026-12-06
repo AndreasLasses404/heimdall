@@ -21,17 +21,21 @@ function useHash(): string {
   return hash;
 }
 
+type Tone = 'gold' | 'well' | 'saga' | 'thor' | 'forseti' | 'muted';
 type Route = 'home' | 'well' | 'new' | 'thor' | 'forseti' | 'settings' | 'task' | 'review';
 
 /** The sidebar, top to bottom. Each agent says its job in a few words; Settings sits apart at the bottom. */
-const NAV: Array<{ route: Route; href: string; label: string; job?: string; bottom?: boolean }> = [
-  { route: 'home', href: '#/', label: 'Home' },
-  { route: 'well', href: '#/well', label: "Urd's Well" },
-  { route: 'new', href: '#/new', label: AGENTS.saga.name, job: AGENTS.saga.job },
-  { route: 'thor', href: '#/thor', label: AGENTS.thor.name, job: AGENTS.thor.job },
-  { route: 'forseti', href: '#/forseti', label: AGENTS.forseti.name, job: AGENTS.forseti.job },
-  { route: 'settings', href: '#/settings', label: 'Settings', bottom: true },
+const NAV: Array<{ route: Route; href: string; label: string; rune: string; tone: Tone; job?: string; bottom?: boolean }> = [
+  { route: 'home', href: '#/', label: 'Home', rune: 'ᛟ', tone: 'gold' },
+  { route: 'well', href: '#/well', label: "Urd's Well", rune: 'ᛚ', tone: 'well', job: 'The task board' },
+  { route: 'new', href: '#/new', label: AGENTS.saga.name, rune: 'ᚨ', tone: 'saga', job: AGENTS.saga.job },
+  { route: 'thor', href: '#/thor', label: AGENTS.thor.name, rune: 'ᚦ', tone: 'thor', job: AGENTS.thor.job },
+  { route: 'forseti', href: '#/forseti', label: AGENTS.forseti.name, rune: 'ᛏ', tone: 'forseti', job: AGENTS.forseti.job },
+  { route: 'settings', href: '#/settings', label: 'Settings', rune: 'ᛇ', tone: 'muted', bottom: true },
 ];
+
+const RUNE_DIVIDER = 'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ';
+const DEFAULT_BAR_HEIGHT = 64;
 
 const COUNCIL_KEY = 'heimdall.council.open';
 
@@ -64,25 +68,52 @@ export function App() {
   else view = <Home />;
   // A review belongs to the Forseti tab.
   const current = (r: Route) => (route === r || (r === 'forseti' && route === 'review') ? 'page' : undefined);
+  // The drawer opens directly below the top bar, which grows when it wraps: publish its height as --council-h.
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    const publish = () => document.documentElement.style.setProperty('--council-h', `${bar.offsetHeight || DEFAULT_BAR_HEIGHT}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(bar);
+    return () => { ro.disconnect(); document.documentElement.style.removeProperty('--council-h'); };
+  }, []);
   return (
     <div className="layout">
       <header className="sidebar">
-        <a href="#/" className="brand"><span className="rune" aria-hidden="true">ᚺ</span>Heimdall</a>
+        <a href="#/" className="brand" aria-label="Heimdall" aria-describedby="brand-sub">
+          <span className="brand-tile" aria-hidden="true">ᚺ</span>
+          <span className="brand-text">
+            <span className="brand-name">Heimdall</span>
+            <span id="brand-sub" className="brand-sub">Warden of the Bifröst</span>
+          </span>
+        </a>
+        <div className="rune-divider" aria-hidden="true">{RUNE_DIVIDER}</div>
         <nav>
           {NAV.map((n) => (
-            <a key={n.route} href={n.href} aria-current={current(n.route)} className={n.bottom ? 'nav-bottom' : undefined}
-              {...(n.job ? { 'aria-label': n.label, 'aria-describedby': `nav-job-${n.route}` } : {})}>
-              <span className="nav-label">{n.label}</span>
-              {n.job && <small id={`nav-job-${n.route}`} className="nav-job">{n.job}</small>}
+            <a key={n.route} href={n.href} aria-current={current(n.route)} aria-label={n.label} className={n.bottom ? 'nav-bottom' : undefined}
+              {...(n.job ? { 'aria-describedby': `nav-job-${n.route}` } : {})}>
+              <span className={`nav-rune tone-${n.tone}`} aria-hidden="true">{n.rune}</span>
+              <span className="nav-text">
+                <span className="nav-label">{n.label}</span>
+                {n.job && <small id={`nav-job-${n.route}`} className="nav-job">{n.job}</small>}
+              </span>
             </a>
           ))}
         </nav>
+        <div className="sidebar-footer">{location.host}</div>
       </header>
-      <button
-        ref={toggleRef} className="council-toggle" aria-expanded={council} aria-controls={COUNCIL_ID}
-        onClick={() => (council ? closeCouncil() : setCouncil(true))}
-      >Council</button>
-      <main><UsageHeader />{view}</main>
+      <main>
+        <div className="topbar" ref={barRef}>
+          <UsageHeader />
+          <button
+            ref={toggleRef} className="council-toggle" aria-expanded={council} aria-controls={COUNCIL_ID}
+            onClick={() => (council ? closeCouncil() : setCouncil(true))}
+          ><span className="council-rune" aria-hidden="true">ᛗ</span>Council</button>
+        </div>
+        <div className="page">{view}</div>
+      </main>
       <CouncilDrawer open={council} onClose={closeCouncil} routeTaskId={route === 'task' ? decodeURIComponent(parts[1]!) : undefined} />
     </div>
   );
