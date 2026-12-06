@@ -4,6 +4,7 @@ import type { Settings as S } from '../api.ts';
 import { AGENTS as AGENT_INFO } from '../agents.ts';
 import { HELP } from '../settingsHelp.ts';
 import { Setting, SettingGroup } from '../components/Setting.tsx';
+import { PageTitle, PanelHeading, PrimaryButton, StonePanel } from '../components/ui.tsx';
 import { MODELS } from '../../../src/config/defaults.ts';
 import type { AgentSettings } from '../../../src/config/defaults.ts';
 
@@ -23,13 +24,15 @@ export function Settings() {
   const [domains, setDomains] = useState('');
   const [perRepo, setPerRepo] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
+  const [msgTone, setMsgTone] = useState<'ok' | 'restart' | 'error'>('ok');
+  const fail = (e: Error) => { setMsg(e.message); setMsgTone('error'); };
 
   useEffect(() => {
     api.settings().then((cfg) => {
       setS(cfg);
       setDomains(cfg.network.defaultAllowedDomains.join('\n'));
       setPerRepo(Object.fromEntries(Object.entries(cfg.network.perRepo).map(([k, v]) => [k, v.join('\n')])));
-    }).catch((e: Error) => setMsg(e.message));
+    }).catch(fail);
     api.repos().then(setRepos).catch((e: Error) => setRepoError(e.message));
   }, []);
   if (!s) return <p>{msg || 'Loading...'}</p>;
@@ -50,14 +53,19 @@ export function Settings() {
       perRepo: Object.fromEntries(Object.entries(perRepo).map(([k, v]) => [k, lines(v)]).filter(([, v]) => v!.length > 0)),
     };
     api.saveSettings({ auth: s.auth, agents: s.agents, budgets: s.budgets, network, ...(token ? { githubToken: token } : {}) })
-      .then((saved) => { setS(saved); setToken(''); setMsg(saved.restartRequired ? 'Saved — restart Heimdall to use the new token.' : 'Saved.'); })
-      .catch((e: Error) => setMsg(e.message));
+      .then((saved) => {
+        setS(saved); setToken('');
+        setMsg(saved.restartRequired ? 'Saved — restart Heimdall to use the new token.' : 'Saved.');
+        setMsgTone(saved.restartRequired ? 'restart' : 'ok');
+      })
+      .catch(fail);
   };
 
   return (
-    <div>
-      <section className="panel">
-        <h2>Settings</h2>
+    <div className="settings-page">
+      <PageTitle rune="ᛇ" tone="muted" title="Settings" tagline="The runes that bind the agents." />
+      <StonePanel className="setting-group">
+        <PanelHeading>Access</PanelHeading>
         <Setting id="auth" title="Agent authentication" help={HELP.auth}>
           {(c) => (
             <select {...c} value={s.auth} onChange={(e) => setS({ ...s, auth: e.target.value as S['auth'] })}>
@@ -69,18 +77,21 @@ export function Settings() {
         <Setting id="token" title="GitHub token" help={HELP.token}>
           {(c) => <input {...c} type="password" autoComplete="off" value={token} placeholder="leave blank to keep current" onChange={(e) => setToken(e.target.value)} />}
         </Setting>
-      </section>
+      </StonePanel>
       <SettingGroup id="repos" title="Repos" help={HELP.repos}>
         {repos.length === 0 ? <p className="muted">No repos yet.</p> : (
-          <ul className="repo-list">{repos.map((r) => <li key={r}>{r}</li>)}</ul>
+          <ul className="repo-chips">{repos.map((r) => <li key={r}>{r}</li>)}</ul>
         )}
         {repoError && <p className="error" role="alert">{repoError}</p>}
-        <button disabled={refreshing} onClick={refreshRepos}>Refresh</button>
+        <button type="button" className="refresh-repos" disabled={refreshing} onClick={refreshRepos}><span aria-hidden="true">↻ </span>Refresh</button>
       </SettingGroup>
       <SettingGroup id="agents" title="Agents" help={HELP.agents}>
         {AGENTS.map((a) => (
           <fieldset key={a} className="agent-settings">
-            <legend><span className="agent-name">{AGENT_INFO[a].name}</span> — {AGENT_INFO[a].job}</legend>
+            <legend>
+              <span className={`agent-rune tone-${a}`} aria-hidden="true">{AGENT_INFO[a].rune}</span>
+              <span className="agent-name">{AGENT_INFO[a].name}</span> — <span className="agent-job">{AGENT_INFO[a].job}</span>
+            </legend>
             <div className="agent-fields">
               <Setting id={`${a}-model`} title="Model">
                 {(c) => (
@@ -104,12 +115,14 @@ export function Settings() {
         ))}
       </SettingGroup>
       <SettingGroup id="budgets" title="Budgets (USD)" help={HELP.budgets}>
-        <Setting id="taskUsd" title="Per task" help={HELP.taskUsd}>
-          {(c) => <input {...c} type="number" min="0" step="0.5" value={s.budgets.taskUsd} onChange={(e) => setS({ ...s, budgets: { ...s.budgets, taskUsd: Number(e.target.value) } })} />}
-        </Setting>
-        <Setting id="dailyUsd" title="Per day" help={HELP.dailyUsd}>
-          {(c) => <input {...c} type="number" min="0" step="0.5" value={s.budgets.dailyUsd} onChange={(e) => setS({ ...s, budgets: { ...s.budgets, dailyUsd: Number(e.target.value) } })} />}
-        </Setting>
+        <div className="budget-fields">
+          <Setting id="taskUsd" title="Per task" help={HELP.taskUsd}>
+            {(c) => <input {...c} type="number" min="0" step="0.5" value={s.budgets.taskUsd} onChange={(e) => setS({ ...s, budgets: { ...s.budgets, taskUsd: Number(e.target.value) } })} />}
+          </Setting>
+          <Setting id="dailyUsd" title="Per day" help={HELP.dailyUsd}>
+            {(c) => <input {...c} type="number" min="0" step="0.5" value={s.budgets.dailyUsd} onChange={(e) => setS({ ...s, budgets: { ...s.budgets, dailyUsd: Number(e.target.value) } })} />}
+          </Setting>
+        </div>
       </SettingGroup>
       <SettingGroup id="network" title="Network allowlist" help={HELP.network}>
         <Setting id="defaultDomains" title="Default allowed domains" help={HELP.defaultDomains}>
@@ -121,7 +134,10 @@ export function Settings() {
           </Setting>
         ))}
       </SettingGroup>
-      <button className="primary" onClick={save}>Save settings</button> <span>{msg}</span>
+      <div className="settings-save">
+        <PrimaryButton onClick={save}>Save settings</PrimaryButton>
+        <span role="status" className={msg ? `save-msg save-msg-${msgTone}` : undefined}>{msg}</span>
+      </div>
     </div>
   );
 }

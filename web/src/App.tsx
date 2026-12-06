@@ -28,9 +28,9 @@ type Route = 'home' | 'well' | 'new' | 'thor' | 'forseti' | 'settings' | 'task' 
 const NAV: Array<{ route: Route; href: string; label: string; rune: string; tone: Tone; job?: string; bottom?: boolean }> = [
   { route: 'home', href: '#/', label: 'Home', rune: 'ᛟ', tone: 'gold' },
   { route: 'well', href: '#/well', label: "Urd's Well", rune: 'ᛚ', tone: 'well', job: 'The task board' },
-  { route: 'new', href: '#/new', label: AGENTS.saga.name, rune: 'ᚨ', tone: 'saga', job: AGENTS.saga.job },
-  { route: 'thor', href: '#/thor', label: AGENTS.thor.name, rune: 'ᚦ', tone: 'thor', job: AGENTS.thor.job },
-  { route: 'forseti', href: '#/forseti', label: AGENTS.forseti.name, rune: 'ᛏ', tone: 'forseti', job: AGENTS.forseti.job },
+  { route: 'new', href: '#/new', label: AGENTS.saga.name, rune: AGENTS.saga.rune, tone: 'saga', job: AGENTS.saga.job },
+  { route: 'thor', href: '#/thor', label: AGENTS.thor.name, rune: AGENTS.thor.rune, tone: 'thor', job: AGENTS.thor.job },
+  { route: 'forseti', href: '#/forseti', label: AGENTS.forseti.name, rune: AGENTS.forseti.rune, tone: 'forseti', job: AGENTS.forseti.job },
   { route: 'settings', href: '#/settings', label: 'Settings', rune: 'ᛇ', tone: 'muted', bottom: true },
 ];
 

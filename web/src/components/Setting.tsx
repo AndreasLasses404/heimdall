@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { PanelHeading, StonePanel } from './ui.tsx';
 
 /** The props that tie a control to its setting's title and description. */
 export type SettingControl = { id: string; 'aria-describedby'?: string };
@@ -20,10 +21,10 @@ export function Setting({ id, title, help, children }: {
 /** A panel of settings with a title and a description for the group as a whole. */
 export function SettingGroup({ id, title, help, children }: { id: string; title: string; help: string; children: ReactNode }) {
   return (
-    <section className="panel" role="group" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}>
-      <h3 id={`${id}-title`}>{title}</h3>
+    <StonePanel className="setting-group" role="group" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}>
+      <PanelHeading id={`${id}-title`}>{title}</PanelHeading>
       <p id={`${id}-help`} className="setting-help muted">{help}</p>
       {children}
-    </section>
+    </StonePanel>
   );
 }

@@ -169,11 +169,9 @@ main { min-width: 0; width: 100%; display: flex; flex-direction: column; }
 
 /* Settings: a title, a short description, then the control. */
 .setting { margin: 0 0 14px; }
-.setting-title { margin: 0; font-weight: 600; }
+.setting-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted-text); }
 .setting-help { margin: 2px 0 6px; font-size: 13px; max-width: 640px; }
 .setting > input:not([type=checkbox]), .setting > select { display: block; width: 100%; max-width: 420px; }
-.agent-settings { border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px 10px; margin: 0 0 10px; }
-.agent-settings legend { padding: 0 6px; }
 /* Model, Effort and Max turns side by side. */
 .agent-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .agent-fields .setting { margin: 0; }
@@ -625,6 +623,7 @@ a.card-title:hover { color: var(--gold-light); text-decoration: underline; }
 }
 .tone-tile-thor { color: var(--agent-thor); border-color: var(--thor-line); box-shadow: var(--shadow-tile), 0 0 18px var(--thor-glow); }
 .tone-tile-forseti { color: var(--agent-forseti); border-color: var(--forseti-line); }
+.tone-tile-muted { width: 56px; height: 56px; border-radius: 8px; font-size: 30px; color: var(--muted-text); }
 .panel-heading-rune.tone-forseti { color: var(--agent-forseti); }
 .panel-heading-rune.tone-muted { color: var(--muted-text); }
 .panel-heading-rune.tone-ok { color: var(--ok); }
@@ -712,3 +711,32 @@ button.pr-review { padding: 0 14px; background: var(--forseti-btn-bg); border-co
 .finding-text { margin: 6px 0 4px; }
 .finding-fix { margin: 0; font-size: 13px; color: var(--muted-dim); }
 .review-stream .panel-heading { font-size: 14px; }
+
+/* Settings */
+.settings-page { display: flex; flex-direction: column; gap: 20px; }
+.settings-page .panel { margin: 0; }
+.setting-group > .setting-help { margin: -6px 0 14px; }
+.setting-group .setting:last-child { margin-bottom: 0; }
+.settings-page .setting > input:not([type=checkbox]), .settings-page .setting > select { min-height: 44px; padding: 0 12px; }
+.settings-page input[type=number], .settings-page textarea { font-family: var(--font-mono); }
+.settings-page textarea { padding: 10px; font-size: 13px; line-height: 1.5; }
+.repo-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; }
+.repo-chips > li { padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 4px; font-family: var(--font-mono); font-size: 12px; color: var(--text-soft); }
+.refresh-repos { min-height: 36px; padding: 0 12px; }
+.agent-settings { margin: 0 0 12px; padding: 10px 14px 14px; border: 1px solid var(--card-line); border-radius: 6px; background: var(--card); }
+.agent-settings:last-child { margin-bottom: 0; }
+.agent-settings legend { display: flex; align-items: center; gap: 8px; padding: 0 6px; color: var(--muted-text); }
+.agent-rune { font-family: var(--font-runic); font-size: 20px; line-height: 1; }
+.agent-settings .agent-name { color: var(--text); }
+.agent-job { font-size: 12px; }
+.agent-fields .setting > input, .agent-fields .setting > select { min-height: 40px; padding: 0 8px; }
+.budget-fields { display: flex; flex-wrap: wrap; gap: 20px; }
+.budget-fields > .setting { flex: 1 1 240px; margin: 0; }
+.budget-fields .setting > input { max-width: 140px; font-size: 15px; }
+/* Save: stays in reach at the bottom of the viewport. */
+.settings-save { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 0; background: var(--ground); border-top: 1px solid var(--line-soft); }
+.settings-save button.primary { min-height: 48px; padding: 0 26px; font-size: 15px; }
+.save-msg { padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line-strong); }
+.save-msg-ok { border-color: var(--success); color: var(--success); background: var(--approve-bg); }
+.save-msg-restart { border-color: var(--warning-border); color: var(--warning-fg); background: var(--warning-bg); }
+.save-msg-error { border-color: var(--danger); color: var(--danger-fg); background: var(--danger-bg); }
