@@ -132,6 +132,15 @@ describe('Council drawer', () => {
     expect(rows[2]!.textContent).toContain('form works');
     expect(rows[1]!.className).toContain('tone-warn');
     expect(rows[0]!.querySelector('.exchange-head')!.textContent).toMatch(/^You/);
+    const avatar = (r: Element) => r.querySelector('.exchange-avatar')!;
+    expect(avatar(rows[0]!).textContent).toBe('ᛗ');
+    expect(avatar(rows[1]!).textContent).toBe('ᛏ');
+    expect(avatar(rows[2]!).textContent).toBe('ᚨ');
+    expect(avatar(rows[2]!).getAttribute('aria-hidden')).toBe('true');
+    expect(rows[2]!.querySelector('.exchange-head .exchange-avatar')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'The Council' })).toBeTruthy();
+    expect(screen.getByText('Following this task · newest first')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close council' }).textContent).toBe('✕');
   });
 
   it('lists exchanges newest first without mutating the entries', async () => {

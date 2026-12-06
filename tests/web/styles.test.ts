@@ -110,6 +110,40 @@ describe('styles', () => {
     expect(css).not.toContain('drawer-backdrop');
   });
 
+  it('centres the merge dialog over a full-viewport dark backdrop, on a gold-bordered stone slab', () => {
+    const backdrop = rule('.merge-backdrop') ?? '';
+    expect(backdrop).toMatch(/position:\s*fixed/);
+    expect(backdrop).toMatch(/inset:\s*0/);
+    expect(backdrop).toContain('align-items: center');
+    expect(backdrop).toContain('justify-content: center');
+    expect(backdrop).toContain('var(--backdrop)');
+    const dialog = rule('.merge-dialog') ?? '';
+    expect(dialog).toContain('var(--stone-texture)');
+    expect(dialog).toContain('var(--needs-border)');
+    expect(rule('.merge-dialog-head h2')).toContain('var(--font-heading)');
+    expect(rule('.merge-dialog-branches')).toContain('var(--font-mono)');
+    expect(rule('.merge-dialog-warn')).toContain('var(--warn-box-border)');
+    expect(rule('.merge-dialog-error')).toContain('#7a3530');
+    expect(rule('.merge-dialog-actions')).toContain('justify-content: flex-end');
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.merge-backdrop \{ animation: none; \} \}/);
+    expect(rule('.confirm-move')).toBe(' border: 2px solid var(--accent); ');
+  });
+
+  it('styles the Council drawer as a recessed panel with tone-coloured entry cards and round rune avatars', () => {
+    const drawer = rule('.drawer') ?? '';
+    expect(drawer).toContain('var(--recess-bg)');
+    expect(drawer).toContain('inset 4px 0 10px');
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.drawer, \.drawer\.open \{ transition: none; \} \}/);
+    expect(rule('.drawer-head h2')).toContain('var(--font-heading)');
+    expect(rule('.drawer-close')).toMatch(/width:\s*36px/);
+    expect(rule('.exchange')).toMatch(/border-left:\s*3px solid var\(--border\)/);
+    expect(rule('.exchange.tone-ok')).toContain('border-left-color: var(--ok)');
+    expect(rule('.exchange.tone-warn')).toContain('border-left-color: var(--warn)');
+    expect(rule('.exchange.tone-bad')).toContain('border-left-color: var(--danger-text)');
+    expect(rule('.exchange-avatar')).toMatch(/border-radius:\s*50%/);
+    expect(rule('.exchange-head > time')).toContain('margin-left: auto');
+  });
+
   it('shares the fix-round cap with the state machine', () => {
     expect(MAX_FIX_ROUNDS).toBe(2);
   });

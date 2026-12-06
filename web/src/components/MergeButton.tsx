@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { api } from '../api.ts';
 import type { MergePreview } from '../api.ts';
 
@@ -10,6 +10,7 @@ export function MergeButton({ taskId, onMerged }: { taskId: string; onMerged: ()
   const [preview, setPreview] = useState<MergePreview>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const headingId = useId();
   const close = () => { setPreview(undefined); setError(''); };
 
   const open = () => {
@@ -30,26 +31,35 @@ export function MergeButton({ taskId, onMerged }: { taskId: string; onMerged: ()
   };
 
   const dialog = preview && (
-    <div role="alertdialog" aria-label="Confirm merge" className="panel confirm-move"
-      onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
-      {preview.prNumber !== undefined && (
-        <p>
-          {preview.url
-            ? <a href={preview.url} target="_blank" rel="noreferrer">PR #{preview.prNumber}</a>
-            : <>PR #{preview.prNumber}</>}
-          {preview.title && <>: <strong>{preview.title}</strong></>}
-        </p>
-      )}
-      {preview.base && <p>Base branch: <code>{preview.base}</code>{preview.head && <> (from <code>{preview.head}</code>)</>}</p>}
-      {preview.method && <p>Merge method: <code>{preview.method}</code></p>}
-      {preview.mergeableState === 'unstable' && (
-        <p className="error" role="alert">Warning: some non-required checks are failing or pending.</p>
-      )}
-      {!preview.ok && <p className="error">{preview.reason ?? 'This PR cannot be merged right now.'}</p>}
-      {error && <p className="error">{error}</p>}
-      <div className="row">
-        {preview.ok && <button className="primary" autoFocus disabled={busy} onClick={confirm}>Confirm</button>}
-        <button autoFocus={!preview.ok} onClick={close}>Cancel</button>
+    <div className="merge-backdrop">
+      <div role="alertdialog" aria-modal="true" aria-labelledby={headingId} className="stone merge-dialog"
+        onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
+        <div className="merge-dialog-head">
+          <span className="merge-dialog-rune" aria-hidden="true">ᛞ</span>
+          <h2 id={headingId}>{preview.prNumber !== undefined ? `Merge PR #${preview.prNumber}?` : 'Merge PR?'}</h2>
+        </div>
+        {preview.title && <div className="merge-dialog-title">{preview.title}</div>}
+        {preview.base && (
+          <p className="merge-dialog-branches">{preview.head ? `${preview.base} ← ${preview.head}` : preview.base}</p>
+        )}
+        {(preview.prNumber !== undefined || preview.method) && (
+          <p className="merge-dialog-meta">
+            {preview.prNumber !== undefined && (preview.url
+              ? <a href={preview.url} target="_blank" rel="noreferrer">PR #{preview.prNumber}</a>
+              : <>PR #{preview.prNumber}</>)}
+            {preview.prNumber !== undefined && preview.method && ' · '}
+            {preview.method && <>Merge method: <code>{preview.method}</code></>}
+          </p>
+        )}
+        {preview.mergeableState === 'unstable' && (
+          <p className="merge-dialog-warn" role="alert"><span aria-hidden="true">⚠</span> Warning: some non-required checks are failing or pending.</p>
+        )}
+        {!preview.ok && <p className="merge-dialog-error">{preview.reason ?? 'This PR cannot be merged right now.'}</p>}
+        {error && <p className="merge-dialog-error">{error}</p>}
+        <div className="merge-dialog-actions">
+          <button autoFocus={!preview.ok} onClick={close}>Cancel</button>
+          {preview.ok && <button className="primary" autoFocus disabled={busy} onClick={confirm}>Confirm</button>}
+        </div>
       </div>
     </div>
   );

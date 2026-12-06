@@ -90,4 +90,32 @@ describe('MergeButton', () => {
     await screen.findByText('unknown task t1');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
+
+  it('is a modal labelled by its heading, with a decorative rune, branches line, read-only method and a passive backdrop', async () => {
+    await open(preview());
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const heading = screen.getByRole('heading', { name: 'Merge PR #12?' });
+    expect(dialog.getAttribute('aria-labelledby')).toBe(heading.id);
+    expect(heading.parentElement!.querySelector('[aria-hidden=true]')!.textContent).toBe('ᛞ');
+    expect(dialog.querySelector('.merge-dialog-title')!.textContent).toBe('Add verbose flag');
+    expect(dialog.querySelector('.merge-dialog-branches')!.textContent).toBe('main ← heimdall/3-add-verbose-flag');
+    expect(dialog.textContent).toContain('Merge method: squash');
+    expect(dialog.querySelector('input')).toBeNull();
+    fireEvent.click(dialog.parentElement!);
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect(api.merge).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(api.merge).toHaveBeenCalledWith('t1'));
+  });
+
+  it('uses a generic heading without a PR number, and shows warnings and blocks in their own boxes', async () => {
+    await open(preview({ prNumber: undefined, mergeableState: 'unstable' }));
+    expect(screen.getByRole('heading', { name: 'Merge PR?' })).toBeTruthy();
+    expect(document.querySelector('.merge-dialog-warn')!.textContent).toMatch(/some non-required checks are failing or pending/);
+    cleanup();
+    await open(preview({ ok: false, reason: 'Conflicts with main' }));
+    expect(document.querySelector('.merge-dialog-error')!.textContent).toBe('Conflicts with main');
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
 });
