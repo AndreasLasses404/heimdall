@@ -30,7 +30,9 @@ describe('Settings', () => {
     render(<Settings />);
     fireEvent.change(await screen.findByPlaceholderText('leave blank to keep current'), { target: { value: 'ghp_new' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-    expect(await screen.findByText('Saved — restart Heimdall to use the new token.')).toBeTruthy();
+    const status = await screen.findByRole('status');
+    await within(status).findByText('Saved — restart Heimdall to use the new token.');
+    expect(status.className).toContain('save-msg-restart');
     expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ githubToken: 'ghp_new' }));
   });
 
@@ -152,4 +154,32 @@ describe('Settings', () => {
       expect(api.saveSettings.mock.calls[0]![0].agents.thor.maxTurns).toBe(150);
     });
   });
+
+  it('has an h1 beside a decorative rune tile, and the repos as chips', async () => {
+    const { container } = render(<Settings />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(container.querySelector('.page-tile')!.getAttribute('aria-hidden')).toBe('true');
+    const group = screen.getByRole('group', { name: 'Repos' });
+    await within(group).findByText('o/r');
+    expect(group.querySelectorAll('.repo-chips > li')).toHaveLength(2);
+    expect(screen.getByRole('heading', { level: 2, name: 'Repos' })).toBeTruthy();
+  });
+
+  it('shows each agent rune beside its name, hidden from assistive tech', async () => {
+    render(<Settings />);
+    const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
+    const rune = thor.querySelector('.agent-rune')!;
+    expect(rune.textContent).toBe('ᚦ');
+    expect(rune.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('marks a failed save as an error in the save bar', async () => {
+    api.saveSettings.mockRejectedValue(new Error('bad token'));
+    render(<Settings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
+    const status = screen.getByRole('status');
+    await within(status).findByText('bad token');
+    expect(status.className).toContain('save-msg-error');
+  });
 });
+

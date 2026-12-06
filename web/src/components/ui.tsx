@@ -74,7 +74,7 @@ export function RunningDot() {
   return <span className="running-dot" aria-hidden="true" />;
 }
 
-export type TileTone = 'thor' | 'forseti' | 'heimdall';
+export type TileTone = 'thor' | 'forseti' | 'heimdall' | 'muted';
 
 /** A page title: a decorative rune tile (hidden from assistive tech) beside the h1 and a one-line tagline. */
 export function PageTitle({ rune, tone, title, tagline }: { rune: string; tone: TileTone; title: ReactNode; tagline: ReactNode }) {

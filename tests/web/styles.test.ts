@@ -155,6 +155,13 @@ describe('Thor, Forseti and Review page styles', () => {
   });
 });
 
+describe('Settings page styles', () => {
+  it('keeps Save in reach with a sticky bar', () => {
+    expect(rule('.settings-save')).toMatch(/position:\s*sticky/);
+    expect(rule('.settings-save')).toMatch(/bottom:\s*0/);
+  });
+});
+
 describe('Saga page styles', () => {
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exact = (sel: string) => new RegExp(`(^|\\n)${esc(sel)}\\s*\\{([^}]*)\\}`).exec(css)?.[2];
