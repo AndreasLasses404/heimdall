@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heimdall · Task detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0f1112}
+a{color:#e9bd5c}a:hover{color:#f6d68c}
+.stone{background-color:#1c1f21;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.28) 1px,transparent 1px);background-size:7px 7px,11px 11px;background-position:0 0,3px 5px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+summary{cursor:pointer}
+textarea,input,select{font-family:inherit}
+</style>
+</helmet>
+<div style="position: relative; display: flex; flex-wrap: wrap; min-height: 100vh; background: #0f1112; color: #ece6d8; font-family: 'IBM Plex Sans', sans-serif; font-size: 14px">
+  <div style="flex: 1 0 232px; max-width: 100%; background: #111314; border-right: 1px solid #2a2e30">
+    <dc-import name="Sidebar" active="{{sideActive}}" hint-size="232px,640px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <dc-import name="Topbar" hint-size="100%,64px"></dc-import>
+    <div style="display: flex; flex-wrap: wrap; flex: 1">
+    <div style="flex: 999 1 640px; min-width: 0; padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 22px; box-sizing: border-box">
+
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <div style="flex: 1 1 420px; min-width: 0">
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: #a8a293; margin-bottom: 6px">
+            <a href="Well.dc.html" style="color: #a8a293">Urd's Well</a><span aria-hidden="true">›</span>
+            <a href="#" style="font-family: 'IBM Plex Mono', monospace; color: #e9bd5c">bifrost-api</a>
+          </div>
+          <h1 style="margin: 0 0 10px; font-family: 'Cinzel', serif; font-weight: 700; font-size: 28px; letter-spacing: .03em; line-height: 1.2; text-shadow: 0 2px 0 #000">Add rate limiting to /auth endpoints</h1>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px">
+            <span style="font-family: 'IBM Plex Mono', monospace; font-weight: 500; padding: 2px 8px; border-radius: 3px; color: {{badge.fg}}; background: {{badge.bg}}; border: 1px solid {{badge.border}}">{{badge.text}}</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; padding: 2px 8px; border-radius: 3px; color: #a8a293; border: 1px solid #3a3f42">≈{{cost}} · API-equivalent</span>
+            <span style="color: #4b5053" aria-hidden="true">|</span>
+            <a href="#">Issue #41</a><a href="#">PR #12</a>
+            <a href="#" style="font-family: 'IBM Plex Mono', monospace">heimdall/rate-limit-auth</a>
+          </div>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
+          <button onClick="{{toggleCouncil}}" aria-pressed="{{councilPressed}}" style="display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 6px; background: #23272a; border: 1px solid #3a3f42; color: #ece6d8; font-weight: 600; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), inset 0 -3px 0 rgba(0,0,0,.45)"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #e9bd5c; font-size: 16px">ᛗ</span>Council</button>
+          <sc-if value="{{showStop}}" hint-placeholder-val="{{ true }}">
+            <sc-if value="{{stopIdle}}" hint-placeholder-val="{{ true }}">
+              <button onClick="{{armStop}}" style="min-height: 44px; padding: 0 18px; border-radius: 6px; background: #3a1d1b; border: 1px solid #a8463f; color: #f2b3ad; font-weight: 600; cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.45)">■ Stop</button>
+            </sc-if>
+            <sc-if value="{{stopArmed}}" hint-placeholder-val="{{ false }}">
+              <span style="display: flex; gap: 6px; align-items: center; padding: 4px; border-radius: 8px; border: 1px dashed #a8463f">
+                <span style="padding: 0 8px; color: #f2b3ad; font-size: 13px">Stop Thor's run?</span>
+                <button onClick="{{disarmStop}}" style="min-height: 36px; padding: 0 12px; border-radius: 5px; background: #23272a; border: 1px solid #3a3f42; color: #ece6d8; cursor: pointer">Cancel</button>
+                <button onClick="{{disarmStop}}" style="min-height: 36px; padding: 0 12px; border-radius: 5px; background: #a8463f; border: 1px solid #c95a52; color: #fff; font-weight: 600; cursor: pointer">Confirm stop</button>
+              </span>
+            </sc-if>
+          </sc-if>
+          <sc-if value="{{showMerge}}" hint-placeholder-val="{{ false }}">
+            <button onClick="{{openMerge}}" style="min-height: 44px; padding: 0 20px; border-radius: 6px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), inset 0 -3px 0 rgba(0,0,0,.25), 0 0 14px rgba(240,192,90,.35)">Merge…</button>
+          </sc-if>
+        </div>
+      </div>
+
+      <section class="stone" aria-label="Task lifecycle" style="border-radius: 10px; padding: 18px 22px 16px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c; overflow-x: auto">
+        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 14px">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #92bf7a; font-size: 18px">ᛉ</span>
+          <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; color: #d8cfbd">Yggdrasil</h2>
+          <span style="font-size: 12px; color: #9a9486">roots to crown · the path every task climbs</span>
+        </div>
+        <div style="min-width: 760px">
+          <div style="position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0">
+            <div aria-hidden="true" style="position: absolute; left: 7%; right: 7%; top: 26px; height: 6px; border-radius: 3px; background: #3a3128; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -2px 0 rgba(0,0,0,.5)"></div>
+            <div aria-hidden="true" style="position: absolute; left: 7%; top: 26px; height: 6px; border-radius: 3px; width: {{trunkPct}}%; background: #6f8f5f; box-shadow: inset 0 1px 0 rgba(255,255,255,.2)"></div>
+            <sc-for list="{{nodes}}" as="n" hint-placeholder-count="7">
+              <div style="position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center">
+                <span class="{{n.cls}}" style="width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #1a1d1f; border: 2px solid {{n.ring}}; box-shadow: inset 0 3px 0 rgba(255,255,255,.05), inset 0 -5px 0 rgba(0,0,0,.55), 0 0 {{n.glow}}px {{n.ring}}; font-family: 'Noto Sans Runic', sans-serif; font-size: 24px; color: {{n.rune_c}}; text-shadow: 0 -1px 0 #000">{{n.rune}}</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: {{n.label_c}}">{{n.state}}</span>
+                <span style="font-size: 11px; color: #9a9486">{{n.who}}</span>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 4px; min-height: 64px">
+            <div style="grid-column: 4 / span 2; display: flex; flex-direction: column; align-items: center">
+              <div aria-hidden="true" style="width: 70%; height: 22px; border: 2px dashed {{fixColor}}; border-top: none; border-radius: 0 0 40px 40px"></div>
+              <span style="margin-top: 4px; font-size: 12px; color: {{fixColor}}"><span aria-hidden="true">↺</span> fix loop · round {{fixRound}} of 2</span>
+            </div>
+            <div style="grid-column: 6 / span 2; display: flex; align-items: center; gap: 10px; padding-left: 8px">
+              <span aria-hidden="true" style="width: 28px; height: 2px; background: {{branchColor}}"></span>
+              <span style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 20px; border: 1px solid {{branchColor}}; background: {{branchBg}}; color: {{branchFg}}; font-family: 'IBM Plex Mono', monospace; font-size: 11px"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 14px">ᚾ</span>awaiting_decision</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <sc-if value="{{isDecision}}" hint-placeholder-val="{{ false }}">
+        <section style="border-radius: 10px; padding: 20px 22px; background: #221d12; border: 1px solid #f0c05a; box-shadow: 0 0 18px rgba(240,192,90,.2), inset 0 -3px 0 rgba(0,0,0,.4)">
+          <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 4px">
+            <span style="font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; background: #f0c05a; color: #1a1408; padding: 2px 8px; border-radius: 3px">needs you</span>
+            <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 18px; color: #f6d68c">Your decision</h2>
+          </div>
+          <p style="margin: 6px 0 14px; color: #ece6d8">Forseti escalated: findings remain after 2 fix rounds.</p>
+          <label for="dn" style="display: block; font-size: 12px; color: #a8a293; margin-bottom: 6px">Notes for the next run (optional)</label>
+          <textarea id="dn" rows="3" placeholder="e.g. Keep the in-memory limiter; don't add Redis." style="width: 100%; box-sizing: border-box; background: #121415; border: 1px solid #4a4030; border-radius: 6px; color: #ece6d8; padding: 10px; font-size: 14px; box-shadow: inset 0 2px 4px rgba(0,0,0,.6)"></textarea>
+          <div style="display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap">
+            <button style="min-height: 44px; padding: 0 16px; border-radius: 6px; background: #1c2a2c; border: 1px solid #7cc0c8; color: #bfe3e7; font-weight: 600; cursor: pointer">ᚨ Back to Saga</button>
+            <button style="min-height: 44px; padding: 0 16px; border-radius: 6px; background: #2c1f16; border: 1px solid #e88b4b; color: #f4c4a2; font-weight: 600; cursor: pointer">ᚦ Send to Thor</button>
+            <button style="min-height: 44px; padding: 0 16px; border-radius: 6px; background: transparent; border: 1px solid #a8463f; color: #f2b3ad; cursor: pointer; margin-left: auto">Discard…</button>
+          </div>
+        </section>
+      </sc-if>
+
+      <sc-if value="{{isBudget}}" hint-placeholder-val="{{ false }}">
+        <section style="border-radius: 10px; padding: 20px 22px; background: #221d12; border: 1px solid #f0c05a; box-shadow: 0 0 18px rgba(240,192,90,.2)">
+          <div style="display: flex; align-items: center; gap: 10px">
+            <span style="font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; background: #f0c05a; color: #1a1408; padding: 2px 8px; border-radius: 3px">needs you</span>
+            <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 18px; color: #f6d68c">Budget paused</h2>
+          </div>
+          <p style="margin: 8px 0 14px">This task reached ≈$5.00 of its $5.00 budget. Thor is paused mid-run.</p>
+          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
+            <label for="raise" style="color: #a8a293">Raise by $</label>
+            <input id="raise" type="number" value="5" min="1" style="width: 80px; min-height: 44px; box-sizing: border-box; background: #121415; border: 1px solid #4a4030; border-radius: 6px; color: #ece6d8; padding: 0 10px; font-family: 'IBM Plex Mono', monospace; font-size: 15px">
+            <button style="min-height: 44px; padding: 0 18px; border-radius: 6px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; cursor: pointer">Raise</button>
+            <button style="min-height: 44px; padding: 0 16px; border-radius: 6px; background: #3a1d1b; border: 1px solid #a8463f; color: #f2b3ad; font-weight: 600; cursor: pointer">Stop…</button>
+          </div>
+        </section>
+      </sc-if>
+
+      <sc-if value="{{isApproved}}" hint-placeholder-val="{{ false }}">
+        <section style="border-radius: 10px; padding: 18px 22px; background: #182116; border: 1px solid #92bf7a; display: flex; align-items: center; gap: 14px; flex-wrap: wrap">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 26px; color: #92bf7a">ᛉ</span>
+          <div style="flex: 1 1 300px">
+            <div style="font-family: 'Cinzel', serif; font-size: 17px; color: #cfe6c2">Forseti approves</div>
+            <div style="color: #a8a293">PR #12 is ready. Nothing is merged until you press Merge and confirm.</div>
+          </div>
+          <button onClick="{{openMerge}}" style="min-height: 44px; padding: 0 20px; border-radius: 6px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; cursor: pointer">Merge…</button>
+        </section>
+      </sc-if>
+
+      <section class="stone" style="border-radius: 10px; padding: 18px 22px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c; display: flex; flex-direction: column; gap: 14px">
+        <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #7cc0c8; font-size: 18px">ᚨ</span>Saga conversation</h2>
+
+        <div style="align-self: flex-end; max-width: 78%; background: #23272a; border: 1px solid #3a3f42; border-radius: 10px 10px 2px 10px; padding: 10px 14px">
+          <div style="font-size: 11px; color: #9a9486; margin-bottom: 4px">You · 54m ago</div>
+          Add rate limiting to the auth endpoints. Login and token refresh are getting hammered.
+        </div>
+
+        <div style="max-width: 92%; background: #142022; border: 1px solid #2f5459; border-radius: 10px 10px 10px 2px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+          <div style="font-size: 11px; color: #7cc0c8">Saga · 52m ago</div>
+          <p style="margin: 0">Neither <code style="font-family: 'IBM Plex Mono', monospace; color: #bfe3e7">/auth/login</code> nor <code style="font-family: 'IBM Plex Mono', monospace; color: #bfe3e7">/auth/refresh</code> is throttled. The app already runs Express behind a proxy, so an in-memory sliding-window limiter fits without new infrastructure.</p>
+          <details style="border-top: 1px solid #25393c; padding-top: 8px">
+            <summary style="color: #bfe3e7">Full findings</summary>
+            <ul style="margin: 8px 0 0; padding-left: 20px; color: #c9c2b3; line-height: 1.6">
+              <li>Routes are mounted in <code>src/routes/auth.ts</code>; no middleware runs before the handlers.</li>
+              <li><code>app.set('trust proxy')</code> is not configured, so <code>req.ip</code> is the proxy's address.</li>
+              <li>Existing tests use supertest; <code>test/auth.spec.ts</code> covers login only.</li>
+            </ul>
+          </details>
+          <div>
+            <div style="font-size: 12px; color: #9a9486; margin-bottom: 4px">Questions</div>
+            <ol style="margin: 0; padding-left: 20px; line-height: 1.6">
+              <li>Limit per IP or per account? <span style="color: #9a9486">Default: per IP, 10 requests per minute.</span></li>
+              <li>Should a 429 include a <code>Retry-After</code> header? <span style="color: #9a9486">Default: yes.</span></li>
+            </ol>
+          </div>
+          <details>
+            <summary style="color: #bfe3e7">Refined task</summary>
+            <dl style="margin: 8px 0 0; display: grid; grid-template-columns: 140px 1fr; gap: 6px 14px; color: #c9c2b3; line-height: 1.5">
+              <dt style="color: #9a9486">Title</dt><dd style="margin: 0">Add rate limiting to /auth endpoints</dd>
+              <dt style="color: #9a9486">Goal</dt><dd style="margin: 0">Throttle login and refresh to stop credential stuffing.</dd>
+              <dt style="color: #9a9486">Context</dt><dd style="margin: 0">Express 4 behind nginx; no Redis available.</dd>
+              <dt style="color: #9a9486">Acceptance</dt><dd style="margin: 0">11th request in 60s from one IP gets 429 with Retry-After · limits configurable · tests cover both routes</dd>
+              <dt style="color: #9a9486">Out of scope</dt><dd style="margin: 0">Per-account lockout, CAPTCHA</dd>
+              <dt style="color: #9a9486">Notes for Thor</dt><dd style="margin: 0">Set trust proxy before keying on IP.</dd>
+            </dl>
+          </details>
+        </div>
+
+        <sc-if value="{{isRefine}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 6px; background: #221d12; border: 1px solid #f0c05a; color: #f6d68c">
+              <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 16px">ᚷ</span>Open questions: answer them, or hand to Thor to accept Saga's defaults.
+            </div>
+            <label for="reply" style="font-size: 12px; color: #a8a293">Your reply to Saga</label>
+            <textarea id="reply" rows="3" placeholder="1. Per IP is fine. 2. Yes, include Retry-After." style="width: 100%; box-sizing: border-box; background: #121415; border: 1px solid #3a3f42; border-radius: 6px; color: #ece6d8; padding: 10px; font-size: 14px; box-shadow: inset 0 2px 4px rgba(0,0,0,.6)"></textarea>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap">
+              <button style="min-height: 44px; padding: 0 16px; border-radius: 6px; background: #1c2a2c; border: 1px solid #7cc0c8; color: #bfe3e7; font-weight: 600; cursor: pointer">Ask Saga to revise</button>
+              <button style="min-height: 44px; padding: 0 16px; border-radius: 6px; background: #e88b4b; border: 1px solid #f4a874; color: #1e1006; font-weight: 700; cursor: pointer">Hand to Thor · accept Saga's defaults</button>
+              <button style="min-height: 44px; padding: 0 16px; border-radius: 6px; background: transparent; border: 1px solid #a8463f; color: #f2b3ad; cursor: pointer; margin-left: auto">Discard…</button>
+            </div>
+          </div>
+        </sc-if>
+        <sc-if value="{{notRefine}}" hint-placeholder-val="{{ true }}">
+          <div style="font-size: 12px; color: #9a9486; border-top: 1px solid #2a2e30; padding-top: 10px">You handed this to Thor with Saga's defaults · 41m ago</div>
+        </sc-if>
+      </section>
+
+      <section aria-label="Live stream" style="border-radius: 10px; border: 1px solid #33383b; background: #0b0c0d; box-shadow: inset 0 3px 8px rgba(0,0,0,.8); font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #15181a; border-bottom: 1px solid #2a2e30; font-family: 'IBM Plex Sans', sans-serif">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #e9bd5c">ᛊ</span>
+          <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd">Live stream</h2>
+          <span style="margin-left: auto; font-size: 12px; color: #9a9486">auto-scrolling</span>
+        </div>
+        <details style="padding: 8px 16px; border-bottom: 1px solid #1d2022; color: #9a9486">
+          <summary><span style="color: #7cc0c8">Saga</span> · run r-2c91 · done – 18 turns, ≈$0.52</summary>
+        </details>
+        <details style="padding: 8px 16px; border-bottom: 1px solid #1d2022; color: #9a9486">
+          <summary><span style="color: #e88b4b">Thor</span> · run r-41b7 · done – 42 turns, ≈$1.23</summary>
+        </details>
+        <details style="padding: 8px 16px; border-bottom: 1px solid #1d2022; color: #9a9486">
+          <summary><span style="color: #b5a7e0">Forseti</span> · run r-5d0e · done – 12 turns, ≈$0.44 · verdict fix</summary>
+        </details>
+        <div style="padding: 10px 16px 6px; color: #e88b4b; font-weight: 500">ᚦ Thor · run r-7f3a <span style="color: #9a9486; font-weight: 400">· fix round 1/2</span> <span class="pulse" aria-hidden="true" style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #e88b4b; vertical-align: middle"></span></div>
+        <div style="padding: 0 16px 14px; display: flex; flex-direction: column; gap: 6px; line-height: 1.55">
+          <div style="color: #d8cfbd">Forseti flagged that the limiter keys on the proxy address. Setting trust proxy first.</div>
+          <details style="color: #9a9486"><summary style="font-style: italic">thinking</summary><div style="padding: 4px 0 0 14px">nginx sets X-Forwarded-For with one hop, so trust proxy = 1 is the narrow setting.</div></details>
+          <details style="background: #15181a; border: 1px solid #2a2e30; border-radius: 4px; padding: 6px 10px"><summary style="color: #bfe3e7">Edit(src/app.ts) <span style="color: #92bf7a">✓</span></summary><pre style="margin: 6px 0 0; color: #c9c2b3; white-space: pre-wrap">+ app.set('trust proxy', 1)</pre></details>
+          <div style="color: #9a9486"><span style="color: #b5a7e0; border: 1px solid #4b4466; padding: 0 5px; border-radius: 3px; font-size: 11px">helper</span> Explore: no other routes read req.ip directly.</div>
+          <div style="color: #f2b3ad; background: #2a1412; border: 1px solid #7a3530; border-radius: 4px; padding: 5px 10px">⛔ blocked · Bash(curl https://registry.npmjs.org/express-rate-limit) · network: domain not in allowlist</div>
+          <details open="" style="background: #15181a; border: 1px solid #2a2e30; border-radius: 4px; padding: 6px 10px"><summary style="color: #bfe3e7">Bash(npm test -- auth.spec) <span class="pulse" style="color: #e88b4b">running…</span></summary><pre style="margin: 6px 0 0; color: #c9c2b3; white-space: pre-wrap">PASS test/auth.spec.ts
+  ✓ login returns 429 after 10 attempts (41 ms)
+  ✓ refresh returns 429 after 10 attempts (38 ms)
+  ✓ 429 includes Retry-After (5 ms)</pre></details>
+          <div style="color: #d8cfbd">All auth tests pass. Writing the refresh-path test Forseti asked for<span class="pulse" style="color: #e88b4b">▍</span></div>
+        </div>
+      </section>
+    </div>
+
+    <aside aria-label="Timeline" style="flex: 1 1 300px; min-width: 0; max-width: 100%; padding: 24px 24px 48px 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px">
+      <section class="stone" style="border-radius: 10px; padding: 18px 18px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+        <h2 style="margin: 0 0 14px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #7fa8d6; font-size: 17px">ᛚ</span>Timeline</h2>
+        <ol style="list-style: none; margin: 0; padding: 0 0 0 4px; border-left: 2px solid #3a3128">
+          <sc-for list="{{timeline}}" as="e" hint-placeholder-count="7">
+            <li style="position: relative; padding: 0 0 14px 18px">
+              <span aria-hidden="true" style="position: absolute; left: -7px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: {{e.dot}}; box-shadow: 0 0 0 3px #1c1f21"></span>
+              <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #ece6d8">{{e.state}}</div>
+              <div style="font-size: 12px; color: #9a9486">{{e.time}} · {{e.note}}</div>
+            </li>
+          </sc-for>
+        </ol>
+      </section>
+      <section class="stone" style="border-radius: 10px; padding: 18px 18px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c; display: flex; flex-direction: column; gap: 12px">
+        <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #b5a7e0; font-size: 17px">ᛏ</span>Latest verdict</h2>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600; color: #1e1406; background: #e3a24b; padding: 2px 8px; border-radius: 3px">fix</span>
+          <span style="font-size: 12px; color: #a8a293">fix round 1/2 · <a href="#">PR #12</a></span>
+        </div>
+        <p style="margin: 0; color: #c9c2b3; line-height: 1.5">Limiting works for login, but every client shares one key behind the proxy, and refresh has no 429 test.</p>
+        <div style="border: 1px solid #5c4421; background: #1f1a12; border-radius: 6px; padding: 10px 12px">
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span style="font-size: 11px; font-weight: 600; color: #e3a24b; border: 1px solid #e3a24b; padding: 0 6px; border-radius: 3px">major</span><code style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #a8a293">src/middleware/rateLimit.ts:58</code></div>
+          <p style="margin: 6px 0 4px; font-size: 13px">Limiter keys on <code>req.ip</code>; behind nginx every client shares one address.</p>
+          <p style="margin: 0; font-size: 12px; color: #9a9486">Suggestion: set trust proxy and key on the forwarded client IP.</p>
+        </div>
+        <div style="border: 1px solid #33383b; background: #181a1c; border-radius: 6px; padding: 10px 12px">
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span style="font-size: 11px; font-weight: 600; color: #c9c2b3; border: 1px solid #6a6f72; padding: 0 6px; border-radius: 3px">minor</span><code style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #a8a293">test/auth.spec.ts</code></div>
+          <p style="margin: 6px 0 4px; font-size: 13px">No test covers the refresh endpoint's 429 path.</p>
+          <p style="margin: 0; font-size: 12px; color: #9a9486">Suggestion: mirror the login test for /auth/refresh.</p>
+        </div>
+      </section>
+    </aside>
+
+    <sc-if value="{{council}}" hint-placeholder-val="{{ true }}">
+      <aside aria-label="Council" style="flex: 1 1 320px; max-width: 360px; min-width: 0; background: #131517; border-left: 1px solid #2a2e30; box-shadow: inset 4px 0 10px rgba(0,0,0,.5); padding: 20px 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #e9bd5c; font-size: 20px">ᛗ</span>
+          <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 17px; letter-spacing: .08em">The Council</h2>
+          <button onClick="{{toggleCouncil}}" aria-label="Close council" style="margin-left: auto; width: 36px; height: 36px; border-radius: 6px; background: #23272a; border: 1px solid #3a3f42; color: #ece6d8; cursor: pointer">✕</button>
+        </div>
+        <div style="font-size: 12px; color: #9a9486">Following this task · newest first</div>
+        <sc-for list="{{feed}}" as="f" hint-placeholder-count="8">
+          <div style="display: flex; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #1a1d1f; border: 1px solid #2a2e30; border-left: 3px solid {{f.tone}}">
+            <span aria-hidden="true" style="flex: 0 0 26px; height: 26px; border-radius: 50%; background: #23272a; border: 1px solid #3a3f42; display: flex; align-items: center; justify-content: center; font-family: 'Noto Sans Runic', sans-serif; font-size: 13px; color: {{f.color}}">{{f.rune}}</span>
+            <div style="flex: 1; min-width: 0">
+              <div style="display: flex; gap: 6px; font-size: 12px"><span style="color: {{f.color}}; font-weight: 600">{{f.who}}</span><span style="margin-left: auto; color: #9a9486">{{f.ago}}</span></div>
+              <div style="font-size: 13px; color: #d8cfbd">{{f.text}}</div>
+            </div>
+          </div>
+        </sc-for>
+      </aside>
+    </sc-if>
+    </div>
+  </main>
+
+  <sc-if value="{{mergeOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(5,6,7,.72); display: flex; align-items: flex-start; justify-content: center; padding-top: 160px; z-index: 10">
+      <div role="dialog" aria-modal="true" aria-labelledby="mt" class="stone" style="width: 520px; max-width: calc(100% - 32px); border-radius: 12px; border: 1px solid #6b5426; box-shadow: 0 0 0 1px #000, 0 20px 60px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06); padding: 24px 26px">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 26px; color: #e9bd5c">ᛞ</span>
+          <h2 id="mt" style="margin: 0; font-family: 'Cinzel', serif; font-size: 20px">Merge PR #12?</h2>
+        </div>
+        <div style="font-weight: 600; margin-bottom: 4px">Add rate limiting to /auth endpoints</div>
+        <div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #a8a293; margin-bottom: 16px">main ← heimdall/rate-limit-auth</div>
+        <sc-if value="{{mergeOk}}" hint-placeholder-val="{{ true }}">
+          <fieldset style="border: 1px solid #33383b; border-radius: 8px; padding: 10px 14px; margin: 0 0 14px">
+            <legend style="padding: 0 6px; font-size: 12px; color: #a8a293">Merge method</legend>
+            <div style="display: flex; gap: 18px; flex-wrap: wrap">
+              <label style="display: flex; gap: 6px; align-items: center; min-height: 32px"><input type="radio" name="mm" checked="">squash</label>
+              <label style="display: flex; gap: 6px; align-items: center; min-height: 32px"><input type="radio" name="mm">merge</label>
+              <label style="display: flex; gap: 6px; align-items: center; min-height: 32px"><input type="radio" name="mm">rebase</label>
+            </div>
+          </fieldset>
+          <div style="padding: 10px 12px; border-radius: 6px; background: #241d10; border: 1px solid #8a6a2a; color: #f0d29a; font-size: 13px; margin-bottom: 18px">⚠ 1 non-required check is failing: <code>lint-docs</code></div>
+          <div style="display: flex; gap: 10px; justify-content: flex-end">
+            <button onClick="{{closeMerge}}" style="min-height: 44px; padding: 0 18px; border-radius: 6px; background: #23272a; border: 1px solid #3a3f42; color: #ece6d8; cursor: pointer">Cancel</button>
+            <button onClick="{{closeMerge}}" style="min-height: 44px; padding: 0 22px; border-radius: 6px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; cursor: pointer">Confirm merge</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{mergeBlocked}}" hint-placeholder-val="{{ false }}">
+          <div style="padding: 10px 12px; border-radius: 6px; background: #2a1412; border: 1px solid #7a3530; color: #f2b3ad; font-size: 13px; margin-bottom: 18px">This PR can't be merged: the branch has conflicts with main.</div>
+          <div style="display: flex; justify-content: flex-end">
+            <button onClick="{{closeMerge}}" style="min-height: 44px; padding: 0 18px; border-radius: 6px; background: #23272a; border: 1px solid #3a3f42; color: #ece6d8; cursor: pointer">Cancel</button>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"taskState":{"editor":"enum","options":["building","refinement_review","awaiting_decision","paused_budget","approved"],"default":"building"},"mergeBlocked":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { council: true, merge: false, stop: false }; }
+  renderVals() {
+    const st = this.props.taskState ?? 'building';
+    const blocked = this.props.mergeBlocked ?? false;
+    const GOLD = '#f0c05a';
+    const defs = [
+      ['refining', 'ᚨ', 'Saga', '#7cc0c8'], ['refinement_review', 'ᚷ', 'You', GOLD], ['queued', 'ᛁ', 'waits for Thor', '#9a9486'],
+      ['building', 'ᚦ', 'Thor', '#e88b4b'], ['reviewing', 'ᛏ', 'PR + Forseti', '#b5a7e0'], ['approved', 'ᛉ', 'You · merge', '#92bf7a'], ['merged', 'ᛞ', 'crown', '#92bf7a']
+    ];
+    const curMap = { building: 3, refinement_review: 1, awaiting_decision: 4, paused_budget: 3, approved: 5 };
+    const cur = curMap[st];
+    const nodes = defs.map(([state, rune, who, c], i) => {
+      let ring = '#33383b', rune_c = '#4b5053', label_c = '#9a9486', glow = 0, cls = '';
+      if (i < cur) { ring = '#6f8f5f'; rune_c = '#92bf7a'; }
+      if (i === cur) {
+        const col = (st === 'paused_budget' || st === 'refinement_review') ? GOLD : (st === 'awaiting_decision' ? '#6a6f72' : c);
+        ring = col; rune_c = col; label_c = '#ece6d8'; glow = st === 'awaiting_decision' ? 0 : 14; cls = st === 'awaiting_decision' ? '' : 'pulse';
+      }
+      return { state: (i === cur && st === 'paused_budget') ? 'building · paused' : state, rune, who, ring, rune_c, label_c, glow, cls };
+    });
+    const isDecision = st === 'awaiting_decision';
+    const needs = ['refinement_review', 'awaiting_decision', 'paused_budget'].includes(st);
+    const agentColor = { building: '#e88b4b', approved: '#92bf7a' }[st] || GOLD;
+    const badge = needs ? { text: st + ' · needs you', fg: '#1a1408', bg: GOLD, border: GOLD } : { text: st, fg: agentColor, bg: 'transparent', border: agentColor };
+    const fixRound = isDecision ? 2 : 1;
+    const fixActive = st === 'building' || isDecision;
+    const timeline = [
+      { state: 'refining', time: '09:54', note: 'Saga started', dot: '#7cc0c8' },
+      { state: 'refinement_review', time: '10:02', note: '2 open questions', dot: GOLD },
+      { state: 'queued', time: '10:21', note: 'you accepted defaults', dot: '#92bf7a' },
+      { state: 'building', time: '10:24', note: 'Thor run r-41b7', dot: '#92bf7a' },
+      { state: 'reviewing', time: '10:43', note: 'PR #12 opened', dot: '#92bf7a' },
+      { state: 'building', time: '10:49', note: 'verdict fix · round 1/2', dot: '#e3a24b' }
+    ];
+    if (st === 'refinement_review') timeline.splice(2);
+    if (st === 'paused_budget') timeline.push({ state: 'paused_budget', time: '11:02', note: 'task budget reached', dot: GOLD });
+    if (st === 'awaiting_decision') timeline.push({ state: 'reviewing', time: '11:05', note: 'verdict fix · round 2/2', dot: '#e3a24b' }, { state: 'awaiting_decision', time: '11:12', note: 'fix cap reached', dot: '#e0675f' });
+    if (st === 'approved') timeline.push({ state: 'reviewing', time: '11:05', note: 're-review', dot: '#92bf7a' }, { state: 'approved', time: '11:11', note: 'verdict approve', dot: '#92bf7a' });
+    timeline.reverse();
+    const feed = [
+      ['Thor', 'ᚦ', '#e88b4b', 'Running fix round 1/2', '#92bf7a', '1m'],
+      ['Heimdall → Thor', 'ᚺ', '#e9bd5c', "Sent Forseti's findings back to Thor", '#e3a24b', '6m'],
+      ['Forseti', 'ᛏ', '#b5a7e0', 'Verdict: fix (1 major, 1 minor)', '#e3a24b', '7m'],
+      ['Heimdall', 'ᚺ', '#e9bd5c', 'Opened PR #12', '#92bf7a', '18m'],
+      ['Thor', 'ᚦ', '#e88b4b', 'Work report (tests passed)', '#92bf7a', '19m'],
+      ['You → Saga', 'ᛗ', '#ece6d8', "Handed to Thor with Saga's defaults", '#92bf7a', '41m'],
+      ['Saga → You', 'ᚨ', '#7cc0c8', 'Saga replied: 2 questions', '#e3a24b', '52m'],
+      ['You → Saga', 'ᛗ', '#ece6d8', 'Asked Saga', '#92bf7a', '54m']
+    ].map(([who, rune, color, text, tone, ago]) => ({ who, rune, color, text, tone, ago }));
+    return {
+      sideActive: 'well', badge, cost: { building: '$3.07', refinement_review: '$0.52', awaiting_decision: '$4.12', paused_budget: '$5.00', approved: '$3.06' }[st],
+      nodes, trunkPct: Math.max(0, cur) * 14.3,
+      fixRound, fixColor: fixActive ? '#e3a24b' : '#4b5053',
+      branchColor: isDecision ? GOLD : '#3a3f42', branchBg: isDecision ? '#221d12' : 'transparent', branchFg: isDecision ? '#f6d68c' : '#6a6f72',
+      isDecision, isBudget: st === 'paused_budget', isApproved: st === 'approved', isRefine: st === 'refinement_review', notRefine: st !== 'refinement_review',
+      showStop: st === 'building', stopIdle: !this.state.stop, stopArmed: this.state.stop,
+      armStop: () => this.setState({ stop: true }), disarmStop: () => this.setState({ stop: false }),
+      showMerge: st === 'approved',
+      council: this.state.council, councilPressed: this.state.council ? 'true' : 'false', toggleCouncil: () => this.setState({ council: !this.state.council }),
+      mergeOpen: this.state.merge, openMerge: () => this.setState({ merge: true }), closeMerge: () => this.setState({ merge: false }),
+      mergeOk: !blocked, mergeBlocked: blocked,
+      timeline, feed
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heimdall · Review detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0f1112}
+a{color:#e9bd5c}a:hover{color:#f6d68c}
+.stone{background-color:#1c1f21;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.28) 1px,transparent 1px);background-size:7px 7px,11px 11px;background-position:0 0,3px 5px}
+summary{cursor:pointer}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #0f1112; color: #ece6d8; font-family: 'IBM Plex Sans', sans-serif; font-size: 14px">
+  <div style="flex: 1 0 232px; max-width: 100%; background: #111314; border-right: 1px solid #2a2e30">
+    <dc-import name="Sidebar" active="forseti" hint-size="232px,640px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <dc-import name="Topbar" hint-size="100%,64px"></dc-import>
+    <div style="padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 22px; box-sizing: border-box; max-width: 1240px; width: 100%">
+      <div>
+        <div style="font-size: 12px; color: #a8a293; margin-bottom: 6px"><a href="Forseti.dc.html" style="color: #a8a293">Forseti</a> › Standalone review · read-only, nothing posted to GitHub</div>
+        <h1 style="margin: 0 0 10px; font-family: 'Cinzel', serif; font-weight: 700; font-size: 28px; letter-spacing: .03em; text-shadow: 0 2px 0 #000">Support SSO login via OIDC</h1>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px">
+          <a href="#" style="font-family: 'IBM Plex Mono', monospace">bifrost-api#14</a>
+          <span style="font-family: 'IBM Plex Mono', monospace; color: #92bf7a; border: 1px solid #92bf7a; padding: 1px 7px; border-radius: 3px">open</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; font-weight: 600; color: #1e1406; background: #e3a24b; padding: 1px 7px; border-radius: 3px">fix</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; color: #a8a293; border: 1px solid #3a3f42; padding: 1px 7px; border-radius: 3px">≈$0.61 · API-equivalent</span>
+          <span style="color: #9a9486">reviewed at <code style="font-family: 'IBM Plex Mono', monospace; color: #c9c2b3">3e9c1af</code></span>
+          <span style="color: #e3a24b; border: 1px solid #e3a24b; padding: 1px 7px; border-radius: 3px">⚠ head moved to 8b20d4c since review</span>
+        </div>
+      </div>
+
+      <section class="stone" style="border-radius: 10px; padding: 18px 22px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+        <h2 style="margin: 0 0 8px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #b5a7e0">ᛏ</span>Forseti's judgement</h2>
+        <p style="margin: 0; color: #c9c2b3; line-height: 1.55">The OIDC flow works for the happy path, but the callback trusts the state parameter without checking it against the session, and tokens are logged at debug level.</p>
+      </section>
+
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+        <section style="display: flex; flex-direction: column; gap: 10px">
+          <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: {{g.color}}">
+            <span style="font-family: 'IBM Plex Mono', monospace; font-weight: 600; padding: 1px 8px; border-radius: 3px; color: {{g.fg}}; background: {{g.bg}}; border: 1px solid {{g.color}}; letter-spacing: 0; text-transform: none">{{g.name}}</span>{{g.count}}
+          </h2>
+          <sc-for list="{{g.items}}" as="f" hint-placeholder-count="2">
+            <article style="border-radius: 8px; padding: 12px 16px; background: #181a1c; border: 1px solid #2f3437; border-left: 4px solid {{g.color}}">
+              <code style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #a8a293">{{f.loc}}</code>
+              <p style="margin: 6px 0 4px">{{f.text}}</p>
+              <p style="margin: 0; font-size: 13px; color: #9a9486">Suggestion: {{f.fix}}</p>
+            </article>
+          </sc-for>
+        </section>
+      </sc-for>
+
+      <section aria-label="Live stream" style="border-radius: 10px; border: 1px solid #33383b; background: #0b0c0d; box-shadow: inset 0 3px 8px rgba(0,0,0,.8); font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #15181a; border-bottom: 1px solid #2a2e30; font-family: 'IBM Plex Sans', sans-serif">
+          <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd">Live stream</h2>
+        </div>
+        <div style="padding: 10px 16px 4px; color: #b5a7e0; font-weight: 500">ᛏ Forseti · run r-3b77</div>
+        <div style="padding: 0 16px 14px; display: flex; flex-direction: column; gap: 6px; line-height: 1.55">
+          <details style="background: #15181a; border: 1px solid #2a2e30; border-radius: 4px; padding: 6px 10px"><summary style="color: #bfe3e7">Bash(git diff main...3e9c1af --stat)</summary><pre style="margin: 6px 0 0; color: #c9c2b3; white-space: pre-wrap"> src/auth/oidc.ts      | 184 +++++
+ src/routes/auth.ts    |  22 +-
+ test/oidc.spec.ts     |  61 ++</pre></details>
+          <details style="color: #9a9486"><summary style="font-style: italic">thinking</summary><div style="padding: 4px 0 0 14px">The state param is generated but never stored. That defeats CSRF protection on the callback.</div></details>
+          <div style="color: #d8cfbd">Verdict: fix. 1 blocker, 2 major, 1 minor.</div>
+          <div style="color: #9a9486; border-top: 1px dashed #2a2e30; padding-top: 6px">done – 16 turns, ≈$0.61</div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const groups = [
+      { name: 'blocker', color: '#e0675f', fg: '#fff', bg: '#a8463f', items: [
+        { loc: 'src/auth/oidc.ts:88', text: 'The callback never compares the state parameter with the value stored in the session.', fix: 'Store state in the session at /login and reject mismatches with 400.' } ] },
+      { name: 'major', color: '#e3a24b', fg: '#e3a24b', bg: 'transparent', items: [
+        { loc: 'src/auth/oidc.ts:132', text: 'Access and ID tokens are written to the debug log.', fix: 'Log the token subject only.' },
+        { loc: 'src/routes/auth.ts:41', text: 'Discovery document is fetched on every request.', fix: 'Cache it with the provider TTL.' } ] },
+      { name: 'minor', color: '#a8a293', fg: '#c9c2b3', bg: 'transparent', items: [
+        { loc: 'test/oidc.spec.ts', text: 'No test for an expired authorization code.', fix: 'Add a case using the mock provider.' } ] }
+    ].map((g) => ({ ...g, count: g.items.length + (g.items.length === 1 ? ' finding' : ' findings') }));
+    return { groups };
+  }
+}
+</script>
+</body>
+</html>

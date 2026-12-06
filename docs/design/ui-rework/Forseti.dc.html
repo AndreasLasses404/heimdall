@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heimdall · Forseti</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0f1112}
+a{color:#e9bd5c}a:hover{color:#f6d68c}
+.stone{background-color:#1c1f21;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.28) 1px,transparent 1px);background-size:7px 7px,11px 11px;background-position:0 0,3px 5px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+select,button{font-family:inherit}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #0f1112; color: #ece6d8; font-family: 'IBM Plex Sans', sans-serif; font-size: 14px">
+  <div style="flex: 1 0 232px; max-width: 100%; background: #111314; border-right: 1px solid #2a2e30">
+    <dc-import name="Sidebar" active="forseti" hint-size="232px,640px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <dc-import name="Topbar" hint-size="100%,64px"></dc-import>
+    <div style="padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px; box-sizing: border-box; max-width: 1240px; width: 100%">
+      <div style="display: flex; align-items: center; gap: 16px">
+        <div class="stone" aria-hidden="true" style="width: 64px; height: 64px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: 'Noto Sans Runic', sans-serif; font-size: 34px; color: #b5a7e0; border: 1px solid #4b4466; box-shadow: inset 0 2px 0 rgba(255,255,255,.05), inset 0 -4px 0 rgba(0,0,0,.45), 0 3px 0 #08090a, 0 0 18px rgba(181,167,224,.2)">ᛏ</div>
+        <div>
+          <h1 style="margin: 0; font-family: 'Cinzel', serif; font-weight: 700; font-size: 30px; letter-spacing: .06em; text-shadow: 0 2px 0 #000">Forseti</h1>
+          <p style="margin: 2px 0 0; color: #a8a293">Judge of Glitnir. Reviews every PR and rules approve, fix or re-refine.</p>
+        </div>
+      </div>
+
+      <section class="stone" style="border-radius: 10px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px">
+          <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #b5a7e0">ᛈ</span>Pull requests</h2>
+          <label for="fr" style="margin-left: auto; font-size: 12px; color: #a8a293">Repo</label>
+          <select id="fr" style="min-height: 40px; padding: 0 10px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8"><option>bifrost-api</option><option>mimir-web</option><option>gungnir-cli</option></select>
+        </div>
+        <p style="margin: 0 0 12px; font-size: 12px; color: #9a9486">Every open PR, whoever opened it. Standalone reviews are read-only and post nothing to GitHub.</p>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <sc-for list="{{prs}}" as="p" hint-placeholder-count="5">
+            <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-radius: 6px; background: #16181a; border: 1px solid #2f3437">
+              <span style="font-family: 'IBM Plex Mono', monospace; color: #a8a293; width: 34px">#{{p.n}}</span>
+              <span style="flex: 1 1 260px; min-width: 0">
+                <span style="display: block; font-weight: 500">{{p.title}}</span>
+                <span style="font-size: 12px; color: #9a9486">by {{p.author}}</span>
+              </span>
+              <span style="display: flex; gap: 6px; flex-wrap: wrap">
+                <sc-if value="{{p.draft}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; color: #c9c2b3; border: 1px solid #6a6f72; padding: 0 6px; border-radius: 3px">draft</span></sc-if>
+                <sc-if value="{{p.fork}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; color: #7fa8d6; border: 1px solid #7fa8d6; padding: 0 6px; border-radius: 3px">fork</span></sc-if>
+                <sc-if value="{{p.reviewed}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; font-weight: 600; color: {{p.vFg}}; background: {{p.vBg}}; padding: 0 6px; border-radius: 3px">{{p.verdict}}</span></sc-if>
+                <sc-if value="{{p.moved}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; color: #e3a24b; border: 1px solid #e3a24b; padding: 0 6px; border-radius: 3px">⚠ head moved</span></sc-if>
+              </span>
+              <sc-if value="{{p.ours}}" hint-placeholder-val="{{ false }}">
+                <a href="Task.dc.html" style="min-height: 36px; display: flex; align-items: center; padding: 0 12px; border-radius: 5px; border: 1px solid #3a3f42; text-decoration: none; font-size: 13px">ᚺ Heimdall task →</a>
+              </sc-if>
+              <sc-if value="{{p.theirs}}" hint-placeholder-val="{{ true }}">
+                <a href="Review.dc.html" style="min-height: 36px; display: flex; align-items: center; padding: 0 14px; border-radius: 5px; background: #221e2e; border: 1px solid #b5a7e0; color: #ddd5f5; font-weight: 600; text-decoration: none; font-size: 13px">ᛏ Review</a>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+
+      <section aria-labelledby="inrev">
+        <h2 id="inrev" style="margin: 0 0 12px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #b5a7e0">ᛋ</span>In review <span class="pulse" aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #b5a7e0"></span></h2>
+        <div style="border-radius: 10px; border: 1px solid #4b4466; background: #0b0c0d; overflow: hidden">
+          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px; background: #17151d; border-bottom: 1px solid #2e2a3c">
+            <a href="Task.dc.html" style="font-weight: 600; color: #ece6d8; text-decoration: none">Migrate config loader to zod</a>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #a8a293">gungnir-cli · PR #7</span>
+            <span style="margin-left: auto; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #a8a293">run r-9a12 · ≈$0.38</span>
+            <button style="min-height: 36px; padding: 0 12px; border-radius: 5px; background: #3a1d1b; border: 1px solid #a8463f; color: #f2b3ad; font-weight: 600; cursor: pointer">■ Stop</button>
+          </div>
+          <div style="padding: 12px 16px; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; line-height: 1.6; display: flex; flex-direction: column; gap: 3px">
+            <span style="color: #bfe3e7">Read(src/config/schema.ts)</span>
+            <span style="color: #d8cfbd">Acceptance criterion 2 says unknown keys must fail. The schema uses .passthrough(), so they don't.</span>
+            <span style="color: #d8cfbd">Checking whether the tests cover that case<span class="pulse" style="color: #b5a7e0">▍</span></span>
+          </div>
+        </div>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; align-items: start">
+        <section class="stone" style="border-radius: 10px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35)">
+          <h2 style="margin: 0 0 14px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd">Recent verdicts</h2>
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <sc-for list="{{verdicts}}" as="v" hint-placeholder-count="3">
+              <div style="padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #2f3437; display: flex; flex-direction: column; gap: 6px">
+                <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 600; color: {{v.fg}}; background: {{v.bg}}; padding: 1px 7px; border-radius: 3px">{{v.verdict}}</span>
+                  <span style="font-weight: 600">{{v.title}}</span>
+                </span>
+                <span style="font-size: 12px; color: #9a9486">{{v.round}} · <a href="#">PR {{v.pr}}</a> · {{v.counts}}</span>
+                <span style="font-size: 13px; color: #c9c2b3">{{v.summary}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+        <section class="stone" style="border-radius: 10px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35)">
+          <h2 style="margin: 0 0 14px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd">Recent PR reviews</h2>
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <a href="Review.dc.html" style="padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #2f3437; text-decoration: none; color: #ece6d8; display: flex; flex-direction: column; gap: 6px">
+              <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 600; color: #1e1406; background: #e3a24b; padding: 1px 7px; border-radius: 3px">fix</span><span style="font-weight: 600">Support SSO login via OIDC</span></span>
+              <span style="font-size: 12px; color: #9a9486">bifrost-api#14 · by external-dev · fork · 1 blocker, 2 major</span>
+            </a>
+            <a href="Review.dc.html" style="padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #2f3437; text-decoration: none; color: #ece6d8; display: flex; flex-direction: column; gap: 6px">
+              <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 600; color: #0f1a0b; background: #92bf7a; padding: 1px 7px; border-radius: 3px">approve</span><span style="font-weight: 600">Bump zod to 3.23</span></span>
+              <span style="font-size: 12px; color: #9a9486">gungnir-cli#6 · by dependabot · 0 findings</span>
+            </a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1320}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const V = { approve: { vFg: '#0f1a0b', vBg: '#92bf7a' }, fix: { vFg: '#1e1406', vBg: '#e3a24b' }, re_refine: { vFg: '#0d1f21', vBg: '#7cc0c8' } };
+    const prs = [
+      { n: 14, title: 'Support SSO login via OIDC', author: 'external-dev', fork: true, verdict: 'fix', moved: true },
+      { n: 12, title: 'Add rate limiting to /auth endpoints', author: 'heimdall', ours: true, verdict: 'fix' },
+      { n: 11, title: 'WIP: queue metrics dashboard', author: 'mira-k', draft: true },
+      { n: 10, title: 'Add /healthz endpoint', author: 'heimdall', ours: true, verdict: 'approve' },
+      { n: 9, title: 'Structured logging for workers', author: 'heimdall', ours: true, verdict: 'approve' }
+    ].map((p) => ({ draft: false, fork: false, moved: false, ours: false, ...p, theirs: !p.ours, reviewed: !!p.verdict, ...(V[p.verdict] || { vFg: '', vBg: '' }) }));
+    const verdicts = [
+      { verdict: 'fix', title: 'Add rate limiting to /auth endpoints', round: 'fix round 1/2', pr: '#12', counts: '1 major, 1 minor', summary: 'Limiter keys on the proxy address; refresh has no 429 test.' },
+      { verdict: 're_refine', title: 'Dark mode for settings page', round: 'fix round 2/2', pr: '#8', counts: '2 major', summary: 'The task never said which components are in scope. Back to Saga.' },
+      { verdict: 'approve', title: 'Structured logging for workers', round: 'first review', pr: '#9', counts: '1 minor', summary: 'Clean change; one log line could drop the user email.' }
+    ].map((v) => ({ ...v, fg: V[v.verdict].vFg, bg: V[v.verdict].vBg }));
+    return { prs, verdicts };
+  }
+}
+</script>
+</body>
+</html>

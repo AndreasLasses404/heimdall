@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heimdall sidebar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<nav aria-label="Main" style="width: 100%; min-width: 232px; box-sizing: border-box; padding: 22px 14px 24px; display: flex; flex-direction: column; gap: 4px; background: #111314; color: #ece6d8; font-family: 'IBM Plex Sans', sans-serif; font-size: 14px">
+  <a href="Main.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 0 6px 6px; text-decoration: none; color: #ece6d8">
+    <span aria-hidden="true" style="width: 42px; height: 42px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: #23272a; border: 1px solid #3a3f42; box-shadow: inset 0 2px 0 rgba(255,255,255,.06), inset 0 -4px 0 rgba(0,0,0,.5), 0 3px 0 #050606; font-family: 'Noto Sans Runic', sans-serif; font-size: 26px; color: #e9bd5c; text-shadow: 0 -1px 0 #000, 0 1px 0 rgba(255,255,255,.1)">ᚺ</span>
+    <span style="display: flex; flex-direction: column">
+      <span style="font-family: 'Cinzel', serif; font-weight: 700; font-size: 20px; letter-spacing: .08em; text-shadow: 0 2px 0 #000">Heimdall</span>
+      <span style="font-size: 11px; color: #9a9486; letter-spacing: .04em">Warden of the Bifröst</span>
+    </span>
+  </a>
+  <div aria-hidden="true" style="margin: 10px 6px 14px; padding: 4px 0; border-top: 1px solid #2a2e30; border-bottom: 1px solid #2a2e30; font-family: 'Noto Sans Runic', sans-serif; font-size: 11px; letter-spacing: 5px; color: #4b5053; white-space: nowrap; overflow: hidden">ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ</div>
+  <sc-for list="{{items}}" as="it" hint-placeholder-count="5">
+    <a href="{{it.href}}" aria-current="{{it.current}}" style="display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 6px; text-decoration: none; color: {{it.fg}}; background: {{it.bg}}; border: 1px solid {{it.border}}; box-shadow: {{it.shadow}}; min-height: 44px; box-sizing: border-box">
+      <span aria-hidden="true" style="width: 26px; text-align: center; font-family: 'Noto Sans Runic', sans-serif; font-size: 19px; color: {{it.runeColor}}">{{it.rune}}</span>
+      <span style="display: flex; flex-direction: column; line-height: 1.25">
+        <span style="font-weight: 600">{{it.label}}</span>
+        <sc-if value="{{it.sub}}" hint-placeholder-val="{{ true }}"><span style="font-size: 11px; color: #9a9486">{{it.sub}}</span></sc-if>
+      </span>
+    </a>
+  </sc-for>
+  <div style="height: 28px"></div>
+  <a href="Settings.dc.html" aria-current="{{settings.current}}" style="display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 6px; text-decoration: none; color: {{settings.fg}}; background: {{settings.bg}}; border: 1px solid {{settings.border}}; min-height: 44px; box-sizing: border-box; border-top: 1px solid #2a2e30">
+    <span aria-hidden="true" style="width: 26px; text-align: center; font-family: 'Noto Sans Runic', sans-serif; font-size: 19px; color: #a8a293">ᛇ</span>
+    <span style="font-weight: 600">Settings</span>
+  </a>
+  <div style="margin: 14px 10px 0; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #9a9486">localhost:4321</div>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","options":["home","well","saga","thor","forseti","settings"],"default":"home"},"$preview":{"width":232,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const active = this.props.active ?? 'home';
+    const defs = [
+      { id: 'home', rune: 'ᛟ', label: 'Home', href: 'Main.dc.html', c: '#e9bd5c' },
+      { id: 'well', rune: 'ᛚ', label: "Urd's Well", sub: 'The task board', href: 'Well.dc.html', c: '#7fa8d6' },
+      { id: 'saga', rune: 'ᚨ', label: 'Saga', sub: 'Refines tasks', href: 'Saga.dc.html', c: '#7cc0c8' },
+      { id: 'thor', rune: 'ᚦ', label: 'Thor', sub: 'Writes the code', href: 'Thor.dc.html', c: '#e88b4b' },
+      { id: 'forseti', rune: 'ᛏ', label: 'Forseti', sub: 'Reviews PRs', href: 'Forseti.dc.html', c: '#b5a7e0' }
+    ];
+    const items = defs.map((d) => {
+      const on = d.id === active;
+      return { ...d, sub: d.sub || '', current: on ? 'page' : 'false', runeColor: d.c,
+        fg: on ? '#f4efe3' : '#c9c2b3', bg: on ? '#202427' : 'transparent', border: on ? '#3a3f42' : 'transparent',
+        shadow: on ? 'inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.45), 0 2px 0 #050606' : 'none' };
+    });
+    const s = active === 'settings';
+    return { items, settings: { current: s ? 'page' : 'false', fg: s ? '#f4efe3' : '#c9c2b3', bg: s ? '#202427' : 'transparent', border: s ? '#3a3f42' : 'transparent' } };
+  }
+}
+</script>
+</body>
+</html>

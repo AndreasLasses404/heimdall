@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heimdall · Thor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0f1112}
+a{color:#e9bd5c}a:hover{color:#f6d68c}
+.stone{background-color:#1c1f21;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.28) 1px,transparent 1px);background-size:7px 7px,11px 11px;background-position:0 0,3px 5px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes ember{0%,100%{box-shadow:inset 0 -3px 0 rgba(0,0,0,.4),0 0 14px rgba(232,139,75,.25)}50%{box-shadow:inset 0 -3px 0 rgba(0,0,0,.4),0 0 24px rgba(232,139,75,.45)}}
+.ember{animation:ember 2.2s ease-in-out infinite}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #0f1112; color: #ece6d8; font-family: 'IBM Plex Sans', sans-serif; font-size: 14px">
+  <div style="flex: 1 0 232px; max-width: 100%; background: #111314; border-right: 1px solid #2a2e30">
+    <dc-import name="Sidebar" active="thor" hint-size="232px,640px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <dc-import name="Topbar" hint-size="100%,64px"></dc-import>
+    <div style="padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px; box-sizing: border-box; max-width: 1240px; width: 100%">
+      <div style="display: flex; align-items: center; gap: 16px">
+        <div class="stone" aria-hidden="true" style="width: 64px; height: 64px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: 'Noto Sans Runic', sans-serif; font-size: 34px; color: #e88b4b; border: 1px solid #5a3a24; box-shadow: inset 0 2px 0 rgba(255,255,255,.05), inset 0 -4px 0 rgba(0,0,0,.45), 0 3px 0 #08090a, 0 0 18px rgba(232,139,75,.22)">ᚦ</div>
+        <div>
+          <h1 style="margin: 0; font-family: 'Cinzel', serif; font-weight: 700; font-size: 30px; letter-spacing: .06em; text-shadow: 0 2px 0 #000">Thor</h1>
+          <p style="margin: 2px 0 0; color: #a8a293">Writes the code, opens the PR and reports back. Up to 3 helpers at his side.</p>
+        </div>
+      </div>
+
+      <section aria-labelledby="forge">
+        <h2 id="forge" style="margin: 0 0 12px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 16px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #e88b4b">ᛋ</span>At the forge <span class="pulse" aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #e88b4b"></span></h2>
+        <sc-if value="{{busy}}" hint-placeholder-val="{{ true }}">
+          <a href="Task.dc.html" class="ember" style="display: block; border-radius: 10px; border: 1px solid #7a4a2a; background: #0b0c0d; text-decoration: none; color: #ece6d8; overflow: hidden">
+            <span style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px; background: #1a1613; border-bottom: 1px solid #3a2a1e">
+              <span style="font-weight: 600">Add rate limiting to /auth endpoints</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #a8a293; border: 1px solid #3a3f42; padding: 0 6px; border-radius: 3px">bifrost-api</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #e88b4b; border: 1px solid #e88b4b; padding: 0 6px; border-radius: 3px">building · fix 1/2</span>
+              <span style="margin-left: auto; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #a8a293">run r-7f3a · 23 turns · ≈$0.71</span>
+            </span>
+            <span style="display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; line-height: 1.55">
+              <span style="color: #bfe3e7">Edit(src/app.ts) <span style="color: #92bf7a">✓</span></span>
+              <span style="color: #9a9486"><span style="color: #b5a7e0; border: 1px solid #4b4466; padding: 0 5px; border-radius: 3px; font-size: 11px">helper</span> Explore: no other routes read req.ip directly.</span>
+              <span style="color: #bfe3e7">Bash(npm test -- auth.spec) <span style="color: #92bf7a">3 passed</span></span>
+              <span style="color: #d8cfbd">Writing the refresh-path test Forseti asked for<span class="pulse" style="color: #e88b4b">▍</span></span>
+            </span>
+          </a>
+        </sc-if>
+        <sc-if value="{{idle}}" hint-placeholder-val="{{ false }}">
+          <div class="stone" style="border-radius: 10px; border: 1px dashed #3a3f42; padding: 32px; text-align: center; color: #a8a293">
+            <div aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 28px; color: #4b5053">ᚦ</div>
+            Thor is idle.
+          </div>
+        </sc-if>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; align-items: start">
+        <section class="stone" style="border-radius: 10px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+          <h2 style="margin: 0 0 14px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #a8a293">ᛁ</span>Queue</h2>
+          <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{queue}}" as="q" hint-placeholder-count="3">
+              <li style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #16181a; border: 1px solid #2f3437; border-radius: 6px">
+                <span style="font-family: 'Cinzel', serif; font-size: 16px; color: #e88b4b; width: 22px; text-align: center">{{q.n}}</span>
+                <span style="flex: 1; min-width: 0"><span style="display: block; font-weight: 500">{{q.title}}</span><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #9a9486">{{q.repo}}</span></span>
+                <button aria-label="Move up" onClick="{{q.up}}" style="width: 36px; height: 36px; border-radius: 4px; background: #23272a; border: 1px solid #3a3f42; color: #d8cfbd; cursor: pointer">↑</button>
+                <button aria-label="Move down" onClick="{{q.down}}" style="width: 36px; height: 36px; border-radius: 4px; background: #23272a; border: 1px solid #3a3f42; color: #d8cfbd; cursor: pointer">↓</button>
+              </li>
+            </sc-for>
+          </ol>
+        </section>
+
+        <section class="stone" style="border-radius: 10px; padding: 18px 20px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.35), 0 3px 0 #0a0b0c">
+          <h2 style="margin: 0 0 14px; display: flex; align-items: center; gap: 10px; font-family: 'Cinzel', serif; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #d8cfbd"><span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #92bf7a">ᛒ</span>Recent work</h2>
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <sc-for list="{{reports}}" as="r" hint-placeholder-count="4">
+              <a href="Task.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 6px; background: #16181a; border: 1px solid #2f3437; color: #ece6d8; text-decoration: none">
+                <span style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+                  <span style="font-weight: 600">{{r.title}}</span>
+                  <span style="margin-left: auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 3px; color: {{r.fg}}; background: {{r.bg}}">{{r.tests}}</span>
+                </span>
+                <span style="font-size: 12px; color: #9a9486"><span style="font-family: 'IBM Plex Mono', monospace">{{r.repo}}</span> · {{r.files}} files changed · {{r.ago}}</span>
+                <span style="font-size: 13px; color: #c9c2b3; line-height: 1.45">{{r.summary}}</span>
+              </a>
+            </sc-for>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"forge":{"editor":"enum","options":["busy","idle"],"default":"busy"},"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { queue: [
+      { title: 'Cache GitHub issue list', repo: 'bifrost-api' },
+      { title: 'CLI: --json output for well list', repo: 'gungnir-cli' },
+      { title: 'Retry policy for outbound webhooks', repo: 'bifrost-api' }
+    ] };
+  }
+  move(i, d) {
+    const q = this.state.queue.slice(); const j = i + d;
+    if (j < 0 || j >= q.length) return;
+    const t = q[i]; q[i] = q[j]; q[j] = t; this.setState({ queue: q });
+  }
+  renderVals() {
+    const busy = (this.props.forge ?? 'busy') === 'busy';
+    const pass = { fg: '#0f1a0b', bg: '#92bf7a' }, fail = { fg: '#fff', bg: '#a8463f' };
+    const reports = [
+      { title: 'Structured logging for workers', repo: 'bifrost-api', files: 9, ago: '2h ago', ok: true, summary: 'Replaced console calls with pino; request id flows into job logs.' },
+      { title: 'Dark mode for settings page', repo: 'mimir-web', files: 6, ago: '3h ago', ok: false, summary: 'Theme tokens wired; two snapshot tests still fail on the contrast toggle.' },
+      { title: 'Add /healthz endpoint', repo: 'bifrost-api', files: 3, ago: '5h ago', ok: true, summary: 'Returns 200 with DB ping; 503 when the pool is exhausted.' },
+      { title: 'Empty state for repo list', repo: 'mimir-web', files: 2, ago: 'yesterday', ok: true, summary: 'New empty state with a Refresh action.' }
+    ].map((r) => ({ ...r, tests: r.ok ? 'tests passed' : 'tests failed', ...(r.ok ? pass : fail) }));
+    return { busy, idle: !busy, reports,
+      queue: this.state.queue.map((q, i) => ({ ...q, n: i + 1, up: () => this.move(i, -1), down: () => this.move(i, 1) })) };
+  }
+}
+</script>
+</body>
+</html>

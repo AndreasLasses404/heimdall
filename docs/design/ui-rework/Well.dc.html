@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heimdall · Urd's Well</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Runic&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0f1112}
+a{color:#e9bd5c}a:hover{color:#f6d68c}
+.stone{background-color:#1c1f21;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.28) 1px,transparent 1px);background-size:7px 7px,11px 11px;background-position:0 0,3px 5px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+input,select,textarea{font-family:inherit}
+</style>
+</helmet>
+<div style="position: relative; display: flex; flex-wrap: wrap; min-height: 100vh; background: #0f1112; color: #ece6d8; font-family: 'IBM Plex Sans', sans-serif; font-size: 14px">
+  <div style="flex: 1 0 232px; max-width: 100%; background: #111314; border-right: 1px solid #2a2e30">
+    <dc-import name="Sidebar" active="well" hint-size="232px,640px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <dc-import name="Topbar" hint-size="100%,64px"></dc-import>
+    <div style="padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 26px; box-sizing: border-box">
+
+      <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap">
+        <div class="stone" aria-hidden="true" style="width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: 'Noto Sans Runic', sans-serif; font-size: 30px; color: #7fa8d6; border: 2px solid #3a3f42; box-shadow: inset 0 6px 12px rgba(0,0,0,.8), 0 2px 0 rgba(255,255,255,.05)">ᛚ</div>
+        <div style="flex: 1 1 300px">
+          <h1 style="margin: 0; font-family: 'Cinzel', serif; font-weight: 700; font-size: 30px; letter-spacing: .06em; text-shadow: 0 2px 0 #000">Urd's Well</h1>
+          <p style="margin: 2px 0 0; color: #a8a293">Where the three Norns weave every task. Drag a card to start an agent; every drop asks first.</p>
+        </div>
+        <label for="repoF" style="position: absolute; left: -9999px">Repository filter</label>
+        <select id="repoF" style="min-height: 44px; padding: 0 12px; border-radius: 6px; background: #1c1f21; border: 1px solid #3a3f42; color: #ece6d8">
+          <option>All repos</option><option>bifrost-api</option><option>mimir-web</option><option>gungnir-cli</option>
+        </select>
+        <button onClick="{{openAdd}}" style="min-height: 44px; padding: 0 18px; border-radius: 6px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), inset 0 -3px 0 rgba(0,0,0,.25)">+ Add card</button>
+      </div>
+
+      <section aria-labelledby="skuld">
+        <div style="display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; border-bottom: 1px solid #2a2e30; padding-bottom: 8px">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 20px; color: #7fa8d6">ᛊ</span>
+          <h2 id="skuld" style="margin: 0; font-family: 'Cinzel', serif; font-size: 20px; letter-spacing: .08em">Skuld <span style="color: #a8a293; font-size: 14px">· To Do</span></h2>
+          <span style="font-style: italic; color: #9a9486">"what shall be"</span>
+          <span style="margin-left: auto; font-size: 12px; color: #9a9486">Reorder by drag or Alt+↑/↓</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px">
+          <sc-for list="{{backlog}}" as="c" hint-placeholder-count="4">
+            <article class="stone" style="border-radius: 8px; padding: 14px; border: 1px solid #33383b; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -3px 0 rgba(0,0,0,.4), 0 3px 0 #0a0b0c; display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; gap: 8px; align-items: flex-start">
+                <span aria-hidden="true" style="color: #6a6f72; cursor: grab; font-size: 16px; line-height: 1.2">⠿</span>
+                <h3 style="margin: 0; font-size: 14px; font-weight: 600; flex: 1">{{c.title}}</h3>
+              </div>
+              <p style="margin: 0; font-size: 13px; color: #a8a293; line-height: 1.45">{{c.notes}}</p>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center">
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #a8a293; border: 1px solid #3a3f42; padding: 1px 6px; border-radius: 3px">{{c.repo}}</span>
+                <sc-if value="{{c.cli}}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; color: #7fa8d6">from CLI · just now</span></sc-if>
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px">
+                <button onClick="{{c.send}}" style="min-height: 36px; padding: 0 12px; border-radius: 5px; background: #1c2a2c; border: 1px solid #7cc0c8; color: #bfe3e7; font-weight: 600; cursor: pointer">ᚨ Send to Saga</button>
+                <button style="min-height: 36px; padding: 0 10px; border-radius: 5px; background: #23272a; border: 1px solid #3a3f42; color: #d8cfbd; cursor: pointer">Edit</button>
+                <sc-if value="{{c.idle}}" hint-placeholder-val="{{ true }}">
+                  <button onClick="{{c.arm}}" style="min-height: 36px; padding: 0 10px; border-radius: 5px; background: transparent; border: 1px solid #5a2f2c; color: #f2b3ad; cursor: pointer">Delete</button>
+                </sc-if>
+                <sc-if value="{{c.armed}}" hint-placeholder-val="{{ false }}">
+                  <button onClick="{{c.del}}" style="min-height: 36px; padding: 0 10px; border-radius: 5px; background: #a8463f; border: 1px solid #c95a52; color: #fff; font-weight: 600; cursor: pointer">Really delete?</button>
+                  <button onClick="{{c.disarm}}" aria-label="Cancel delete" style="min-height: 36px; padding: 0 10px; border-radius: 5px; background: #23272a; border: 1px solid #3a3f42; color: #d8cfbd; cursor: pointer">✕</button>
+                </sc-if>
+              </div>
+            </article>
+          </sc-for>
+        </div>
+      </section>
+
+      <section aria-labelledby="verdandi">
+        <div style="display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; border-bottom: 1px solid #2a2e30; padding-bottom: 8px">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 20px; color: #e9bd5c">ᛇ</span>
+          <h2 id="verdandi" style="margin: 0; font-family: 'Cinzel', serif; font-size: 20px; letter-spacing: .08em">Verdandi <span style="color: #a8a293; font-size: 14px">· In Progress</span></h2>
+          <span style="font-style: italic; color: #9a9486">"what is becoming"</span>
+        </div>
+        <div style="overflow-x: auto">
+          <div style="display: grid; grid-template-columns: repeat(5, minmax(210px, 1fr)); gap: 12px; min-width: 1080px">
+            <sc-for list="{{cols}}" as="col" hint-placeholder-count="5">
+              <div style="border-radius: 10px; padding: 12px; background: {{col.bg}}; border: {{col.border}}; box-shadow: inset 0 4px 10px rgba(0,0,0,.55); display: flex; flex-direction: column; gap: 10px; min-height: 300px">
+                <div style="display: flex; align-items: center; gap: 8px; padding: 0 2px 6px; border-bottom: 1px solid #2a2e30">
+                  <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 16px; color: {{col.color}}">{{col.rune}}</span>
+                  <h3 style="margin: 0; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: .06em">{{col.name}}</h3>
+                  <span style="margin-left: auto; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #9a9486">{{col.count}}</span>
+                </div>
+                <sc-if value="{{col.drop}}" hint-placeholder-val="{{ false }}">
+                  <div style="height: 3px; border-radius: 2px; background: #e9bd5c; box-shadow: 0 0 10px #e9bd5c"></div>
+                  <div style="font-size: 11px; color: #f6d68c; text-align: center">Drop to hand to Thor</div>
+                </sc-if>
+                <sc-for list="{{col.cards}}" as="c" hint-placeholder-count="2">
+                  <a href="Task.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 7px; background: #1c1f21; color: #ece6d8; text-decoration: none; border: 1px solid {{c.border}}; box-shadow: {{c.shadow}}">
+                    <span style="font-weight: 600; font-size: 13px; line-height: 1.35">{{c.title}}</span>
+                    <span style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center">
+                      <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: #a8a293; border: 1px solid #3a3f42; padding: 0 5px; border-radius: 3px">{{c.repo}}</span>
+                      <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: {{c.stateColor}}">{{c.state}}</span>
+                      <sc-if value="{{c.live}}" hint-placeholder-val="{{ false }}"><span class="pulse" aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: {{c.stateColor}}"></span></sc-if>
+                    </span>
+                    <sc-if value="{{c.needs}}" hint-placeholder-val="{{ false }}">
+                      <span style="align-self: flex-start; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; background: #f0c05a; color: #1a1408; padding: 2px 7px; border-radius: 3px">needs you</span>
+                    </sc-if>
+                  </a>
+                  <sc-if value="{{c.canHand}}" hint-placeholder-val="{{ false }}">
+                    <button onClick="{{c.hand}}" style="margin-top: -4px; min-height: 36px; border-radius: 5px; background: #2c1f16; border: 1px solid #e88b4b; color: #f4c4a2; font-weight: 600; cursor: pointer">ᚦ Hand to Thor</button>
+                  </sc-if>
+                  <sc-if value="{{c.canMerge}}" hint-placeholder-val="{{ false }}">
+                    <button onClick="{{c.merge}}" style="margin-top: -4px; min-height: 36px; border-radius: 5px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; cursor: pointer">Merge PR {{c.pr}}…</button>
+                  </sc-if>
+                </sc-for>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="urd">
+        <div style="display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; border-bottom: 1px solid #2a2e30; padding-bottom: 8px">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 20px; color: #92bf7a">ᚢ</span>
+          <h2 id="urd" style="margin: 0; font-family: 'Cinzel', serif; font-size: 20px; letter-spacing: .08em">Urd <span style="color: #a8a293; font-size: 14px">· Done</span></h2>
+          <span style="font-style: italic; color: #9a9486">"what was"</span>
+          <span style="margin-left: auto; font-size: 12px; color: #9a9486">Discarded: 3 · Closed: 1</span>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap">
+          <sc-for list="{{done}}" as="d" hint-placeholder-count="3">
+            <span style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 6px; background: #151a14; border: 1px solid #34452c; color: #c9d9bd">
+              <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; color: #92bf7a">ᛞ</span>{{d.title}}
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #9a9486">{{d.repo}}</span>
+            </span>
+          </sc-for>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <sc-if value="{{showDrag}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; left: 760px; top: 640px; width: 220px; transform: rotate(-3deg); padding: 10px 12px; border-radius: 7px; background: #23272a; border: 1px solid #e9bd5c; box-shadow: 0 16px 30px rgba(0,0,0,.7); opacity: .95; z-index: 5">
+      <div style="font-weight: 600; font-size: 13px">Fix flaky webhook retry test</div>
+      <div style="font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: #a8a293; margin-top: 4px">bifrost-api · refined</div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{hasConfirm}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(5,6,7,.72); display: flex; align-items: flex-start; justify-content: center; padding-top: 200px; z-index: 10">
+      <div role="dialog" aria-modal="true" aria-labelledby="ct" class="stone" style="width: 480px; max-width: calc(100% - 32px); border-radius: 12px; border: 1px solid #6b5426; box-shadow: 0 20px 60px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06); padding: 24px 26px">
+        <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 10px">
+          <span aria-hidden="true" style="font-family: 'Noto Sans Runic', sans-serif; font-size: 24px; color: {{confirm.color}}">{{confirm.rune}}</span>
+          <h2 id="ct" style="margin: 0; font-family: 'Cinzel', serif; font-size: 19px">{{confirm.title}}</h2>
+        </div>
+        <p style="margin: 0 0 20px; color: #c9c2b3; line-height: 1.5">{{confirm.body}}</p>
+        <div style="display: flex; gap: 10px; justify-content: flex-end">
+          <button onClick="{{cancel}}" style="min-height: 44px; padding: 0 18px; border-radius: 6px; background: #23272a; border: 1px solid #3a3f42; color: #ece6d8; cursor: pointer">Cancel</button>
+          <button onClick="{{ok}}" style="min-height: 44px; padding: 0 20px; border-radius: 6px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; cursor: pointer">{{confirm.cta}}</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{addOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(5,6,7,.72); display: flex; align-items: flex-start; justify-content: center; padding-top: 160px; z-index: 10">
+      <div role="dialog" aria-modal="true" aria-labelledby="at" class="stone" style="width: 520px; max-width: calc(100% - 32px); border-radius: 12px; border: 1px solid #3a3f42; box-shadow: 0 20px 60px rgba(0,0,0,.8); padding: 24px 26px; display: flex; flex-direction: column; gap: 12px">
+        <h2 id="at" style="margin: 0; font-family: 'Cinzel', serif; font-size: 19px">Carve a new card into Skuld</h2>
+        <label for="ar" style="font-size: 12px; color: #a8a293">Repo</label>
+        <select id="ar" style="min-height: 44px; padding: 0 10px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8"><option>Choose a repo…</option><option>bifrost-api</option><option>mimir-web</option><option>gungnir-cli</option></select>
+        <label for="atl" style="font-size: 12px; color: #a8a293">Title</label>
+        <input id="atl" style="min-height: 44px; padding: 0 10px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8">
+        <label for="an" style="font-size: 12px; color: #a8a293">Notes</label>
+        <textarea id="an" rows="3" style="padding: 10px; border-radius: 6px; background: #121415; border: 1px solid #3a3f42; color: #ece6d8"></textarea>
+        <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px">
+          <button onClick="{{closeAdd}}" style="min-height: 44px; padding: 0 18px; border-radius: 6px; background: #23272a; border: 1px solid #3a3f42; color: #ece6d8; cursor: pointer">Cancel</button>
+          <button onClick="{{closeAdd}}" style="min-height: 44px; padding: 0 20px; border-radius: 6px; background: #e9bd5c; border: 1px solid #f6d68c; color: #1a1408; font-weight: 700; cursor: pointer">Add card</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"showDragState":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = {
+      backlog: [
+        { id: 'b1', title: 'OpenTelemetry traces for workers', notes: 'Trace job pickup to completion; export to the existing collector.', repo: 'bifrost-api' },
+        { id: 'b2', title: 'Keyboard shortcuts for the board', notes: 'j/k to move focus, Enter to open, ? for help.', repo: 'mimir-web' },
+        { id: 'b3', title: 'heimdall well add --from-file', notes: 'Bulk-add cards from a markdown list.', repo: 'gungnir-cli', cli: true },
+        { id: 'b4', title: 'Warn before the GitHub token expires', notes: 'Banner 7 days ahead, link to Settings.', repo: 'mimir-web' }
+      ],
+      saga: [
+        { id: 's1', title: 'Paginate audit log view', repo: 'mimir-web', state: 'refining' },
+        { id: 's2', title: 'Fix flaky webhook retry test', repo: 'bifrost-api', state: 'refinement_review' }
+      ],
+      queued: [
+        { id: 'q1', title: 'Cache GitHub issue list', repo: 'bifrost-api', state: 'queued' },
+        { id: 'q2', title: 'CLI: --json output for well list', repo: 'gungnir-cli', state: 'queued' }
+      ],
+      thor: [
+        { id: 't1', title: 'Add rate limiting to /auth endpoints', repo: 'bifrost-api', state: 'building' },
+        { id: 't2', title: 'Bump Node to 22 in CI', repo: 'gungnir-cli', state: 'paused_budget' }
+      ],
+      forseti: [
+        { id: 'f1', title: 'Migrate config loader to zod', repo: 'gungnir-cli', state: 'reviewing' },
+        { id: 'f2', title: 'Dark mode for settings page', repo: 'mimir-web', state: 'awaiting_decision' }
+      ],
+      merge: [
+        { id: 'm1', title: 'Structured logging for workers', repo: 'bifrost-api', state: 'approved', pr: '#9' },
+        { id: 'm2', title: 'Add /healthz endpoint', repo: 'bifrost-api', state: 'approved', pr: '#10' }
+      ],
+      done: [
+        { title: 'Empty state for repo list', repo: 'mimir-web' },
+        { title: 'Typed env loader', repo: 'gungnir-cli' },
+        { title: 'Fix CORS preflight on /files', repo: 'bifrost-api' }
+      ],
+      confirm: null, delArm: null, addOpen: false
+    };
+  }
+  ask(c) { this.setState({ confirm: c }); }
+  renderVals() {
+    const S = this.state;
+    const color = { refining: '#7cc0c8', refinement_review: '#f0c05a', queued: '#a8a293', building: '#e88b4b', paused_budget: '#f0c05a', reviewing: '#b5a7e0', awaiting_decision: '#f0c05a', approved: '#92bf7a' };
+    const live = ['refining', 'building', 'reviewing'];
+    const needsS = ['refinement_review', 'paused_budget', 'awaiting_decision'];
+    const card = (c, list) => {
+      const needs = needsS.includes(c.state);
+      return { ...c, stateColor: color[c.state], live: live.includes(c.state), needs,
+        border: needs ? '#f0c05a' : '#33383b', shadow: needs ? '0 0 12px rgba(240,192,90,.25)' : 'inset 0 -2px 0 rgba(0,0,0,.4)',
+        canHand: c.state === 'refinement_review' || c.state === 'awaiting_decision',
+        hand: () => this.ask({ rune: 'ᚦ', color: '#e88b4b', title: 'Hand to Thor?', cta: 'Hand to Thor', body: "Hand '" + c.title + "' to Thor? This queues a Thor run on your Pro usage.",
+          run: () => { const src = S[list].filter((x) => x.id !== c.id); this.setState({ [list]: src, queued: S.queued.concat([{ ...c, state: 'queued' }]) }); } }),
+        canMerge: c.state === 'approved',
+        merge: () => this.ask({ rune: 'ᛞ', color: '#e9bd5c', title: 'Merge PR ' + c.pr + '?', cta: 'Confirm merge', body: "Squash-merge '" + c.title + "' into main. Nothing merges until you confirm.",
+          run: () => this.setState({ merge: S.merge.filter((x) => x.id !== c.id), done: [{ title: c.title, repo: c.repo }].concat(S.done) }) })
+      };
+    };
+    const drag = this.props.showDragState ?? false;
+    const colDefs = [['Saga', 'ᚨ', '#7cc0c8', 'saga'], ['Queued', 'ᛁ', '#a8a293', 'queued'], ['Thor', 'ᚦ', '#e88b4b', 'thor'], ['Forseti', 'ᛏ', '#b5a7e0', 'forseti'], ['Awaiting your merge', 'ᛉ', '#92bf7a', 'merge']];
+    const cols = colDefs.map(([name, rune, c, key]) => {
+      const valid = drag && (key === 'queued' || key === 'thor');
+      return { name, rune, color: c, count: S[key].length, cards: S[key].map((x) => card(x, key)),
+        drop: drag && key === 'queued', bg: valid ? '#1f1b12' : '#141618', border: valid ? '2px dashed #e9bd5c' : '1px solid #262a2c' };
+    });
+    const backlog = S.backlog.map((c) => ({ ...c, cli: !!c.cli, idle: S.delArm !== c.id, armed: S.delArm === c.id,
+      arm: () => this.setState({ delArm: c.id }), disarm: () => this.setState({ delArm: null }),
+      del: () => this.setState({ backlog: S.backlog.filter((x) => x.id !== c.id), delArm: null }),
+      send: () => this.ask({ rune: 'ᚨ', color: '#7cc0c8', title: 'Send to Saga?', cta: 'Start Saga', body: "Send '" + c.title + "' to Saga? This starts a Saga run on your Pro usage.",
+        run: () => this.setState({ backlog: S.backlog.filter((x) => x.id !== c.id), saga: S.saga.concat([{ id: c.id, title: c.title, repo: c.repo, state: 'refining' }]) }) })
+    }));
+    return {
+      backlog, cols, done: S.done, showDrag: drag,
+      hasConfirm: !!S.confirm, confirm: S.confirm || { rune: '', color: '#fff', title: '', body: '', cta: '' },
+      cancel: () => this.setState({ confirm: null }),
+      ok: () => { const r = S.confirm && S.confirm.run; this.setState({ confirm: null }); if (r) r(); },
+      addOpen: S.addOpen, openAdd: () => this.setState({ addOpen: true }), closeAdd: () => this.setState({ addOpen: false })
+    };
+  }
+}
+</script>
+</body>
+</html>
