@@ -15,11 +15,11 @@ export function NeedsYouPanel({ className, ...rest }: HTMLAttributes<HTMLElement
 }
 
 /** A panel heading in Cinzel capitals, with an optional decorative rune (hidden from assistive tech). */
-export function PanelHeading({ level = 2, rune, children, className, ...rest }: HTMLAttributes<HTMLHeadingElement> & { level?: 2 | 3; rune?: string }) {
+export function PanelHeading({ level = 2, rune, runeClassName, children, className, ...rest }: HTMLAttributes<HTMLHeadingElement> & { level?: 2 | 3; rune?: string; runeClassName?: string }) {
   const Tag = level === 3 ? 'h3' : 'h2';
   return (
     <Tag {...rest} className={cx('panel-heading', className)}>
-      {rune && <span className="panel-heading-rune" aria-hidden="true">{rune}</span>}
+      {rune && <span className={cx('panel-heading-rune', runeClassName)} aria-hidden="true">{rune}</span>}
       {children}
     </Tag>
   );

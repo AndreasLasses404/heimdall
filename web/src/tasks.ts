@@ -1,4 +1,5 @@
 import type { TaskWithSpend } from './api.ts';
+import type { AgentName } from '../../src/config/defaults.ts';
 
 export const taskLabel = (t: TaskWithSpend): string => t.refined?.title ?? (t.issueNumber ? `${t.repo}#${t.issueNumber}` : t.repo);
 
@@ -18,3 +19,12 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   if (secs < 86400) return `${Math.floor(secs / 3600)} h ago`;
   return `${Math.floor(secs / 86400)} d ago`;
 }
+
+/** States where the owner has to act. Home's 'Needs you' panel lists them and All tasks fills their badge in gold. */
+export const NEEDS_YOU_STATES: ReadonlySet<string> = new Set(['refinement_review', 'awaiting_decision', 'paused_budget']);
+
+/** The agent at work in each running state. */
+export const RUNNING_AGENT: Readonly<Record<string, AgentName>> = { refining: 'saga', building: 'thor', reviewing: 'forseti' };
+
+/** The happy path of a task, in order: the steps of the mini lifecycle track on Home. */
+export const LIFECYCLE_STEPS = ['refining', 'refinement_review', 'queued', 'building', 'reviewing', 'approved', 'merged'] as const;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { mkTask } from './helpers.ts';
 
 const api = vi.hoisted(() => ({ reorder: vi.fn() }));
@@ -25,6 +25,16 @@ describe('QueueList', () => {
     expect(up[0]!.disabled).toBe(true);
     expect(down[2]!.disabled).toBe(true);
     expect(up[1]!.disabled).toBe(false);
+  });
+
+  it('is an ordered list of numbered items showing the repo beside the linked label', () => {
+    render(<QueueList queue={queue} onChanged={() => {}} onError={() => {}} />);
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(screen.getByRole('list').tagName).toBe('OL');
+    expect(items.map((li) => li.querySelector('.queue-n')!.textContent)).toEqual(['1', '2', '3']);
+    expect(within(items[0]!).getByText('o/r')).toBeTruthy();
+    expect(within(items[1]!).getByRole('link', { name: 'o/r' }).getAttribute('href')).toBe('#/task/b');
   });
 
   it('Move down reorders through the api and then reports the change', async () => {

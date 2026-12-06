@@ -89,7 +89,7 @@ function useSpend(): SpendSummary | undefined {
 }
 
 /** Re-renders every minute so the 'resets in' text stays current. */
-function useNow(): number {
+export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), MINUTE);

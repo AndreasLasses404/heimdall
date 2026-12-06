@@ -1,19 +1,23 @@
 import type { RateLimitSnapshot } from '../api.ts';
+import { formatResetsIn, useNow } from './UsageHeader.tsx';
+import { Meter, NeedsYouPanel, PanelHeading, StonePanel } from './ui.tsx';
 
-const STATUS: Record<RateLimitSnapshot['status'], string> = {
-  allowed: 'Within the limit',
-  allowed_warning: 'Nearing the limit',
-  rejected: 'Usage limit reached',
+const CHIP: Record<RateLimitSnapshot['status'], string> = { allowed: 'allowed', allowed_warning: 'warning', rejected: 'rejected' };
+
+const WINDOW_LABEL: Record<NonNullable<RateLimitSnapshot['rateLimitType']>, string> = {
+  five_hour: '5h',
+  seven_day: 'Week',
+  seven_day_opus: 'Week (Opus)',
+  seven_day_sonnet: 'Week (Sonnet)',
+  seven_day_overage_included: 'Week (overage incl.)',
+  overage: 'Overage',
 };
 
-const WINDOW: Record<NonNullable<RateLimitSnapshot['rateLimitType']>, string> = {
-  five_hour: '5-hour window',
-  seven_day: '7-day window',
-  seven_day_opus: '7-day Opus window',
-  seven_day_sonnet: '7-day Sonnet window',
-  seven_day_overage_included: '7-day window (overage included)',
-  overage: 'overage',
-};
+/** A short label for a rate-limit window; the raw type when it is not a known one. */
+export function windowLabel(type: RateLimitSnapshot['rateLimitType']): string {
+  if (!type) return 'Unknown';
+  return Object.hasOwn(WINDOW_LABEL, type) ? WINDOW_LABEL[type] : type;
+}
 
 const SEVERITY: Record<RateLimitSnapshot['status'], number> = { rejected: 2, allowed_warning: 1, allowed: 0 };
 
@@ -29,21 +33,33 @@ export function mostSevereFirst(limits: RateLimitSnapshot[]): RateLimitSnapshot[
   return [...limits].sort((a, b) => rank(b) - rank(a) || (b.utilization ?? 0) - (a.utilization ?? 0));
 }
 
-function describe(limit: RateLimitSnapshot): string {
-  const parts = [STATUS[limit.status] ?? limit.status];
-  if (limit.rateLimitType) parts.push(WINDOW[limit.rateLimitType] ?? limit.rateLimitType);
-  if (typeof limit.utilization === 'number') parts.push(`${utilizationPercent(limit.utilization)}% used`);
-  if (typeof limit.resetsAt === 'number') parts.push(`resets at ${new Date(limit.resetsAt * 1000).toLocaleString()}`);
-  return parts.join(' · ');
-}
-
 /** The latest claude.ai plan usage per window the agents reported, the most severe first. resetsAt is epoch seconds. */
 export function RateLimitPanel({ limits }: { limits: RateLimitSnapshot[] }) {
+  const now = useNow();
   const sorted = mostSevereFirst(limits);
+  const rejected = sorted.some((l) => l.status === 'rejected');
+  const Wrapper = rejected ? NeedsYouPanel : StonePanel;
   return (
-    <section className={`panel${sorted.some((l) => l.status === 'rejected') ? ' needs-you' : ''}`}>
-      <h3>Pro usage</h3>
-      {sorted.map((l) => <p key={l.rateLimitType ?? 'unknown'} data-testid="rate-limit">{describe(l)}</p>)}
-    </section>
+    <Wrapper>
+      <PanelHeading rune="ᛃ" runeClassName="tone-saga">Pro usage</PanelHeading>
+      <div className="limit-list">
+        {sorted.map((l, i) => {
+          const label = windowLabel(l.rateLimitType);
+          const hasPercent = typeof l.utilization === 'number';
+          const percent = hasPercent ? utilizationPercent(l.utilization as number) : 0;
+          return (
+            <div key={l.rateLimitType ?? i} className="limit-row" data-testid="rate-limit">
+              <div className="limit-head">
+                <span className="limit-label">{label}</span>
+                <span className={`usage-chip usage-chip--${l.status}`}>{CHIP[l.status] ?? l.status}</span>
+                {hasPercent && <span className="limit-pct">{percent}%</span>}
+              </div>
+              <Meter value={percent} className="limit-meter" data-status={l.status} aria-label={`${label} usage`} />
+              {typeof l.resetsAt === 'number' && <div className="limit-note">{formatResetsIn(l.resetsAt, now)}</div>}
+            </div>
+          );
+        })}
+      </div>
+    </Wrapper>
   );
 }
