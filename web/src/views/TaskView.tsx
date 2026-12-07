@@ -6,8 +6,8 @@ import { CostBadge } from '../components/CostBadge.tsx';
 import { StreamPane } from '../components/StreamPane.tsx';
 import { LatestVerdict, Timeline } from '../components/Timeline.tsx';
 import { ConfirmButton } from '../components/ConfirmButton.tsx';
-import { NeedsYouPanel, PanelHeading, PrimaryButton, StonePanel } from '../components/ui.tsx';
-import { NEEDS_YOU_STATES, RUNNING_AGENT } from '../tasks.ts';
+import { PanelHeading, StonePanel } from '../components/ui.tsx';
+import { NEEDS_YOU_STATES, RUNNING_AGENT, pausedSentence } from '../tasks.ts';
 import { Conversation } from '../components/Conversation.tsx';
 import { DecisionPanel } from '../components/DecisionPanel.tsx';
 import { ConfirmDiscard } from '../components/ConfirmDiscard.tsx';
@@ -38,9 +38,7 @@ export function TaskView({ id }: { id: string }) {
   const [task, setTask] = useState<TaskDetail>();
   const [events, setEvents] = useState<StreamEvent[]>([]);
   const [reply, setReply] = useState('');
-  const [raise, setRaise] = useState('5');
   const [error, setError] = useState('');
-  const raiseId = useId();
   const replyId = useId();
 
   const load = useCallback(() => {
@@ -104,20 +102,13 @@ export function TaskView({ id }: { id: string }) {
         )}
 
         {task.state === 'paused_budget' && (
-          <NeedsYouPanel>
-            <div className="needs-head">
-              <span className="badge needs">needs you</span>
-              <PanelHeading>Daily cap reached</PanelHeading>
-            </div>
-            <p className="muted">Raising today's limit resumes every task the daily cap paused.</p>
-            {apiEquivalent && <p className="muted">On your subscription the cap counts ≈ API-equivalent dollars: a usage brake, not a bill.</p>}
+          <StonePanel className="paused-note">
+            <PanelHeading rune="ᚠ">Paused for your usage limit</PanelHeading>
+            <p className="muted">{pausedSentence(task.resumeAt)}</p>
             <div className="action-row">
-              <label className="inline-label" htmlFor={raiseId}>Raise today's limit by $</label>
-              <input id={raiseId} className="needs-field raise-input" type="number" min="1" step="1" value={raise} onChange={(e) => setRaise(e.target.value)} />
-              <PrimaryButton disabled={!(Number(raise) > 0)} onClick={() => act(api.raiseDaily(Number(raise)))}>Raise</PrimaryButton>
               <StopButton state={task.state} onStop={() => act(api.stop(id))} />
             </div>
-          </NeedsYouPanel>
+          </StonePanel>
         )}
 
         {approved && (

@@ -9,12 +9,12 @@ describe('FakeRunner', () => {
   it('replays scripts FIFO per agent, emits events, records specs', async () => {
     const f = new FakeRunner();
     f.script('thor', ok, [{ kind: 'text', payload: { text: 'a' } }]);
-    f.script('thor', { status: 'budget', sessionId: 's', totalCostUsd: 2 });
+    f.script('thor', { status: 'limited', sessionId: 's', totalCostUsd: 2 });
     f.script('saga', ok);
     const got: unknown[] = [];
     expect(await f.run(spec('thor'), (e) => got.push(e)).done).toEqual(ok);
     expect(got).toEqual([{ kind: 'text', payload: { text: 'a' } }]);
-    expect((await f.run(spec('thor'), () => {}).done).status).toBe('budget');
+    expect((await f.run(spec('thor'), () => {}).done).status).toBe('limited');
     expect((await f.run(spec('saga'), () => {}).done).status).toBe('success');
     expect(f.specs.map((s) => s.agent)).toEqual(['thor', 'thor', 'saga']);
   });

@@ -56,7 +56,6 @@ describe('http api', () => {
         thor: { model: 'm', effort: 'high', maxTurns: 200 },
         forseti: { model: 'm', effort: 'high', maxTurns: 60 },
       },
-      budgets: { dailyUsd: 20 },
       network: { defaultAllowedDomains: ['a.com'], perRepo: {} },
       git: { inheritNetworkEnv: false },
     };
@@ -83,7 +82,7 @@ describe('http api', () => {
     tokenRepos = ['o/r', 'o/other'];
     repos = new RepoRegistry(openDb(join(dir, 'h.db')), github);
     await repos.refresh();
-    app = await buildApp({ cfg, orchestrator, reviews: {} as PrReviews, store, repos, cards: new CardStore(openDb(join(dir, 'h.db')), () => repos.list()), budget: new Budget(store, () => cfg.budgets), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
+    app = await buildApp({ cfg, orchestrator, reviews: {} as PrReviews, store, repos, cards: new CardStore(openDb(join(dir, 'h.db')), () => repos.list()), budget: new Budget(store), github, bus, env, saveConfig: (c) => { saved.push(structuredClone(c)); } });
   });
   afterEach(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -147,24 +146,21 @@ describe('http api', () => {
     const r = await app.inject({ method: 'GET', url: '/api/settings', headers: HOST });
     expect(r.statusCode).toBe(200);
     expect(r.body).not.toContain('SECRET');
-    expect(r.json().budgets).toEqual({ dailyUsd: 20 });
-    const body = { agents: cfg.agents, budgets: { dailyUsd: 30 }, network: cfg.network, githubToken: 'ghp_NEW' };
+    expect(r.json()).not.toHaveProperty('budgets');
+    const body = { agents: cfg.agents, network: cfg.network, githubToken: 'ghp_NEW' };
     const put = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: body });
     expect(put.statusCode).toBe(200);
     expect(put.body).not.toContain('ghp_');
-    expect(cfg.budgets.dailyUsd).toBe(30);
     expect(cfg.githubToken).toBe('ghp_NEW');
     expect(saved).toHaveLength(1);
-    const bad = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, budgets: { dailyUsd: -1 } } });
-    expect(bad.statusCode).toBe(400);
-    // There is no per-task cap any more: an old client sending one is refused, not silently half-applied.
-    const legacy = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, budgets: { taskUsd: 5, dailyUsd: 30 } } });
+    // There are no dollar caps any more: an old client sending one is refused, not silently half-applied.
+    const legacy = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, budgets: { dailyUsd: 30 } } });
     expect(legacy.statusCode).toBe(400);
   });
 
   it('settings PUT keeps cfg.git (it is not part of the settings body)', async () => {
     cfg.git = { inheritNetworkEnv: true };
-    const body = { agents: cfg.agents, budgets: { dailyUsd: 30 }, network: { defaultAllowedDomains: ['b.com'], perRepo: {} } };
+    const body = { agents: cfg.agents, network: { defaultAllowedDomains: ['b.com'], perRepo: {} } };
     const put = await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: body });
     expect(put.statusCode).toBe(200);
     expect(saved).toHaveLength(1);
@@ -174,7 +170,7 @@ describe('http api', () => {
   });
 
   it('settings PUT reports restartRequired once the GitHub token differs from the running one (I7)', async () => {
-    const body = { agents: cfg.agents, budgets: cfg.budgets, network: cfg.network };
+    const body = { agents: cfg.agents, network: cfg.network };
     const put = (extra: object = {}) => app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body, ...extra } });
     expect((await put()).json().restartRequired).toBe(false);
     expect((await put({ githubToken: 'ghp_SECRET' })).json().restartRequired).toBe(false); // same token
@@ -184,7 +180,7 @@ describe('http api', () => {
   });
 
   describe('auth mode', () => {
-    const body = () => ({ agents: cfg.agents, budgets: cfg.budgets, network: cfg.network });
+    const body = () => ({ agents: cfg.agents, network: cfg.network });
     const put = (extra: object) => app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: { ...body(), ...extra } });
 
     it('settings GET exposes auth but never the API key', async () => {
@@ -232,26 +228,18 @@ describe('http api', () => {
     });
   });
 
-  it('raise-daily rejects 0 and 101', async () => {
-    for (const extraUsd of [0, 101]) {
-      const r = await app.inject({ method: 'POST', url: '/api/spend/raise-daily', headers: HOST, payload: { extraUsd } });
-      expect(r.statusCode).toBe(400);
-    }
-  });
-
   it('has no per-task budget endpoint', async () => {
     store.insert(mkTask('t1', 'paused_budget'));
     const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/budget', headers: HOST, payload: { extraUsd: 5 } });
     expect(r.statusCode).toBe(404);
   });
 
-  it('raise-daily resumes paused tasks', async () => {
+  it('has no raise-daily endpoint, and the spend summary carries no caps', async () => {
     store.insert(mkTask('p1', 'paused_budget'));
-    store.insert(mkTask('q1', 'queued'));
     const r = await app.inject({ method: 'POST', url: '/api/spend/raise-daily', headers: HOST, payload: { extraUsd: 5 } });
-    expect(r.statusCode).toBe(200);
-    expect(sent).toEqual([{ id: 'p1', event: { type: 'budget_raised' } }]);
-    expect(r.json().caps).toEqual({ dailyUsd: 20 });
+    expect(r.statusCode).toBe(404);
+    expect(sent).toEqual([]);
+    expect((await app.inject({ method: 'GET', url: '/api/spend', headers: HOST })).json()).not.toHaveProperty('caps');
   });
 
   it('foreign Host header rejected with 403', async () => {
@@ -317,7 +305,7 @@ describe('http api', () => {
     expect(d.spendEstimated).toBe(false);
     expect(Array.isArray(d.transitions)).toBe(true);
     expect(d.auth).toBe('subscription');
-    const settings = { agents: cfg.agents, budgets: cfg.budgets, network: cfg.network, auth: 'apiKey' };
+    const settings = { agents: cfg.agents, network: cfg.network, auth: 'apiKey' };
     expect((await app.inject({ method: 'PUT', url: '/api/settings', headers: HOST, payload: settings })).statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/api/tasks/t1', headers: HOST })).json().auth).toBe('apiKey');
     expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0]).not.toHaveProperty('auth');

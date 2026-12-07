@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-li
 import type { TaskDetail } from '../../web/src/api.ts';
 
 const api = vi.hoisted(() => ({
-  mergePreview: vi.fn(), merge: vi.fn(), task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(), raiseDaily: vi.fn(), message: vi.fn(), handoff: vi.fn(),
+  mergePreview: vi.fn(), merge: vi.fn(), task: vi.fn(), stream: vi.fn(), stop: vi.fn(), decide: vi.fn(), spend: vi.fn(), message: vi.fn(), handoff: vi.fn(),
 }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({
@@ -60,7 +60,7 @@ describe('TaskView', () => {
     expect(screen.queryByRole('button', { name: 'Confirm stop' })).toBeNull();
   });
 
-  it('the budget-paused Stop has the same confirm step', async () => {
+  it('the usage-paused Stop has the same confirm step', async () => {
     api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5 }));
     render(<TaskView id="t1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
@@ -90,7 +90,7 @@ describe('TaskView', () => {
       expect(screen.queryByRole('link', { name: /issue #|PR #/ })).toBeNull();
     });
 
-    it.each(['refinement_review', 'awaiting_decision', 'paused_budget'] as const)('%s gets the filled needs-you badge', async (state) => {
+    it.each(['refinement_review', 'awaiting_decision'] as const)('%s gets the filled needs-you badge', async (state) => {
       api.task.mockResolvedValue(detail({ state }));
       render(<TaskView id="t1" />);
       const word = await headerBadgeWord();
@@ -194,7 +194,7 @@ describe('TaskView', () => {
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
       expect(toggle.textContent).toContain('Fold the tree');
       expect(p.getByText('paused_budget')).toBeTruthy();
-      expect(p.getByText('raise or stop')).toBeTruthy();
+      expect(p.getByText('until reset')).toBeTruthy();
       expect(p.getByText('TERMINAL')).toBeTruthy();
       expect(p.getByText('◆ this task is here')).toBeTruthy();
       expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBeTruthy();
@@ -378,22 +378,14 @@ describe('TaskView', () => {
     const thor = await screen.findByRole('button', { name: 'Send to Thor' });
     expect((thor as HTMLButtonElement).disabled).toBe(true);
   });
-  it('labels spend and the budget panel as API-equivalent in subscription mode', async () => {
-    api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5, auth: 'subscription' }));
+  it('a task paused by the usage window says when it resumes by itself, with no raise control and no needs-you badge', async () => {
+    const resumeAt = '2026-12-07T15:00:00.000Z';
+    api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5, resumeAt }));
     render(<TaskView id="t1" />);
-    expect(await screen.findByText('≈$5.00 API-equivalent')).toBeTruthy();
-    expect(screen.getByText(/cap counts ≈ API-equivalent dollars/)).toBeTruthy();
-  });
-
-  it('raises today\'s limit from the budget panel, then reloads the task', async () => {
-    api.task.mockResolvedValue(detail({ state: 'paused_budget', spend: 5 }));
-    api.raiseDaily.mockResolvedValue({});
-    render(<TaskView id="t1" />);
-    expect(await screen.findByText('Daily cap reached')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Raise today's limit by $"), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Raise' }));
-    await waitFor(() => expect(api.raiseDaily).toHaveBeenCalledWith(10));
-    await waitFor(() => expect(api.task).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('heading', { name: 'Paused for your usage limit' })).toBeTruthy();
+    expect(screen.getByText((text) => text.includes(`resumes by itself when it resets, at ${new Date(resumeAt).toLocaleString()}`))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Raise' })).toBeNull();
+    expect((await headerBadgeWord()).parentElement!.className).not.toContain('needs-fill');
   });
 
   it('does not call api.spend: the auth mode comes with the task', async () => {

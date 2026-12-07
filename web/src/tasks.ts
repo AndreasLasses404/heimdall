@@ -21,7 +21,15 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
 }
 
 /** States where the owner has to act. Home's 'Needs you' panel lists them and All tasks fills their badge in gold. */
-export const NEEDS_YOU_STATES: ReadonlySet<string> = new Set(['refinement_review', 'awaiting_decision', 'paused_budget']);
+export const NEEDS_YOU_STATES: ReadonlySet<string> = new Set(['refinement_review', 'awaiting_decision']);
+
+/** What a task paused by the usage window says: when it resumes by itself, if Heimdall knows. */
+export function pausedSentence(resumeAt: string | undefined): string {
+  const at = resumeAt ? new Date(resumeAt) : undefined;
+  return at && !Number.isNaN(at.getTime())
+    ? `The usage window is used up. This task resumes by itself when it resets, at ${at.toLocaleString()}.`
+    : 'The usage window is used up. This task resumes by itself when it resets.';
+}
 
 /** The agent at work in each running state. */
 export const RUNNING_AGENT: Readonly<Record<string, AgentName>> = { refining: 'saga', building: 'thor', reviewing: 'forseti' };

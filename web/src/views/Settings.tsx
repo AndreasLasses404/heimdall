@@ -52,7 +52,7 @@ export function Settings() {
       defaultAllowedDomains: lines(domains),
       perRepo: Object.fromEntries(Object.entries(perRepo).map(([k, v]) => [k, lines(v)]).filter(([, v]) => v!.length > 0)),
     };
-    api.saveSettings({ auth: s.auth, agents: s.agents, budgets: s.budgets, network, ...(token ? { githubToken: token } : {}) })
+    api.saveSettings({ auth: s.auth, agents: s.agents, network, ...(token ? { githubToken: token } : {}) })
       .then((saved) => {
         setS(saved); setToken('');
         setMsg(saved.restartRequired ? 'Saved — restart Heimdall to use the new token.' : 'Saved.');
@@ -113,13 +113,6 @@ export function Settings() {
             </div>
           </fieldset>
         ))}
-      </SettingGroup>
-      <SettingGroup id="budgets" title="Budgets (USD)" help={HELP.budgets}>
-        <div className="budget-fields">
-          <Setting id="dailyUsd" title="Per day" help={HELP.dailyUsd}>
-            {(c) => <input {...c} type="number" min="0" step="0.5" value={s.budgets.dailyUsd} onChange={(e) => setS({ ...s, budgets: { ...s.budgets, dailyUsd: Number(e.target.value) } })} />}
-          </Setting>
-        </div>
       </SettingGroup>
       <SettingGroup id="network" title="Network allowlist" help={HELP.network}>
         <Setting id="defaultDomains" title="Default allowed domains" help={HELP.defaultDomains}>

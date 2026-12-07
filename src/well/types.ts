@@ -31,7 +31,8 @@ export function columnOf(task: Pick<Task, 'state' | 'pausedFrom' | 'lastVerdict'
     case 'merged': return { column: 'done', needsYou: false };
     case 'discarded': return { column: 'discarded', needsYou: false };
     case 'closed': return { column: 'closed', needsYou: false };
-    case 'paused_budget': return { column: PAUSED_COLUMN[task.pausedFrom ?? 'refining'], needsYou: true };
+    // Paused by the usage window: it resumes by itself when the window resets.
+    case 'paused_budget': return { column: PAUSED_COLUMN[task.pausedFrom ?? 'refining'], needsYou: false };
     case 'awaiting_decision': {
       const column = task.lastVerdict ? 'forseti' : task.lastReport ? 'thor' : 'saga';
       return { column, needsYou: true };

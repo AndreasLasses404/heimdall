@@ -17,10 +17,10 @@ export type TaskWithSpend =Task & { spend: number; spendEstimated?: boolean };
 export type Transition = TransitionWithPayload;
 export type TaskDetail = TaskWithSpend & { transitions: Transition[]; auth: AuthMode };
 export type SpendSummary = {
-  todayUsd: number; monthUsd: number; caps: { dailyUsd: number };
+  todayUsd: number; monthUsd: number;
   auth: AuthMode; rateLimits: RateLimitSnapshot[];
 };
-export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'agents' | 'budgets' | 'network'> & { restartRequired?: boolean };
+export type Settings = Pick<HeimdallConfig, 'port' | 'auth' | 'agents' | 'network'> & { restartRequired?: boolean };
 export type SettingsUpdate = Omit<Settings, 'port' | 'restartRequired'> & { githubToken?: string };
 export type { MergePreview, Task, TaskEvent, DialogueEntry, StreamEvent, Issue, AuthMode, RateLimitSnapshot, Card, Board, BoardItem, BoardQuery };
 export type CardPatch = { title?: string; notes?: string; before?: string; after?: string };
@@ -67,7 +67,6 @@ export const api = {
   queue: () => call<Task[]>('GET', '/api/queue'),
   reorder: (taskIds: string[]) => call<Task[]>('POST', '/api/queue/reorder', { taskIds }),
   spend: () => call<SpendSummary>('GET', '/api/spend'),
-  raiseDaily: (extraUsd: number) => call<SpendSummary>('POST', '/api/spend/raise-daily', { extraUsd }),
   // Open PRs of a configured repo, and read-only standalone Forseti reviews of them.
   pulls: (repo: string) => call<PullRequest[]>('GET', `/api/repos/${repo.split('/').map(enc).join('/')}/pulls`),
   reviews: () => call<ReviewWithSpend[]>('GET', '/api/reviews'),

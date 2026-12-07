@@ -45,7 +45,8 @@ export type Task = {
   decisionReason?: DecisionReason; decisionDetail?: string;
   ownerNotes?: string;                    // owner notes for the next Thor run
   pausedFrom?: 'refining' | 'building' | 'reviewing';
-  pausedPrompt?: string;                  // prompt of a run the budget stopped before it started
+  pausedPrompt?: string;                  // prompt of a run the usage limit stopped before it started
+  resumeAt?: string;                      // when a paused task is resent (ISO); unset means at once
   sessions: Partial<Record<'saga' | 'thor' | 'forseti', string>>;
   handoffCount: number;
   conversation: ConversationEntry[];      // owner <-> Saga back-and-forth
@@ -61,8 +62,9 @@ export type TaskEvent =
   | { type: 'pr_ready'; prNumber: number }
   | { type: 'forseti_verdict'; verdict: Verdict; sessionId: string }
   | { type: 'owner_decision'; choice: 'saga' | 'thor' | 'discard'; notes?: string }
-  // unstartedPrompt: the budget stopped the run before it started, so the resume needs the run's own prompt.
-  | { type: 'budget_exceeded'; unstartedPrompt?: string }
+  // The subscription's usage window stopped a run. resumeAt: when to resend it (ISO). unstartedPrompt: the
+  // run never started, so the resume needs the run's own prompt rather than "continue".
+  | { type: 'budget_exceeded'; resumeAt?: string; unstartedPrompt?: string }
   | { type: 'budget_raised' }
   | { type: 'owner_stop' }
   | { type: 'run_failed'; error: string }

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { SDKRateLimitInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { HeimdallConfig } from '../config/config.ts';
 import type { TaskStore, StreamEvent } from '../tasks/taskStore.ts';
 import type { Budget } from '../budget/budget.ts';
+import { UNKNOWN_RESET_RETRY_MS, resetTime } from '../budget/usageLimits.ts';
+import type { RateLimitSnapshot, UsageLimits } from '../budget/usageLimits.ts';
 import type { GitHubClient, Issue } from '../github/githubClient.ts';
 import { branchName } from '../workspace/workspaces.ts';
 import type { Workspaces } from '../workspace/workspaces.ts';
@@ -18,8 +19,10 @@ import type { Effect, MergeMethod, SagaReply, Task, TaskEvent, TaskState, ThorRe
 import { MERGE_METHODS } from '../github/githubClient.ts';
 
 export type Deps = {
-  cfg: HeimdallConfig; store: TaskStore; budget: Budget; github: GitHubClient; workspaces: Workspaces;
+  cfg: HeimdallConfig; store: TaskStore; budget: Budget; usage: UsageLimits; github: GitHubClient; workspaces: Workspaces;
   runner: AgentRunner; bus: EventBus; now?: () => Date; preflight?: typeof preflight;
+  /** Runs fn after ms and returns a cancel function (default: an unref'd real timer). Tests inject their own. */
+  schedule?: (fn: () => void, ms: number) => () => void;
   log?: (message: string) => void;
   /** Waits between re-reads of a PR whose mergeability GitHub is still computing (default: a real timer). Tests inject a no-op. */
   sleep?: (ms: number) => Promise<void>;
@@ -47,7 +50,7 @@ function mergeStateReason(state: string, base: string): string {
 }
 
 /** The latest claude.ai subscription rate-limit info any run reported for one window, and when Heimdall saw it. */
-export type RateLimitSnapshot = SDKRateLimitInfo & { observedAt: string };
+export type { RateLimitSnapshot } from '../budget/usageLimits.ts';
 
 type Agent = RunSpec['agent'];
 type RunHandle = ReturnType<AgentRunner['run']>;
@@ -88,6 +91,9 @@ export class Orchestrator {
   private cfg: HeimdallConfig;
   private store: TaskStore;
   private budget: Budget;
+  private usage: UsageLimits;
+  private schedule: (fn: () => void, ms: number) => () => void;
+  private cancelResume?: () => void;
   private github: GitHubClient;
   private workspaces: Workspaces;
   private runner: AgentRunner;
@@ -105,13 +111,17 @@ export class Orchestrator {
   private issueContexts = new Map<string, Issue>();
   private dispatching = false;
   private dispatchAgain = false;
-  // Latest snapshot per rate-limit window, so an allowed seven_day never hides a rejected five_hour.
-  private rateLimitsByWindow = new Map<string, RateLimitSnapshot>();
 
   constructor(deps: Deps) {
     this.cfg = deps.cfg;
     this.store = deps.store;
     this.budget = deps.budget;
+    this.usage = deps.usage;
+    this.schedule = deps.schedule ?? ((fn, ms) => {
+      const t = setTimeout(fn, ms);
+      t.unref();
+      return () => clearTimeout(t);
+    });
     this.github = deps.github;
     this.workspaces = deps.workspaces;
     this.runner = deps.runner;
@@ -128,6 +138,8 @@ export class Orchestrator {
     for (const t of this.store.list({ states: [...RUNNING] })) {
       await this.send(t.id, { type: 'interrupted' }).catch((e) => this.log(`boot: task ${t.id}: ${message(e)}`));
     }
+    // Tasks paused before a restart (or by the old dollar cap, with no resumeAt) resume when they are due.
+    this.scheduleResume();
     await this.dispatch();
   }
 
@@ -255,13 +267,14 @@ export class Orchestrator {
    */
   async abortAll(): Promise<void> {
     this.shuttingDown = true;
+    this.cancelResume?.();
     for (const h of this.runs.values()) h.abort();
     await Promise.allSettled([...this.finishing]);
   }
 
   /** The latest snapshot of every window seen. In memory only: a restart forgets them until runs report again. */
   rateLimits(): RateLimitSnapshot[] {
-    return [...this.rateLimitsByWindow.values()];
+    return this.usage.snapshots();
   }
 
   activeRun(taskId: string): { runId: string } | undefined {
@@ -291,6 +304,7 @@ export class Orchestrator {
     const { task, effects } = transition(this.task(taskId), event, () => this.iso());
     this.store.save(task, event);
     this.publishState(task);
+    if (task.state === 'paused_budget' || event.type === 'budget_raised') this.scheduleResume();
     await this.execute(taskId, effects);
     return this.task(taskId);
   }
@@ -408,15 +422,16 @@ export class Orchestrator {
           return;
         }
       }
-      const check = this.budget.check();
-      if (!check.ok) {
-        this.followUp(taskId, { type: 'budget_exceeded', unstartedPrompt: prompt });
+      // The usage window is the only limit: while it rejects, the run waits for its reset with its prompt.
+      const blocked = this.usage.blockedUntil(this.now());
+      if (blocked) {
+        this.followUp(taskId, { type: 'budget_exceeded', resumeAt: blocked.toISOString(), unstartedPrompt: prompt });
         return;
       }
       const stream = this.runStream(taskId, agent);
       const task = this.task(taskId);
       const ctx = (cwd: string, t: Task = task): BuildCtx => ({
-        task: t, cfg: this.cfg, cwd, tmpDir: this.workspaces.tmpDir(taskId), maxBudgetUsd: check.maxBudgetUsd,
+        task: t, cfg: this.cfg, cwd, tmpDir: this.workspaces.tmpDir(taskId),
         prompt, onBlocked: ({ tool, reason }) => stream.emit({ kind: 'blocked', payload: { tool, reason } }),
       });
 
@@ -447,7 +462,7 @@ export class Orchestrator {
 
       const emit: EmitFn = (ev) => {
         if (ev.kind === 'state') this.persistInitSession(taskId, agent, ev.payload);
-        if (ev.kind === 'rate_limit') this.noteRateLimit(ev.payload);
+        if (ev.kind === 'rate_limit') this.usage.note(ev.payload, this.iso());
         stream.emit(ev);
       };
       const handle = this.runner.run(spec, emit);
@@ -456,7 +471,7 @@ export class Orchestrator {
       const after = cleanup;
       cleanup = undefined;
       const finished = handle.done
-        .then((outcome) => this.finishRun(taskId, agent, handle, outcome, after))
+        .then((outcome) => this.finishRun(taskId, agent, prompt, handle, outcome, after))
         .catch((e) => this.log(`task ${taskId}: ${agent} run: ${message(e)}`));
       this.finishing.add(finished);
       void finished.finally(() => this.finishing.delete(finished));
@@ -471,7 +486,9 @@ export class Orchestrator {
     }
   }
 
-  private async finishRun(taskId: string, agent: Agent, handle: RunHandle, outcome: RunOutcome, cleanup?: () => Promise<void>): Promise<void> {
+  private async finishRun(
+    taskId: string, agent: Agent, prompt: string, handle: RunHandle, outcome: RunOutcome, cleanup?: () => Promise<void>,
+  ): Promise<void> {
     // A run that was replaced (stopped, then a new run started) still costs money, but its
     // outcome no longer speaks for the task.
     const current = this.runs.get(taskId) === handle;
@@ -492,13 +509,19 @@ export class Orchestrator {
         this.followUp(taskId, event);
         break;
       }
-      case 'budget':
-        // Keep the session so raising the budget resumes the same conversation.
-        this.followUp(taskId, { type: 'budget_exceeded' }, () => {
+      case 'limited': {
+        // The usage window ran out mid-run: pause until it resets. With a session the resume continues it;
+        // a run cut off before its session began is resent with its own prompt.
+        const now = this.now().getTime();
+        const resumeAt = new Date(resetTime(outcome.resetsAt) ?? this.usage.blockedUntil(this.now())?.getTime() ?? now + UNKNOWN_RESET_RETRY_MS);
+        const sessionId = outcome.sessionId;
+        this.followUp(taskId, { type: 'budget_exceeded', resumeAt: resumeAt.toISOString(), ...(sessionId ? {} : { unstartedPrompt: prompt }) }, () => {
+          if (!sessionId) return;
           const t = this.task(taskId);
-          this.store.update({ ...t, sessions: { ...t.sessions, [agent]: outcome.sessionId } });
+          this.store.update({ ...t, sessions: { ...t.sessions, [agent]: sessionId } });
         });
         break;
+      }
       case 'error':
         this.followUp(taskId, { type: 'run_failed', error: outcome.error });
         break;
@@ -519,32 +542,32 @@ export class Orchestrator {
     if (t.sessions[agent] !== sessionId) this.store.update({ ...t, sessions: { ...t.sessions, [agent]: sessionId } });
   }
 
-  private noteRateLimit(payload: unknown): void {
-    if (typeof payload !== 'object' || payload === null) return;
-    const { subagent: _subagent, unifiedWindows, ...info } = payload as SDKRateLimitInfo & {
-      subagent?: boolean;
-      // Sent by the SDK but not in its types: the top level names one window and has no utilization.
-      unifiedWindows?: Record<string, Partial<Pick<SDKRateLimitInfo, 'status' | 'utilization' | 'resetsAt'>>>;
-    };
-    const observedAt = this.iso();
-    if (!unifiedWindows || typeof unifiedWindows !== 'object') {
-      this.rateLimitsByWindow.set(info.rateLimitType ?? 'unknown', { ...info, observedAt });
-      return;
+  /** Arm one timer for the earliest paused task that is due to be resent; a task without resumeAt is due now. */
+  private scheduleResume(): void {
+    this.cancelResume?.();
+    this.cancelResume = undefined;
+    if (this.shuttingDown) return;
+    const paused = this.store.list({ states: ['paused_budget'] });
+    if (paused.length === 0) return;
+    const due = Math.min(...paused.map((t) => (t.resumeAt ? Date.parse(t.resumeAt) : 0)));
+    this.cancelResume = this.schedule(() => void this.resumeDue(), Math.max(0, due - this.now().getTime()));
+  }
+
+  /** Resend every paused task whose usage window has reset. */
+  private async resumeDue(): Promise<void> {
+    this.cancelResume = undefined;
+    if (this.shuttingDown) return;
+    const now = this.now().getTime();
+    for (const t of this.store.list({ states: ['paused_budget'] })) {
+      if (t.resumeAt && Date.parse(t.resumeAt) > now) continue;
+      await this.send(t.id, { type: 'budget_raised' }).catch((e) => this.log(`resume: task ${t.id}: ${message(e)}`));
     }
-    for (const [window, w] of Object.entries(unifiedWindows)) {
-      this.rateLimitsByWindow.set(window, {
-        status: w.status ?? info.status,
-        rateLimitType: window as SDKRateLimitInfo['rateLimitType'],
-        ...(typeof w.utilization === 'number' ? { utilization: w.utilization } : {}),
-        ...(typeof w.resetsAt === 'number' ? { resetsAt: w.resetsAt } : {}),
-        observedAt,
-      });
-    }
+    this.scheduleResume();
   }
 
   private recordCost(taskId: string, agent: Agent, runId: string, outcome: RunOutcome): void {
     const sessionId = outcome.sessionId ?? runId;
-    const usage = outcome.status === 'aborted' || outcome.status === 'error' ? outcome.usage : undefined;
+    const usage = outcome.status === 'aborted' || outcome.status === 'error' || outcome.status === 'limited' ? outcome.usage : undefined;
     if (!usage) {
       this.budget.recordRun({ taskId, runId, agent, sessionId, totalCostUsd: outcome.totalCostUsd });
       return;

@@ -134,13 +134,22 @@ describe('buildDialogue', () => {
     expect(out[0]!.body).toBe('boom');
   });
 
-  it('omits thor_dispatched and budget_raised and keeps chronological order', () => {
+  it('omits thor_dispatched and keeps chronological order', () => {
     const out = buildDialogue(mk(), [
-      tr('created'), tr('thor_dispatched', { type: 'thor_dispatched' }), tr('budget_raised', { type: 'budget_raised' }),
-      tr('pr_ready', { type: 'pr_ready', prNumber: 1 }),
+      tr('created'), tr('thor_dispatched', { type: 'thor_dispatched' }), tr('pr_ready', { type: 'pr_ready', prNumber: 1 }),
     ]);
     expect(out.map((e) => e.kind)).toEqual(['created', 'pr_ready']);
     expect(out[0]!.ts < out[1]!.ts).toBe(true);
+  });
+
+  it('a usage-limit pause says when it resumes, and the resume is a Heimdall entry', () => {
+    const resumeAt = '2026-12-07T15:00:00.000Z';
+    const out = buildDialogue(mk(), [
+      tr('budget_exceeded', { type: 'budget_exceeded', resumeAt }), tr('budget_raised', { type: 'budget_raised' }),
+    ]);
+    expect(out[0]).toMatchObject({ from: 'heimdall', title: 'Usage limit reached, paused', tone: 'warn' });
+    expect(out[0]!.body).toContain(new Date(resumeAt).toLocaleString());
+    expect(out[1]).toMatchObject({ from: 'heimdall', title: 'Usage window reset, resumed' });
   });
 
   it('without payloads, only the LAST report/verdict falls back to the task; earlier ones are title-only', () => {

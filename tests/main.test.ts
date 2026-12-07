@@ -23,7 +23,6 @@ const config = (dir: string): HeimdallConfig => ({
     thor: { model: 'm', effort: 'high', maxTurns: 200 },
     forseti: { model: 'm', effort: 'high', maxTurns: 60 },
   },
-  budgets: { dailyUsd: 20 },
   network: { defaultAllowedDomains: [], perRepo: {} },
   git: { inheritNetworkEnv: false },
 });
@@ -33,25 +32,6 @@ const config = (dir: string): HeimdallConfig => ({
 describe('start', { timeout: 20_000 }, () => {
   let dir: string;
   afterEach(() => { vi.restoreAllMocks(); rmSync(dir, { recursive: true, force: true }); });
-
-  it('a daily cap lowered via PUT /api/settings is enforced by the budget', async () => {
-    dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
-    const cfg = config(dir);
-    const h = await start({ cfg, github: new FakeGitHub(), runner: new FakeRunner(), preflight: () => ({ ok: true }), claudeLogin: () => true, log: () => {} });
-    try {
-      h.store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 3, ts: new Date().toISOString() });
-      expect(h.budget.check().ok).toBe(true);
-      const host = new URL(h.url).host;
-      const put = await h.app.inject({
-        method: 'PUT', url: '/api/settings', headers: { host },
-        payload: { agents: cfg.agents, budgets: { dailyUsd: 2 }, network: cfg.network },
-      });
-      expect(put.statusCode).toBe(200);
-      expect(h.budget.check()).toEqual({ ok: false, reason: 'daily_cap' });
-    } finally {
-      await h.stop();
-    }
-  });
 
   it('start passes cfg.git.inheritNetworkEnv to the git module', async () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-main-'));
@@ -157,7 +137,6 @@ describe('start', { timeout: 20_000 }, () => {
         thor: { model: 'm', effort: 'high', maxTurns: 200 },
         forseti: { model: 'm', effort: 'high', maxTurns: 60 },
       },
-      budgets: { dailyUsd: 20 },
       network: { defaultAllowedDomains: [], perRepo: {} },
       git: { inheritNetworkEnv: false },
     };

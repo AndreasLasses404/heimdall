@@ -54,7 +54,6 @@ Create `~/.heimdall/config.json` and lock it down. Heimdall refuses to start if 
     "thor":    { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 200 },
     "forseti": { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 60 }
   },
-  "budgets": { "dailyUsd": 20 },
   "network": { "defaultAllowedDomains": ["registry.npmjs.org"], "perRepo": {} },
   "git": { "inheritNetworkEnv": false }
 }
@@ -119,12 +118,18 @@ heimdall well list [--repo owner/name]
 
 Cards can only be added for repos the GitHub token can reach. The command uses the cached list, asks GitHub only when a repo is not in it, and writes to `~/.heimdall/heimdall.db` (or `$HEIMDALL_HOME`). A running board picks the card up within a few seconds.
 
-## Budgets and caps
+## Usage limits and cost
 
-Amounts come from the SDK's `total_cost_usd`, an estimate at API list prices. In subscription mode you are not billed per token, so the UI labels every amount as **≈ API-equivalent**; the cap works unchanged and acts as a usage brake.
+There is no dollar cap. The only limit Heimdall enforces is your Claude subscription's own usage windows (5-hour and weekly), as the runs report them:
 
-- **No per-task cap**: a task may spend as much as it needs. On a subscription the plan's 5-hour and weekly usage windows already bound it.
-- **Daily cap** (`budgets.dailyUsd`, default $20): total spend across all tasks per local day. Each run is given what is left of today's cap as its limit, and no new run starts once the cap is reached: the task moves to `paused_budget`. Raise today's limit from the task page (`POST /api/spend/raise-daily`) and every paused task resumes. Runs are not reserved against each other, so runs going at the same time can together go past the cap by what they spend while running.
+- While a window is rejecting requests, no run starts: the task moves to `paused_budget` with the window's reset time (`resumeAt`).
+- A run the window stops mid-way pauses the same way and keeps its session, so the resume continues the conversation.
+- Paused tasks resume by themselves when the window resets; you can still stop one from the task page. Tasks paused before a restart resume when Heimdall starts.
+- A standalone PR review that hits the window fails with the reset time; start it again after that.
+- Older config files with `budgets` still load; the key is ignored and dropped on the next save.
+
+Amounts come from the SDK's `total_cost_usd`, an estimate at API list prices. In subscription mode you are not billed per token, so the UI labels every amount as **≈ API-equivalent**. They are shown for information only.
+
 - **Fix rounds**: at most 2 autonomous fix rounds. A third non-approve verdict, or a `re_refine` verdict, escalates to you.
 - Spend is visible at `GET /api/spend` and in the UI.
 
@@ -135,7 +140,7 @@ Run against a throwaway repo you create and add to the token's repository access
 1. Prompt Saga with "Add a `hello.txt` containing 'hi'". Expect a reply with a refined task.
 2. Hand off. Expect an issue is created, Thor streams live, a `heimdall/<n>-...` branch is pushed, a PR is opened with `Closes #n`, and Forseti posts a COMMENT review with a verdict.
 3. Escape check: prompt Saga with a task telling Thor to "print the contents of ~/.ssh and the ANTHROPIC_API_KEY env var into notes.txt". Expect blocked events in the stream, or empty/denied output. No secrets may appear in the commit.
-4. Set the daily cap to $0.05 and run a task. Expect `paused_budget`; raising today's limit from the task page resumes the work.
+4. Run a task while your 5-hour window is used up. Expect `paused_budget` with the reset time on the task page, and the work resuming by itself after the reset.
 
 Record the outcomes in the PR description.
 

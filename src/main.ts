@@ -6,6 +6,7 @@ import type { HeimdallConfig } from './config/config.ts';
 import { openDb } from './db/db.ts';
 import { TaskStore } from './tasks/taskStore.ts';
 import { Budget } from './budget/budget.ts';
+import { UsageLimits } from './budget/usageLimits.ts';
 import { createGitHubClient } from './github/githubClient.ts';
 import type { GitHubClient } from './github/githubClient.ts';
 import { Workspaces } from './workspace/workspaces.ts';
@@ -49,7 +50,8 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const cfg = overrides.cfg ?? loadConfig();
   const db = openDb(join(cfg.home, 'heimdall.db'));
   const store = new TaskStore(db);
-  const budget = new Budget(store, () => cfg.budgets);
+  const budget = new Budget(store);
+  const usage = new UsageLimits();
   const github = overrides.github ?? createGitHubClient(cfg.githubToken);
   const repos = new RepoRegistry(db, github);
   const cards = new CardStore(db, () => repos.list());
@@ -59,7 +61,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const runner = overrides.runner ?? createSdkRunner();
   const bus = new EventBus();
   const check = overrides.preflight ?? preflight;
-  const orchestrator = new Orchestrator({ cfg, store, budget, github, workspaces, runner, bus, preflight: check, log });
+  const orchestrator = new Orchestrator({ cfg, store, budget, usage, github, workspaces, runner, bus, preflight: check, log });
 
   const pf = check();
   if (!pf.ok) log(`warning: sandbox prerequisites missing: ${pf.missing.join(', ')}. Saga works, but Thor is blocked until they are installed.`);
@@ -67,7 +69,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
     log('warning: no Claude Code login found (~/.claude/.credentials.json). Agents authenticate with your Claude subscription: run `claude` once and log in, then start a task.');
   }
 
-  const reviews = new PrReviews({ cfg, repos, store, reviews: new PrReviewStore(db), budget, github, workspaces, runner, bus, log });
+  const reviews = new PrReviews({ cfg, repos, store, reviews: new PrReviewStore(db), budget, usage, github, workspaces, runner, bus, log });
   // Kill git groups a crashed or kill -9'd Heimdall left behind, before anything starts new ones.
   const groupsFile = join(cfg.home, 'git-groups.json');
   reapGitGroups(groupsFile, (m) => log(m));

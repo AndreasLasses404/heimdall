@@ -10,6 +10,7 @@ import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import { PrReviewStore } from '../../src/reviews/prReviewStore.ts';
 import { PrReviews, ReviewBadRequest, ReviewConflict, ReviewNotFound } from '../../src/reviews/prReviews.ts';
 import { Budget } from '../../src/budget/budget.ts';
+import { UsageLimits } from '../../src/budget/usageLimits.ts';
 import { EventBus } from '../../src/events/bus.ts';
 import { FakeRunner } from '../fakes/fakeRunner.ts';
 import { FakeGitHub } from '../fakes/fakeGitHub.ts';
@@ -30,6 +31,7 @@ describe('PrReviews', () => {
   let db: ReturnType<typeof openDb>;
   let store: TaskStore;
   let budget: Budget;
+  let usage: UsageLimits;
   let github: FakeGitHub;
   let runner: FakeRunner;
   let bus: EventBus;
@@ -39,7 +41,6 @@ describe('PrReviews', () => {
   let prSha: string;
   let prNumber: number;
   let seed: string;
-  let caps = { dailyUsd: 20 };
 
   const cfg = (): HeimdallConfig => ({
     home, port: 4321, githubToken: 'tok', auth: 'subscription',
@@ -47,7 +48,7 @@ describe('PrReviews', () => {
       saga: { model: 'm', effort: 'high', maxTurns: 30 }, thor: { model: 'm', effort: 'high', maxTurns: 200 },
       forseti: { model: 'm', effort: 'high', maxTurns: 60 },
     },
-    budgets: caps, network: { defaultAllowedDomains: [], perRepo: {} }, git: { inheritNetworkEnv: false },
+    network: { defaultAllowedDomains: [], perRepo: {} }, git: { inheritNetworkEnv: false },
   });
   const exists = (p: string) => stat(p).then(() => true, () => false);
   const settled = async (id: string) => {
@@ -62,7 +63,6 @@ describe('PrReviews', () => {
   const verdictOutcome = (cost = 0.4) => ({ status: 'success' as const, sessionId: 's1', totalCostUsd: cost, structured: VERDICT });
 
   beforeEach(async () => {
-    caps = { dailyUsd: 20 };
     root = await mkdtemp(join(tmpdir(), 'heimdall-prr-'));
     home = join(root, 'home');
     bare = join(root, 'remote.git');
@@ -96,12 +96,13 @@ describe('PrReviews', () => {
     await git(seed, ['push', bare, `pr-work:refs/pull/${prNumber}/head`]);
     db = openDb(join(root, 'h.db'));
     store = new TaskStore(db);
-    budget = new Budget(store, () => caps);
+    budget = new Budget(store);
+    usage = new UsageLimits();
     runner = new FakeRunner();
     bus = new EventBus();
     published = [];
     bus.subscribe((e) => published.push(e));
-    reviews = new PrReviews({ cfg: cfg(), repos: staticRepos([REPO]), store, reviews: new PrReviewStore(db), budget, github, workspaces: ws, runner, bus, log: () => {} });
+    reviews = new PrReviews({ cfg: cfg(), repos: staticRepos([REPO]), store, reviews: new PrReviewStore(db), budget, usage, github, workspaces: ws, runner, bus, log: () => {} });
   });
 
   afterEach(async () => {
@@ -222,17 +223,28 @@ describe('PrReviews', () => {
     expect(reviews.get('orphan')).toMatchObject({ state: 'failed', error: 'interrupted' });
   });
 
-  it('a run error or a cap hit ends as failed with a readable error', async () => {
+  it('a run error, a run the usage window stops, or a rejecting window ends as failed with a readable error', async () => {
     runner.script('forseti', { status: 'error', totalCostUsd: 0, error: 'boom' });
     const a = await reviews.start({ repo: REPO, prNumber });
     expect(await settled(a.id)).toMatchObject({ state: 'failed', error: 'boom' });
 
-    caps = { dailyUsd: 0.01 };
-    store.recordCost({ taskId: 'x', runId: 'r', agent: 'thor', usd: 1, ts: new Date().toISOString() });
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+    runner.script('forseti', { status: 'limited', sessionId: 's1', totalCostUsd: 0.1, resetsAt });
     const b = await reviews.start({ repo: REPO, prNumber });
-    expect(b.state).toBe('failed');
-    expect(b.error).toMatch(/cap/i);
-    expect(runner.specs).toHaveLength(1);
+    expect((await settled(b.id)).error).toMatch(/usage limit.*start the review again/i);
+
+    usage.note({ status: 'rejected', rateLimitType: 'five_hour', resetsAt }, new Date().toISOString());
+    const c = await reviews.start({ repo: REPO, prNumber });
+    expect(c.state).toBe('failed');
+    expect(c.error).toMatch(/usage limit.*no review was started/i);
+    expect(runner.specs).toHaveLength(2);
+  });
+
+  it('notes the rate-limit events its runs report, so a rejecting window blocks the next review', async () => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+    runner.script('forseti', { status: 'limited', totalCostUsd: 0, resetsAt }, [{ kind: 'rate_limit', payload: { status: 'rejected', rateLimitType: 'five_hour', resetsAt } }]);
+    await settled((await reviews.start({ repo: REPO, prNumber })).id);
+    expect(usage.blockedUntil(new Date())?.getTime()).toBe(resetsAt * 1000);
   });
 
   it('a failed fetch ends as failed and leaves nothing behind', async () => {
@@ -242,18 +254,16 @@ describe('PrReviews', () => {
     expect(done.state).toBe('failed');
     expect(done.error).toBeTruthy();
     expect(runner.specs).toHaveLength(0);
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
   });
 
-  it('is granted the daily headroom without holding it, and its recorded cost counts once it ends', async () => {
+  it('runs with no dollar cap, and its recorded cost counts once it ends', async () => {
     runner.script('forseti', verdictOutcome(0.4), [], { hold: true });
     const r = await reviews.start({ repo: REPO, prNumber });
     await vi.waitFor(() => { if (runner.specs.length === 0) throw new Error('not started'); });
-    expect(runner.specs[0]!.options.maxBudgetUsd).toBe(20);
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
+    expect(runner.specs[0]!.options).not.toHaveProperty('maxBudgetUsd');
+    expect(budget.summary().todayUsd).toBe(0);
     runner.release('forseti');
     await settled(r.id);
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: expect.closeTo(19.6) });
     expect(budget.summary().todayUsd).toBeCloseTo(0.4);
   });
 

@@ -1,5 +1,4 @@
-import type { SpendSummary, Task, TaskWithSpend } from './api.ts';
-import { usd } from './components/CostBadge.tsx';
+import type { Task, TaskWithSpend } from './api.ts';
 
 /** The sentence for each reason a task is waiting on the owner's decision. Shared by DecisionPanel and Home's 'Needs you' panel. */
 export const DECISION_HEADINGS: Record<NonNullable<Task['decisionReason']>, string> = {
@@ -15,11 +14,8 @@ export function decisionSentence(reason: string | undefined): string | undefined
   return reason !== undefined && Object.hasOwn(DECISION_HEADINGS, reason) ? DECISION_HEADINGS[reason as keyof typeof DECISION_HEADINGS] : undefined;
 }
 
-/**
- * Why a task needs the owner, derived on the client from what GET /api/tasks returns.
- * `spend` is the spend summary; until it has loaded a paused_budget task reads 'Paused: budget reached'.
- */
-export function needsYouReason(task: TaskWithSpend, spend?: SpendSummary): string {
+/** Why a task needs the owner, derived on the client from what GET /api/tasks returns. */
+export function needsYouReason(task: TaskWithSpend): string {
   switch (task.state) {
     case 'refinement_review': {
       const saga = [...task.conversation].reverse().find((e) => e.role === 'saga');
@@ -30,8 +26,6 @@ export function needsYouReason(task: TaskWithSpend, spend?: SpendSummary): strin
     }
     case 'awaiting_decision':
       return decisionSentence(task.decisionReason) ?? 'Waiting for your decision';
-    case 'paused_budget':
-      return spend ? `Hit the ${usd(spend.caps.dailyUsd)} daily cap` : 'Paused: budget reached';
     default:
       return '';
   }

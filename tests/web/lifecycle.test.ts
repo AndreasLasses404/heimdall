@@ -41,12 +41,12 @@ describe('lifecycleOf: main path', () => {
 });
 
 describe('lifecycleOf: paused_budget', () => {
-  it.each(['refining', 'building', 'reviewing'] as const)('pausedFrom %s makes that node current, needs-you, with the paused label', (from) => {
+  it.each(['refining', 'building', 'reviewing'] as const)('pausedFrom %s makes that node current with the paused label; it resumes by itself, so it does not need the owner', (from) => {
     const i = LIFECYCLE_STEPS.indexOf(from);
     const lc = lifecycleOf(input({ state: 'paused_budget', pausedFrom: from }));
     expect(lc.nodes.map((n) => n.status)).toEqual([...done(i), 'current', ...todo(LIFECYCLE_STEPS.length - i - 1)]);
     expect(lc.side).toBe('paused_budget');
-    expect(lc.needsYou).toBe(true);
+    expect(lc.needsYou).toBe(false);
     expect(lc.nodes[i]!.label).toBe(`${from} · paused`);
     expect(lc.nodes.filter((n) => n.label.endsWith('· paused'))).toHaveLength(1);
     expect(lc.here).toBe(from);
@@ -58,14 +58,14 @@ describe('lifecycleOf: paused_budget', () => {
     expect(lc.nodes[4]!.status).toBe('current');
     expect(lc.nodes[4]!.label).toBe('reviewing · paused');
     expect(lc.nodes.slice(0, 4).every((n) => n.status === 'done')).toBe(true);
-    expect(lc.needsYou).toBe(true);
+    expect(lc.needsYou).toBe(false);
   });
 
   it('marks no main node without pausedFrom or a usable transition, and points at the side state', () => {
     const lc = lifecycleOf(input({ state: 'paused_budget' }));
     expect(lc.nodes.map((n) => n.status)).toEqual(todo(7));
     expect(lc.side).toBe('paused_budget');
-    expect(lc.needsYou).toBe(true);
+    expect(lc.needsYou).toBe(false);
     expect(lc.here).toBe('paused_budget');
   });
 });

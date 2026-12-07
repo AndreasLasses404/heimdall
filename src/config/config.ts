@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, statSync, mkdirSync, chmodSync, existsSync
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
-import { DEFAULT_AGENTS, DEFAULT_ALLOWED_DOMAINS, DEFAULT_BUDGETS } from './defaults.ts';
+import { DEFAULT_AGENTS, DEFAULT_ALLOWED_DOMAINS } from './defaults.ts';
 import type { AgentName, AgentSettings } from './defaults.ts';
 
 export type { AgentName, AgentSettings } from './defaults.ts';
@@ -17,7 +17,6 @@ export type HeimdallConfig = {
   anthropicApiKey?: string;   // file only; env fallback resolved at use site
   // No repos list: Heimdall works on exactly the repos the fine-grained GitHub token can reach (see RepoRegistry).
   agents: Record<AgentName, AgentSettings>;
-  budgets: { dailyUsd: number };
   network: { defaultAllowedDomains: string[]; perRepo: Record<string, string[]> };
   // Top level, not under network: PUT /api/settings replaces cfg.network wholesale. Edited in the file only.
   git: { inheritNetworkEnv: boolean };
@@ -36,8 +35,9 @@ const fileSchema = z.object({
   // Older config files list repos; the token decides now, so the key is accepted, ignored and dropped on the next save.
   repos: z.array(z.string()).optional(),
   agents: z.object({ saga: agent, thor: agent, forseti: agent }).partial().optional(),
-  // Older config files have a per-task cap (taskUsd); it is accepted, ignored and dropped on the next save.
-  budgets: z.object({ dailyUsd: z.number().positive() }).partial().optional(),
+  // Older config files have dollar caps; the subscription's usage window is the only limit now, so the key is
+  // accepted, ignored and dropped on the next save.
+  budgets: z.unknown().optional(),
   network: z.object({
     defaultAllowedDomains: z.array(z.string()),
     perRepo: z.record(z.string(), z.array(z.string())),
@@ -50,7 +50,6 @@ function defaults() {
     port: 4321,
     auth: 'subscription' as AuthMode,
     agents: structuredClone(DEFAULT_AGENTS) as Record<AgentName, AgentSettings>,
-    budgets: { ...DEFAULT_BUDGETS },
     network: {
       defaultAllowedDomains: [...DEFAULT_ALLOWED_DOMAINS],
       perRepo: {} as Record<string, string[]>,
@@ -106,7 +105,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig
     auth,
     anthropicApiKey: f.anthropicApiKey,
     agents,
-    budgets: { ...d.budgets, ...f.budgets },
     network: { ...d.network, ...f.network },
     git: { inheritNetworkEnv: f.git?.inheritNetworkEnv ?? false },
   };

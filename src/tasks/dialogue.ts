@@ -128,8 +128,16 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
       case 'interrupted':
         entries.push({ ts, from: 'heimdall', kind: t.event, title: 'Run interrupted', tone: 'warn' });
         break;
-      case 'budget_exceeded':
-        entries.push({ ts, from: 'heimdall', kind: t.event, title: 'Budget exceeded, paused', tone: 'warn' });
+      case 'budget_exceeded': {
+        const at = typeof p?.resumeAt === 'string' ? new Date(p.resumeAt).toLocaleString() : undefined;
+        entries.push({
+          ts, from: 'heimdall', kind: t.event, title: 'Usage limit reached, paused', tone: 'warn',
+          body: at ? `Resumes automatically when the usage window resets, at ${at}.` : 'Resumes automatically.',
+        });
+        break;
+      }
+      case 'budget_raised':
+        entries.push({ ts, from: 'heimdall', kind: t.event, title: 'Usage window reset, resumed' });
         break;
       case 'owner_stop':
         entries.push({ ts, from: 'heimdall', kind: t.event, title: 'Stopped by the owner', tone: 'warn' });
@@ -151,7 +159,7 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
           ? { ts, from: 'heimdall', kind: t.event, title: 'PR merged', tone: 'ok' }
           : { ts, from: 'heimdall', kind: t.event, title: 'PR closed without merging', tone: 'warn' });
         break;
-      default: // thor_dispatched, budget_raised, ...: nothing to say
+      default: // thor_dispatched, ...: nothing to say
         break;
     }
   });

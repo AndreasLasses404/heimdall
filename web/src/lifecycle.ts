@@ -18,7 +18,7 @@ export type LifecycleInput = {
 export type LifecycleNode = {
   state: LifecycleStep;
   status: NodeStatus;
-  /** The folded track's state label: the state, or '<state> · paused' for the node a budget pause interrupted. */
+  /** The folded track's state label: the state, or '<state> · paused' for the node a usage-limit pause interrupted. */
   label: string;
 };
 
@@ -51,7 +51,7 @@ function originOf(input: LifecycleInput): LifecycleStep | undefined {
   return undefined;
 }
 
-/** Where a budget pause interrupted the task: pausedFrom, else the fromState of the newest transition into paused_budget. */
+/** Where a usage-limit pause interrupted the task: pausedFrom, else the fromState of the newest transition into paused_budget. */
 function pausedOrigin(input: LifecycleInput): LifecycleStep | undefined {
   if (isStep(input.pausedFrom)) return input.pausedFrom;
   for (let i = input.transitions.length - 1; i >= 0; i--) {
@@ -91,7 +91,7 @@ export function lifecycleOf(input: LifecycleInput): Lifecycle {
   return {
     nodes,
     side,
-    needsYou: state === 'refinement_review' || state === 'awaiting_decision' || state === 'paused_budget',
+    needsYou: state === 'refinement_review' || state === 'awaiting_decision',
     reachedIndex: allDone ? LIFECYCLE_STEPS.length - 1 : markedIndex,
     here,
     fix: { round: input.fixRound, active: input.fixRound > 0 && FIX_ACTIVE_STATES.has(state) },

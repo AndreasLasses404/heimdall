@@ -14,7 +14,6 @@ const cfg: S = {
     thor: { model: 'm', effort: 'high', maxTurns: 200 },
     forseti: { model: 'm', effort: 'high', maxTurns: 60 },
   },
-  budgets: { dailyUsd: 20 },
   network: { defaultAllowedDomains: [], perRepo: {} },
 };
 
@@ -106,11 +105,13 @@ describe('Settings', () => {
     it('gives each top-level setting a title and a short description', async () => {
       render(<Settings />);
       await screen.findByLabelText('Agent authentication');
-      for (const title of ['Agent authentication', 'GitHub token', 'Per day', 'Default allowed domains']) {
+      for (const title of ['Agent authentication', 'GitHub token', 'Default allowed domains']) {
         expect(help(screen.getByLabelText(title)), title).not.toBe('');
       }
       expect(help(screen.getByLabelText('Agent authentication'))).toMatch(/no extra charges/);
-      expect(screen.queryByLabelText('Per task')).toBeNull();
+      // No dollar caps: the usage window is the only limit.
+      expect(screen.queryByLabelText('Per day')).toBeNull();
+      expect(screen.queryByRole('group', { name: /Budgets/ })).toBeNull();
       // Section-level settings carry their description too.
       expect(screen.getByRole('group', { name: 'Repos' }).getAttribute('aria-describedby')).toBeTruthy();
       expect(help(screen.getByRole('group', { name: 'Repos' }))).toMatch(/token/);
