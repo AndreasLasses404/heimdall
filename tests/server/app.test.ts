@@ -292,7 +292,7 @@ describe('http api', () => {
     store.save({ ...t, state: 'building' }, { type: 'pr_ready', prNumber: 4 });
     const r = await app.inject({ method: 'GET', url: '/api/tasks/d1/dialogue', headers: HOST });
     expect(r.statusCode).toBe(200);
-    expect(r.json().map((e: { title: string }) => e.title)).toEqual(['Asked Saga', 'Opened PR #4']);
+    expect(r.json().map((e: { title: string }) => e.title)).toEqual(['Asked Mímir', 'Opened PR #4']);
     expect((await app.inject({ method: 'GET', url: '/api/tasks/nope/dialogue', headers: HOST })).statusCode).toBe(404);
     const d = (await app.inject({ method: 'GET', url: '/api/tasks/d1', headers: HOST })).json();
     expect(d.transitions).toHaveLength(2);

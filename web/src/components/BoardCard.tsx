@@ -82,7 +82,7 @@ export type SkuldCardActions = CardKeys & {
   onDrop: () => void;
 };
 
-/** A Skuld card: editable, deletable, reorderable (drag or Alt+↑/↓) until it is sent to Saga (button, drag or Alt+→). */
+/** A Skuld card: editable, deletable, reorderable (drag or Alt+↑/↓) until it is sent to Mímir (button, drag or Alt+→). */
 export function SkuldCard({ card, actions }: { card: Card; actions: SkuldCardActions }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(card.title);
@@ -117,7 +117,7 @@ export function SkuldCard({ card, actions }: { card: Card; actions: SkuldCardAct
             {card.origin === 'cli' && <span className="cli-tag">from CLI</span>}
           </div>
           <div className="card-actions">
-            <button className="send-saga" onClick={actions.onSend}><span className="send-saga-rune" aria-hidden="true">ᚨ</span> Send to Saga</button>
+            <button className="send-saga" onClick={actions.onSend}><span className="send-saga-rune" aria-hidden="true">ᚨ</span> Send to Mímir</button>
             <button onClick={() => setEditing(true)}>Edit</button>
             <ConfirmButton label="Delete" confirmLabel="Confirm delete" onConfirm={actions.onDelete} />
           </div>

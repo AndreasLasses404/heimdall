@@ -17,7 +17,7 @@ function RefinedTaskDetails({ task }: { task: RefinedTask }) {
         {task.outOfScope.length > 0 && (
           <><dt>Out of scope</dt><dd><ul>{task.outOfScope.map((c, j) => <li key={j}>{c}</li>)}</ul></dd></>
         )}
-        {task.notesForThor && <><dt>Notes for Thor</dt><dd>{task.notesForThor}</dd></>}
+        {task.notesForThor && <><dt>Notes for Eitri</dt><dd>{task.notesForThor}</dd></>}
       </dl>
     </details>
   );
@@ -34,17 +34,17 @@ function SagaMessage({ reply, ts, last, answered, awaitingOwner }: {
   const ready = open && questions.length === 0 && !!reply.refinedTask;
   return (
     <div className="bubble-row saga">
-      <div className="msg-meta">{meta('Saga', ts)}</div>
+      <div className="msg-meta">{meta('Mímir', ts)}</div>
       <div className="msg saga" data-testid="saga-msg">
         {needsAnswer && (
           <div className="saga-callout" data-testid="saga-questions">
-            <strong>{reply.refinedTask ? "Open questions: answer them, or Hand to Thor to accept Saga's defaults" : 'Needs your answer'}</strong>
+            <strong>{reply.refinedTask ? "Open questions: answer them, or Hand to Eitri to accept Mímir's defaults" : 'Needs your answer'}</strong>
             <ol>{questions.map((q, j) => <li key={j}>{q}</li>)}</ol>
           </div>
         )}
         {ready && (
           <div className="saga-ready" data-testid="saga-ready">
-            <strong>Ready to hand to Thor</strong>
+            <strong>Ready to hand to Eitri</strong>
           </div>
         )}
         <p className="saga-summary">{summary}</p>

@@ -41,8 +41,8 @@ export function NewTask() {
       <header className="saga-hero">
         <div className="saga-tile stone" aria-hidden="true">ᚨ</div>
         <div>
-          <h1>Saga</h1>
-          <p className="muted">Seeress of Sökkvabekkr. She turns a loose idea into a task Thor can build.</p>
+          <h1>Mímir</h1>
+          <p className="muted">Keeper of the well of wisdom beneath Yggdrasil. Odin asks him before he acts; you ask him before Eitri builds.</p>
         </div>
       </header>
       <div className="saga-columns">
@@ -64,7 +64,7 @@ export function NewTask() {
             <div className="saga-field">
               <label htmlFor="saga-prompt">What should be built?</label>
               <textarea id="saga-prompt" rows={7} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Describe the change. Saga will read the repo and ask what she needs to know." />
+                placeholder="Describe the change. Mímir will read the repo and ask what he needs to know." />
             </div>
           ) : (
             <fieldset className="issue-list">
@@ -86,26 +86,26 @@ export function NewTask() {
           )}
           <div className="saga-actions">
             <PrimaryButton className="saga-start" disabled={!ready || busy} onClick={submit}>
-              <span aria-hidden="true">ᚨ </span>Start with Saga
+              <span aria-hidden="true">ᚨ </span>Start with Mímir
             </PrimaryButton>
-            <span className="saga-hint">{repo === '' ? 'Choose a repo to begin.' : 'Starts a Saga run on your Pro usage.'}</span>
+            <span className="saga-hint">{repo === '' ? 'Choose a repo to begin.' : 'Starts a Mímir run on your Pro usage.'}</span>
           </div>
         </StonePanel>
         <aside className="saga-side">
           <StonePanel>
-            <PanelHeading>What Saga gives back</PanelHeading>
+            <PanelHeading>What Mímir gives back</PanelHeading>
             <ul className="saga-gives">
               <li>Title and goal</li>
               <li>Context from the code</li>
               <li>Acceptance criteria</li>
               <li>Out of scope</li>
-              <li>Notes for Thor</li>
+              <li>Notes for Eitri</li>
             </ul>
             <p className="saga-note">You review it before anything is built.</p>
           </StonePanel>
           <StonePanel>
-            <PanelHeading>Saga is weaving</PanelHeading>
-            {weaving.length === 0 ? <p className="muted">Saga is not refining anything right now.</p> : (
+            <PanelHeading>Mímir is pondering</PanelHeading>
+            {weaving.length === 0 ? <p className="muted">Mímir is not refining anything right now.</p> : (
               <ul className="weaving-list">
                 {weaving.map((t) => (
                   <li key={t.id}>

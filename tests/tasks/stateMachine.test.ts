@@ -81,7 +81,7 @@ describe('transition table', () => {
     expect(r.task.refined).toBeUndefined();
   });
 
-  it('refinement_review + handoff without a refined task throws: Thor needs one', () => {
+  it('refinement_review + handoff without a refined task throws: Eitri needs one', () => {
     expect(() => run(base('refinement_review'), { type: 'handoff' })).toThrow(/refined task/);
   });
 
@@ -371,7 +371,7 @@ describe('scenarios', () => {
     expect(t.decisionReason).toBe('fix_cap_reached');
   });
 
-  it('back to Saga keeps PR and branch', () => {
+  it('back to Mímir keeps PR and branch', () => {
     const t = base('awaiting_decision', { decisionReason: 're_refine', prNumber: 7, branch: 'heimdall/3-x', refined, handoffCount: 1, fixRound: 1 });
     let r = run(t, { type: 'owner_decision', choice: 'saga' });
     expect(r.task.state).toBe('refining');
@@ -383,7 +383,7 @@ describe('scenarios', () => {
     expect(r.task.fixRound).toBe(0);
   });
 
-  it('back to Thor resets rounds and goes to front', () => {
+  it('back to Eitri resets rounds and goes to front', () => {
     const r = run(base('awaiting_decision', { fixRound: 2, decisionReason: 'fix_cap_reached', refined }), { type: 'owner_decision', choice: 'thor' });
     expect(r.task.fixRound).toBe(0);
     expect(r.effects).toContainEqual({ kind: 'enqueue', front: true });

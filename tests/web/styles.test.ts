@@ -73,7 +73,7 @@ describe('styles', () => {
     expect(rule('.table-scroll')).toContain('overflow-x: auto');
   });
 
-  it('colours verdicts success / warning / Saga', () => {
+  it('colours verdicts success / warning / Mímir', () => {
     expect(rule('.badge.verdict-approve')).toContain('var(--success)');
     expect(rule('.badge.verdict-fix')).toContain('var(--warning)');
     expect(rule('.badge.verdict-re_refine')).toContain('var(--saga)');
@@ -142,7 +142,7 @@ describe('task page styles', () => {
   });
 });
 
-describe('Thor, Forseti and Review page styles', () => {
+describe('Eitri, Forseti and Review page styles', () => {
   it('tints the run header per agent and lets the panels wrap in an auto-fit grid', () => {
     expect(rule('.forge-run-head')).toMatch(/background:\s*var\(--thor-run-head\)/);
     expect(css).toMatch(/\.forge-run-forseti \.forge-run-head\s*\{[^}]*var\(--forseti-run-head\)/);
@@ -162,7 +162,7 @@ describe('Settings page styles', () => {
   });
 });
 
-describe('Saga page styles', () => {
+describe('Mímir page styles', () => {
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exact = (sel: string) => new RegExp(`(^|\\n)${esc(sel)}\\s*\\{([^}]*)\\}`).exec(css)?.[2];
 
@@ -172,7 +172,7 @@ describe('Saga page styles', () => {
     expect(rule(':root')).toContain('--amber-line: #7a6230');
   });
 
-  it('colours Start with Saga in the Saga teal, and lets the columns wrap', () => {
+  it('colours Start with Mímir in the Mímir teal, and lets the columns wrap', () => {
     expect(exact('button.primary.saga-start')).toMatch(/background:\s*var\(--agent-saga\)/);
     expect(rule('.saga-columns')).toMatch(/flex-wrap:\s*wrap/);
   });

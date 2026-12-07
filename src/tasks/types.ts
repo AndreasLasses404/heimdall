@@ -1,14 +1,14 @@
 export type TaskState =
-  | 'refining'            // Saga is running
-  | 'refinement_review'   // Saga replied; owner's turn
-  | 'queued'              // handed off, waiting for Thor
-  | 'building'            // Thor is running
+  | 'refining'            // Mímir is running
+  | 'refinement_review'   // Mímir replied; owner's turn
+  | 'queued'              // handed off, waiting for Eitri
+  | 'building'            // Eitri is running
   | 'reviewing'           // push/PR + Forseti running
   | 'awaiting_decision'   // owner must pick saga | thor | discard
   | 'paused_budget'
   | 'approved' | 'merged' | 'closed' | 'discarded';
 
-/** Autonomous fix rounds Thor gets after a `fix` verdict before the owner is asked. */
+/** Autonomous fix rounds Eitri gets after a `fix` verdict before the owner is asked. */
 export const MAX_FIX_ROUNDS = 2;
 
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
@@ -19,7 +19,7 @@ export type RefinedTask = {
   title: string; goal: string; context: string;
   acceptanceCriteria: string[]; outOfScope: string[]; notesForThor: string;
 };
-// No refinedTask while Saga still has only questions, or when it advises against the task.
+// No refinedTask while Mímir still has only questions, or when it advises against the task.
 export type SagaReply = { findings: string; summary?: string; questions: string[]; refinedTask?: RefinedTask };
 export type ThorReport = {
   summary: string; filesChanged: string[]; testsRun: string; testsPassed: boolean; concerns: string[];
@@ -43,13 +43,13 @@ export type Task = {
   fixRound: number;                       // 0..2
   queuePosition?: number;
   decisionReason?: DecisionReason; decisionDetail?: string;
-  ownerNotes?: string;                    // owner notes for the next Thor run
+  ownerNotes?: string;                    // owner notes for the next Eitri run
   pausedFrom?: 'refining' | 'building' | 'reviewing';
   pausedPrompt?: string;                  // prompt of a run the usage limit stopped before it started
   resumeAt?: string;                      // when a paused task is resent (ISO); unset means at once
   sessions: Partial<Record<'saga' | 'thor' | 'forseti', string>>;
   handoffCount: number;
-  conversation: ConversationEntry[];      // owner <-> Saga back-and-forth
+  conversation: ConversationEntry[];      // owner <-> Mímir back-and-forth
   createdAt: string; updatedAt: string;
 };
 

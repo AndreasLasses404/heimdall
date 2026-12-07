@@ -3,7 +3,7 @@ import type { AgentName } from '../../src/config/defaults.ts';
 
 export const taskLabel = (t: TaskWithSpend): string => t.refined?.title ?? (t.issueNumber ? `${t.repo}#${t.issueNumber}` : t.repo);
 
-/** Queued tasks in the order Thor will take them. */
+/** Queued tasks in the order Eitri will take them. */
 export const queueOf = (tasks: TaskWithSpend[]): TaskWithSpend[] =>
   tasks.filter((t) => t.state === 'queued').sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
 

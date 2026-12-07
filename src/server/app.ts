@@ -52,7 +52,7 @@ const effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 const agent = z.object({ model: z.string().min(1), effort, maxTurns: z.number().int().positive() }).strict();
 
 const createBody = z.union([
-  // From a card: the repo and Saga's prompt come from the card.
+  // From a card: the repo and Mímir's prompt come from the card.
   z.object({ cardId: z.string().min(1) }).strict(),
   z.object({
     repo: repoName,
@@ -217,7 +217,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if ('cardId' in body) {
       const card = cards.get(body.cardId);
       if (!card) throw new CardNotFound(`unknown card ${body.cardId}`);
-      if (card.taskId) throw new CardLinked(`card ${card.id} was already sent to Saga`);
+      if (card.taskId) throw new CardLinked(`card ${card.id} was already sent to Mímir`);
       needRepo(card.repo); // the token may have lost the repo since the card was added
       const prompt = card.notes ? `${card.title}\n\n${card.notes}` : card.title;
       // linkTask only links an unlinked card, so of two concurrent sends exactly one creates a task.

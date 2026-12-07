@@ -17,7 +17,7 @@ Don't add a card for work you're about to do in this session.
 ## How
 
 1. Write a short imperative title (at most 200 characters), such as "Paginate the queue endpoint".
-2. Put the agreed details in the notes: what and why, the decisions already made, and pointers to files or links. A later Saga run uses the title and notes as its prompt, so make them stand on their own.
+2. Put the agreed details in the notes: what and why, the decisions already made, and pointers to files or links. A later Mímir run uses the title and notes as its prompt, so make them stand on their own.
 3. Run, from the repo the work is for:
 
    ```bash

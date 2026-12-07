@@ -40,9 +40,9 @@
   --needs-bg: #221d12; --approve-bg: #182116; --approve-text: #cfe6c2; --warning-bg: #241d10; --warning-border: #8a6a2a; --warning-fg: #f0d29a;
   --blocked-bg: #2a1412; --blocked-border: #7a3530; --saga-bg: #1c2a2c; --saga-ink: #bfe3e7; --thor-bg: #2c1f16; --thor-ink: #f4c4a2; --thor-edge: #f4a874; --thor-btn-ink: #1e1006;
   --bubble-saga-bg: #142022; --bubble-saga-border: var(--saga-line); --bubble-saga-rule: #25393c; --bubble-owner-bg: var(--tile);
-  /* Saga page */
+  /* Mímir page */
   --saga-line: #2f5459; --saga-light: #a6dbe0; --saga-glow: rgba(124, 192, 200, .18); --amber-line: #7a6230;
-  /* Thor, Forseti and Review pages */
+  /* Eitri, Forseti and Review pages */
   --thor-line: #5a3a24; --thor-run-line: #7a4a2a; --thor-run-head: #1a1613; --thor-run-rule: #3a2a1e; --thor-glow: rgba(232, 139, 75, .22);
   --forseti-line: #4b4466; --forseti-run-head: #17151d; --forseti-run-rule: #2e2a3c; --forseti-btn-bg: #221e2e; --forseti-btn-ink: #ddd5f5;
   --card-line: #2f3437; --finding-bg: #181a1c;
@@ -147,7 +147,7 @@ main { min-width: 0; width: 100%; display: flex; flex-direction: column; }
 .badge.state { font-family: var(--font-mono); border-color: transparent; padding: 1px 0; color: var(--gold); }
 .badge.ok { border-color: var(--ok); color: var(--ok); }
 .repo-tag { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 3px; font-family: var(--font-mono); font-size: 12px; color: var(--muted-text); }
-/* Verdicts: success for approve, warning for fix, the Saga colour for re_refine. */
+/* Verdicts: success for approve, warning for fix, the Mímir colour for re_refine. */
 .badge.verdict-approve, .badge.verdict-fix, .badge.verdict-re_refine { font-weight: 600; color: var(--ink-approve); }
 .badge.verdict-approve { background: var(--success); border-color: var(--success); }
 .badge.verdict-fix { background: var(--warning); border-color: var(--warning); color: var(--ink-fix); }
@@ -609,7 +609,7 @@ a.card-title:hover { color: var(--gold-light); text-decoration: underline; }
 .state-chip.needs-fill { background: var(--needs-gold); border-color: var(--needs-gold); color: var(--gold-ink); }
 .rune-footer { text-align: center; font-family: var(--font-runic); letter-spacing: 10px; color: var(--line-strong); font-size: 14px; overflow: hidden; }
 
-/* Page titles: a rune tile beside the h1 (Thor, Forseti, Settings) */
+/* Page titles: a rune tile beside the h1 (Eitri, Forseti, Settings) */
 .page-title { display: flex; align-items: center; gap: 16px; }
 .page-title h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .06em; color: var(--text); text-shadow: var(--text-shadow-heading); }
 .page-title p { margin: 2px 0 0; }
@@ -625,7 +625,7 @@ a.card-title:hover { color: var(--gold-light); text-decoration: underline; }
 .panel-heading-rune.tone-ok { color: var(--ok); }
 .panel-note { margin: 0 0 12px; font-size: 12px; color: var(--muted-dim); }
 
-/* Thor and Forseti pages */
+/* Eitri and Forseti pages */
 .page:has(.agent-page) { max-width: 1240px; }
 .agent-page { display: flex; flex-direction: column; gap: 24px; }
 .agent-page > .error, .agent-page .panel { margin: 0; }
@@ -734,7 +734,7 @@ button.pr-review { padding: 0 14px; background: var(--forseti-btn-bg); border-co
 .save-msg-restart { border-color: var(--warning-border); color: var(--warning-fg); background: var(--warning-bg); }
 .save-msg-error { border-color: var(--danger); color: var(--danger-fg); background: var(--danger-bg); }
 
-/* Saga: new task */
+/* Mímir: new task */
 .saga-page { display: flex; flex-direction: column; gap: 22px; }
 .saga-hero { display: flex; align-items: center; gap: 16px; }
 .saga-hero h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: .06em; color: var(--text); text-shadow: var(--text-shadow-heading); }
@@ -777,7 +777,7 @@ button.pr-review { padding: 0 14px; background: var(--forseti-btn-bg); border-co
 .issue-meta { font-size: 12px; color: var(--muted-dim); }
 .issue-num { font-family: var(--font-mono); }
 .saga-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-/* Start with Saga: the Saga teal instead of the default gold. */
+/* Start with Mímir: the Mímir teal instead of the default gold. */
 button.primary.saga-start { min-height: 48px; padding: 0 24px; font-size: 15px; background: var(--agent-saga); border-color: var(--saga-light); color: var(--ink-re-refine); }
 button.primary.saga-start:disabled { opacity: 1; background: var(--line-soft); border-color: var(--line-strong); color: var(--muted-dim); box-shadow: var(--shadow-button); }
 button.primary.saga-start:hover:not(:disabled) { border-color: var(--saga-light); }
