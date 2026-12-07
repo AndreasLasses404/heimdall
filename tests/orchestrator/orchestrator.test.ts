@@ -9,6 +9,7 @@ import { openDb } from '../../src/db/db.ts';
 import { TaskStore } from '../../src/tasks/taskStore.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 import { Budget } from '../../src/budget/budget.ts';
+import { UsageLimits } from '../../src/budget/usageLimits.ts';
 import { EventBus } from '../../src/events/bus.ts';
 import { Workspaces } from '../../src/workspace/workspaces.ts';
 import type { WorkspacesOptions } from '../../src/workspace/workspaces.ts';
@@ -57,6 +58,9 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   let bare: string;
   let store: TaskStore;
   let budget: Budget;
+  let usage: UsageLimits;
+  // Timers the orchestrator armed through deps.schedule; fireTimers runs the ones not cancelled.
+  let timers: Array<{ fn: () => void; ms: number; cancelled: boolean }>;
   let gh: FakeGitHub;
   let fake: FakeRunner;
   let workspaces: Workspaces;
@@ -105,7 +109,6 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
       forseti: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 60 },
     },
-    budgets: { dailyUsd: 20 },
     network: { defaultAllowedDomains: [], perRepo: {} },
     git: { inheritNetworkEnv: false },
   });
@@ -124,9 +127,14 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     // Bound per test: a late closure from an earlier test must not write into this test's logs.
     const sink = logs;
     const deps: Deps = {
-      cfg: cfg(), store, budget, github: gh, workspaces, runner: committingRunner(over.runner ?? fake), bus,
+      cfg: cfg(), store, budget, usage, github: gh, workspaces, runner: committingRunner(over.runner ?? fake), bus,
       preflight: () => preflightResult, log: (msg) => { sink.push(msg); }, ...(over.now ? { now: over.now } : {}),
       sleep: async (ms) => { sleeps.push(ms); },
+      schedule: (fn, ms) => {
+        const timer = { fn, ms, cancelled: false };
+        timers.push(timer);
+        return () => { timer.cancelled = true; };
+      },
     };
     return new Orchestrator(deps);
   };
@@ -143,7 +151,9 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     await git(seed, [...ID, 'commit', '-m', 'init']);
     await git(seed, ['push', bare, 'main']);
     store = new TaskStore(openDb(':memory:'));
-    budget = new Budget(store, { dailyUsd: 20 });
+    budget = new Budget(store);
+    usage = new UsageLimits();
+    timers = [];
     gh = new FakeGitHub();
     fake = new FakeRunner();
     gitCalls = [];
@@ -215,10 +225,10 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(forsetiCwd.startsWith(join(home, 'reviews', id))).toBe(true);
     expect(await exists(forsetiCwd)).toBe(false);
 
-    // Saga ran in the mirror; Thor in the task workspace; budgets come from Budget.check.
+    // Saga ran in the mirror; Thor in the task workspace, with no dollar cap.
     expect(specs('saga')[0].options.cwd).toBe(join(home, 'repos', 'acme-app'));
     expect(specs('thor')[0].options.cwd).toBe(workspaceDir(id));
-    expect(specs('thor')[0].options.maxBudgetUsd).toBeCloseTo(19.9);
+    expect(specs('thor')[0].options).not.toHaveProperty('maxBudgetUsd');
     // Forseti's sandbox reads the review worktree's git data (the trusted clone's .git) and writes only the
     // worktree files and tmp: never the trusted gitdir, nor the worktree's .git pointer.
     const forsetiFs = specs('forseti')[0].options.sandbox!.filesystem!;
@@ -425,107 +435,134 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(task(c).state).toBe('queued');
   });
 
-  it('budget exhausted before run → paused_budget and runner never called', async () => {
-    store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 20, ts: new Date().toISOString() });
-    const t = await orch.createTask({ repo: REPO, prompt: 'Anything' });
-    await inState(t.id, 'paused_budget');
-    expect(task(t.id).pausedFrom).toBe('refining');
-    expect(fake.specs).toHaveLength(0);
-  });
+  describe('the usage window', () => {
+    const HOUR = 3_600_000;
+    let clock: number;
+    const reset = () => clock + HOUR;
+    /** A run reports the five-hour window rejecting until resetAt (epoch ms). */
+    const reject = (resetAt: number) =>
+      usage.note({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: resetAt / 1000 }, new Date(clock).toISOString());
+    const fireTimers = () => { for (const timer of timers.splice(0)) if (!timer.cancelled) timer.fn(); };
+    const liveTimers = () => timers.filter((x) => !x.cancelled);
 
-  it('a new task paused by the budget gives Saga the owner prompt once the budget is raised', async () => {
-    store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 20, ts: new Date().toISOString() });
-    const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
-    await inState(t.id, 'paused_budget');
-
-    fake.script('saga', ok('saga-1', reply()));
-    budget.raiseDaily(6);
-    await orch.send(t.id, { type: 'budget_raised' });
-    await until(() => specs('saga').length === 1);
-    expect(specs('saga')[0].prompt).toContain('Add a verbose flag');
-  });
-
-  it('a handoff paused by the budget before Thor starts gives Thor the refined task once the budget is raised', async () => {
-    fake.script('saga', ok('saga-1', reply()));
-    const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
-    await inState(t.id, 'refinement_review');
-    store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 20, ts: new Date().toISOString() });
-    await orch.send(t.id, { type: 'handoff' });
-    await inState(t.id, 'paused_budget');
-    expect(specs('thor')).toHaveLength(0);
-
-    fake.script('thor', ok('thor-1', report));
-    budget.raiseDaily(6);
-    await orch.send(t.id, { type: 'budget_raised' });
-    await until(() => specs('thor').length === 1);
-    expect(specs('thor')[0].prompt).not.toBe('Continue where you left off.');
-    expect(specs('thor')[0].prompt).toContain(task(t.id).refined!.title);
-  });
-
-  describe('daily cap without a per-task cap', () => {
-    const spendToday = (usd: number) => store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd, ts: new Date().toISOString() });
-
-    it('runs open at the same time are each granted the whole daily headroom: nothing is reserved', async () => {
-      spendToday(14);
-      fake.script('saga', ok('saga-a', reply()), [], { hold: true }).script('saga', ok('saga-b', reply()), [], { hold: true });
-      const a = await orch.createTask({ repo: REPO, prompt: 'A' });
-      const b = await orch.createTask({ repo: REPO, prompt: 'B' });
-      await until(() => specs('saga').length === 2);
-      expect(specs('saga').map((s) => s.options.maxBudgetUsd)).toEqual([6, 6]);
-      expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 6 });
-      fake.release('saga');
-      fake.release('saga');
-      await inState(a.id, 'refinement_review');
-      await inState(b.id, 'refinement_review');
+    beforeEach(() => {
+      clock = Date.parse('2026-12-07T10:00:00Z');
+      orch = make({ now: () => new Date(clock) });
     });
 
-    it('a task that has spent more than the old $5 per-task cap still starts its next run', async () => {
-      fake.script('thor', ok('thor-1', report, 12)).script('forseti', ok('f-1', verdict('approve')));
-      const id = await handOff();
-      await inState(id, 'approved');
-      expect(store.taskSpend(id)).toBeGreaterThan(5);
-      expect(specs('forseti')).toHaveLength(1);
-    });
-
-    it('raising the daily cap restarts every paused task', async () => {
-      spendToday(20);
-      const ids = [] as string[];
-      for (const p of ['A', 'B']) {
-        const t = await orch.createTask({ repo: REPO, prompt: p });
-        await inState(t.id, 'paused_budget');
-        ids.push(t.id);
-      }
+    it('a rejecting window pauses a new task before its run, until the reset', async () => {
+      const resetAt = reset();
+      reject(resetAt);
+      const t = await orch.createTask({ repo: REPO, prompt: 'Anything' });
+      await inState(t.id, 'paused_budget');
+      expect(task(t.id).pausedFrom).toBe('refining');
+      expect(task(t.id).resumeAt).toBe(new Date(resetAt).toISOString());
       expect(fake.specs).toHaveLength(0);
+      expect(liveTimers().map((x) => x.ms)).toEqual([HOUR]);
+    });
 
-      fake.script('saga', ok('saga-a', reply())).script('saga', ok('saga-b', reply()));
-      budget.raiseDaily(6);
-      // What POST /api/spend/raise-daily does.
-      for (const t of store.list({ states: ['paused_budget'] })) await orch.send(t.id, { type: 'budget_raised' });
+    it('when the window resets, a paused new task gives Saga the owner prompt', async () => {
+      const resetAt = reset();
+      reject(resetAt);
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'paused_budget');
 
-      for (const id of ids) await inState(id, 'refinement_review');
-      // Each run is granted what is left of the raised cap after recorded spend (the first Saga reply costs 0.1).
-      const grants = specs('saga').map((s) => s.options.maxBudgetUsd!);
-      expect(grants[0]).toBeCloseTo(6);
-      expect(grants[1]).toBeGreaterThan(5);
+      fake.script('saga', ok('saga-1', reply()));
+      clock = resetAt;
+      fireTimers();
+      await inState(t.id, 'refinement_review');
+      expect(specs('saga')).toHaveLength(1);
+      expect(specs('saga')[0].prompt).toContain('Add a verbose flag');
+      expect(task(t.id).resumeAt).toBeUndefined();
+    });
+
+    it('a timer that fires before the reset leaves the task paused and re-arms', async () => {
+      reject(reset());
+      const t = await orch.createTask({ repo: REPO, prompt: 'Anything' });
+      await inState(t.id, 'paused_budget');
+      clock += HOUR / 2;
+      fireTimers();
+      await until(() => liveTimers().length === 1);
+      expect(liveTimers()[0].ms).toBe(HOUR / 2);
+      expect(task(t.id).state).toBe('paused_budget');
+      expect(fake.specs).toHaveLength(0);
+    });
+
+    it('a handoff paused before Thor starts gives Thor the refined task when the window resets', async () => {
+      fake.script('saga', ok('saga-1', reply()));
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'refinement_review');
+      const resetAt = reset();
+      reject(resetAt);
+      await orch.send(t.id, { type: 'handoff' });
+      await inState(t.id, 'paused_budget');
+      expect(specs('thor')).toHaveLength(0);
+
+      fake.script('thor', ok('thor-1', report));
+      clock = resetAt;
+      fireTimers();
+      await until(() => specs('thor').length === 1);
+      expect(specs('thor')[0].prompt).not.toBe('Continue where you left off.');
+      expect(specs('thor')[0].prompt).toContain(task(t.id).refined!.title);
+    });
+
+    it('a run the window stops mid-way pauses until its reset and resumes the same session', async () => {
+      const resetAt = reset();
+      fake.script('thor', { status: 'limited', sessionId: 'thor-1', totalCostUsd: 5, resetsAt: resetAt / 1000 });
+      const id = await handOff();
+      await inState(id, 'paused_budget');
+      expect(task(id).pausedFrom).toBe('building');
+      expect(task(id).resumeAt).toBe(new Date(resetAt).toISOString());
+      expect(task(id).sessions.thor).toBe('thor-1');
+
+      fake.script('thor', ok('thor-1', report, 5.5)).script('forseti', ok('f-1', verdict('approve')));
+      clock = resetAt;
+      fireTimers();
+      await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+      const resumed = specs('thor')[1];
+      expect(resumed.options.resume).toBe('thor-1');
+      expect(resumed.prompt).toBe('Continue where you left off.');
+    });
+
+    it('a run the window stops before its session began is resent with its own prompt', async () => {
+      const resetAt = reset();
+      fake.script('saga', { status: 'limited', totalCostUsd: 0, resetsAt: resetAt / 1000 });
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'paused_budget');
+
+      fake.script('saga', ok('saga-1', reply()));
+      clock = resetAt;
+      fireTimers();
+      await inState(t.id, 'refinement_review');
+      expect(specs('saga')[1].prompt).toContain('Add a verbose flag');
+      expect(specs('saga')[1].options.resume).toBeUndefined();
+    });
+
+    it('boot resumes at once a task the old dollar cap paused, which has no resumeAt', async () => {
+      reject(reset());
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'paused_budget');
+      const { resumeAt: _resumeAt, ...legacy } = task(t.id);
+      store.update(legacy);
+      await orch.abortAll();
+
+      usage = new UsageLimits();
+      timers = [];
+      orch = make({ now: () => new Date(clock) });
+      fake.script('saga', ok('saga-1', reply()));
+      await orch.boot();
+      expect(liveTimers().map((x) => x.ms)).toEqual([0]);
+      fireTimers();
+      await inState(t.id, 'refinement_review');
     });
   });
 
-  it('budget outcome mid-run → paused_budget; raising the daily cap resumes with same session', async () => {
-    store.recordCost({ taskId: 'other', runId: 'r', agent: 'thor', usd: 15, ts: new Date().toISOString() });
-    fake.script('thor', { status: 'budget', sessionId: 'thor-1', totalCostUsd: 5 });
+  it('spend never blocks a run: a task past the old $5 per-task cap still starts its next run', async () => {
+    fake.script('thor', ok('thor-1', report, 12)).script('forseti', ok('f-1', verdict('approve')));
     const id = await handOff();
-    await inState(id, 'paused_budget');
-    expect(task(id).pausedFrom).toBe('building');
-    expect(budget.check().ok).toBe(false);
-
-    fake.script('thor', ok('thor-1', report, 5.5)).script('forseti', ok('f-1', verdict('approve')));
-    budget.raiseDaily(3);
-    await orch.send(id, { type: 'budget_raised' });
-    await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
-    const resumed = specs('thor')[1];
-    expect(resumed.options.resume).toBe('thor-1');
-    expect(resumed.prompt).toBe('Continue where you left off.');
-    expect(resumed.options.maxBudgetUsd).toBeCloseTo(2.9);
+    await inState(id, 'approved');
+    expect(store.taskSpend(id)).toBeGreaterThan(5);
+    expect(specs('forseti')).toHaveLength(1);
   });
 
   it('owner_stop aborts the active run', async () => {

@@ -12,7 +12,7 @@ const { UsageHeader, formatResetsIn, meterView, pickWindow } = await import('../
 const NOW = Date.parse('2026-11-30T12:00:00Z');
 const inSecs = (s: number) => Math.floor(NOW / 1000) + s;
 const spend = (rateLimits: RateLimitSnapshot[], over: Partial<SpendSummary> = {}): SpendSummary => ({
-  todayUsd: 0, monthUsd: 0, caps: { dailyUsd: 20 }, auth: 'subscription', rateLimits, ...over,
+  todayUsd: 0, monthUsd: 0, auth: 'subscription', rateLimits, ...over,
 });
 const snap = (over: Partial<RateLimitSnapshot>): RateLimitSnapshot => ({ status: 'allowed', observedAt: '2026-11-30T11:59:00Z', ...over });
 const fire = (ev: Partial<StreamEvent>) => act(async () => { ws.handler?.(ev); });

@@ -25,9 +25,7 @@ const box = (x: number, y: number, w?: number, h?: number): CSSProperties => ({ 
 
 /** The classes shared by a main node in both views: its status, its colour tone, and whether it is lit as needing the owner. */
 function nodeClasses(node: LifecycleNode, lc: Lifecycle): string {
-  const paused = lc.side === 'paused_budget' && node.status === 'current';
-  const needs = node.state === 'refinement_review' || paused;
-  return cx(`ygg-status-${node.status}`, `ygg-tone-${NODE_INFO[node.state].tone}`, needs && 'ygg-needs', node.status === 'current' && 'ygg-pulse');
+  return cx(`ygg-status-${node.status}`, `ygg-tone-${NODE_INFO[node.state].tone}`, node.state === 'refinement_review' && 'ygg-needs', node.status === 'current' && 'ygg-pulse');
 }
 
 function FoldedTrack({ lc }: { lc: Lifecycle }) {
@@ -75,14 +73,13 @@ const TREE_BOTTOM = 516;
 
 function WholeTree({ lc }: { lc: Lifecycle }) {
   const awaiting = lc.side === 'awaiting_decision';
-  const paused = lc.side === 'paused_budget';
   const count = lc.nodes.length;
   const litTop = lc.reachedIndex >= 0 ? treeY(lc.reachedIndex, count) + 26 : undefined;
   const gold = (on: boolean) => cx('ygg-line', on && 'ygg-line-gold');
   const side = (state: 'awaiting_decision' | 'paused_budget', rune: string, sub: string, rect: CSSProperties) => {
     const on = lc.side === state;
     return (
-      <div className={cx('ygg-tnode', 'ygg-needs', on ? 'ygg-status-current ygg-pulse' : 'ygg-status-todo')} style={rect}
+      <div className={cx('ygg-tnode', state === 'awaiting_decision' && 'ygg-needs', on ? 'ygg-status-current ygg-pulse' : 'ygg-status-todo')} style={rect}
         aria-current={on && lc.here === state ? 'step' : undefined}>
         <span className="ygg-trune" aria-hidden="true">{rune}</span>
         <span className="ygg-ttext">
@@ -100,7 +97,7 @@ function WholeTree({ lc }: { lc: Lifecycle }) {
       <div className={cx('ygg-fix-bracket', lc.fix.active && 'ygg-fix-active')} aria-hidden="true" style={box(240, 196, 60, 80)} />
       <div className={cx('ygg-fix-note', lc.fix.active && 'ygg-fix-active')} style={box(70, 228, 160)}>↺ fix · round {lc.fix.round} of {MAX_FIX_ROUNDS}</div>
       <div className={gold(awaiting)} aria-hidden="true" style={box(500, 195, 140, 2)} />
-      <div className={gold(paused)} aria-hidden="true" style={box(500, 275, 40, 2)} />
+      <div className="ygg-line" aria-hidden="true" style={box(500, 275, 40, 2)} />
       <div className={gold(awaiting)} aria-hidden="true" style={box(749, 232, 2, 284)} />
       <div className={gold(awaiting)} aria-hidden="true" style={box(500, 355, 250, 2)} />
       <div className={gold(awaiting)} aria-hidden="true" style={box(500, 515, 250, 2)} />
@@ -121,7 +118,7 @@ function WholeTree({ lc }: { lc: Lifecycle }) {
         );
       })}
       {side('awaiting_decision', 'ᚾ', AWAITING_SUB, box(640, 160, 230, 72))}
-      {side('paused_budget', 'ᚠ', 'raise or stop', box(540, 250, 150, 52))}
+      {side('paused_budget', 'ᚠ', 'until reset', box(540, 250, 150, 52))}
       <div className="ygg-terminal" style={box(0, 10, 220)}>
         <span className="ygg-terminal-title">TERMINAL</span><br />
         <span className={cx(lc.here === 'merged' &&'ygg-terminal-on')}>merged</span>

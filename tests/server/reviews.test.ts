@@ -8,6 +8,7 @@ import { openDb } from '../../src/db/db.ts';
 import { TaskStore } from '../../src/tasks/taskStore.ts';
 import { CardStore } from '../../src/well/cardStore.ts';
 import { Budget } from '../../src/budget/budget.ts';
+import { UsageLimits } from '../../src/budget/usageLimits.ts';
 import { EventBus } from '../../src/events/bus.ts';
 import { PrReviewStore } from '../../src/reviews/prReviewStore.ts';
 import { PrReviews } from '../../src/reviews/prReviews.ts';
@@ -38,7 +39,7 @@ describe('standalone PR review routes', () => {
     const db = openDb(join(dir, 'h.db'));
     store = new TaskStore(db);
     const cfg = {
-      home: dir, port: 4321, budgets: { dailyUsd: 20 },
+      home: dir, port: 4321,
       agents: { forseti: { model: 'm', effort: 'high', maxTurns: 5 } }, network: { defaultAllowedDomains: [], perRepo: {} },
     } as unknown as HeimdallConfig;
     const workspaces = {
@@ -49,9 +50,9 @@ describe('standalone PR review routes', () => {
     github = new FakeGitHub();
     runner = new FakeRunner();
     const bus = new EventBus();
-    const budget = new Budget(store, () => cfg.budgets);
+    const budget = new Budget(store);
     const repos = staticRepos(['o/r']);
-    reviews = new PrReviews({ cfg, repos, store, reviews: new PrReviewStore(db), budget, github, workspaces, runner, bus, log: () => {} });
+    reviews = new PrReviews({ cfg, repos, store, reviews: new PrReviewStore(db), budget, usage: new UsageLimits(), github, workspaces, runner, bus, log: () => {} });
     foreign = github.seedForeignPr('o/r', { title: 'Outside PR', author: 'someone', isFork: true });
     app = await buildApp({
       cfg, repos, orchestrator: { rateLimits: () => [] } as unknown as Orchestrator, reviews, store,

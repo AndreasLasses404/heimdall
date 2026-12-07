@@ -17,7 +17,7 @@ const { act } = await import('@testing-library/react');
 
 const inSeconds = (s: number) => Math.floor(Date.now() / 1000) + s;
 const spend = (over: Partial<SpendSummary> = {}): SpendSummary => ({
-  todayUsd: 1.25, monthUsd: 3.5, caps: { dailyUsd: 20 }, auth: 'subscription', rateLimits: [], ...over,
+  todayUsd: 1.25, monthUsd: 3.5, auth: 'subscription', rateLimits: [], ...over,
 });
 const tasksOf = (items: TaskWithSpend[]) => api.taskPage.mockResolvedValue({ items });
 /** The h2 texts as assistive tech reads them: aria-hidden runes left out. */
@@ -64,14 +64,13 @@ describe('Home', () => {
     render(<Home />);
     const usage = within((await screen.findByRole('heading', { level: 2, name: 'Usage' })).closest('section')!);
     expect(screen.queryByRole('heading', { name: 'Spend' })).toBeNull();
-    expect(usage.getByText('≈ API-equivalent, not billed · a brake, not a bill')).toBeTruthy();
+    expect(usage.getByText('≈ API-equivalent, not billed')).toBeTruthy();
     expect(usage.getByText('Today')).toBeTruthy();
     expect(usage.getByText('≈$5.00')).toBeTruthy();
-    expect(usage.getByText('/ ≈$20.00 cap')).toBeTruthy();
     expect(usage.getByText('Month to date')).toBeTruthy();
     expect(usage.getByText('≈$86.10')).toBeTruthy();
-    const meter = usage.getByRole('meter', { name: 'Today vs daily cap' });
-    expect(meter.getAttribute('aria-valuenow')).toBe('25');
+    expect(usage.queryByText(/cap/)).toBeNull();
+    expect(usage.queryByRole('meter')).toBeNull();
   });
 
   it('shows plain spend in API-key mode', async () => {
@@ -80,20 +79,11 @@ describe('Home', () => {
     const { container } = render(<Home />);
     const spendPanel = within((await screen.findByRole('heading', { level: 2, name: 'Spend' })).closest('section')!);
     expect(spendPanel.getByText('$1.25')).toBeTruthy();
-    expect(spendPanel.getByText('/ $20.00 cap')).toBeTruthy();
     expect(spendPanel.getByText('Month to date')).toBeTruthy();
     expect(spendPanel.getByText('$3.50')).toBeTruthy();
-    expect(spendPanel.getByRole('meter', { name: 'Today vs daily cap' })).toBeTruthy();
     expect(screen.queryByText(/API-equivalent/)).toBeNull();
     expect(screen.queryByText(/Billed to/)).toBeNull();
     expect(container.textContent).not.toContain('≈');
-  });
-
-  it('clamps the daily meter to 0–100', async () => {
-    tasksOf([]);
-    api.spend.mockResolvedValue(spend({ todayUsd: 50 }));
-    render(<Home />);
-    expect((await screen.findByRole('meter', { name: 'Today vs daily cap' })).getAttribute('aria-valuenow')).toBe('100');
   });
 
   it('lists every Pro usage window, the most severe first, with chip, percentage, meter and resets in', async () => {
@@ -193,31 +183,20 @@ describe('Home', () => {
       await screen.findByText('Saga has 2 open questions');
       const needs = within(panel('Needs you'));
       expect(panel('Needs you').classList.contains('needs-you')).toBe(true);
-      expect(screen.getByTestId('needs-count').textContent).toBe('3');
+      expect(screen.getByTestId('needs-count').textContent).toBe('2');
       expect(needs.getByText('Forseti escalated: findings remain after 2 fix rounds')).toBeTruthy();
-      expect(needs.getByText('Hit the $20.00 daily cap')).toBeTruthy();
-      expect(needs.getAllByText('needs you')).toHaveLength(3);
-      for (const [label, id, repo, state] of [['o/refine#1', 'r', 'o/refine', 'refinement_review'], ['o/decide#2', 'd', 'o/decide', 'awaiting_decision'], ['o/pause#3', 'p', 'o/pause', 'paused_budget']] as const) {
+      expect(needs.getAllByText('needs you')).toHaveLength(2);
+      for (const [label, id, repo, state] of [['o/refine#1', 'r', 'o/refine', 'refinement_review'], ['o/decide#2', 'd', 'o/decide', 'awaiting_decision']] as const) {
         const link = needs.getByText(label).closest('a')!;
         expect(link.getAttribute('href')).toBe(`#/task/${id}`);
         expect(within(link).getByText(repo)).toBeTruthy();
         expect(within(link).getByText(state)).toBeTruthy();
       }
       expect(needs.queryByText('o/other#4')).toBeNull();
+      // A task paused by the usage window resumes by itself, so it does not need the owner.
+      expect(needs.queryByText('o/pause#3')).toBeNull();
     });
 
-    it('words the paused_budget reason by the cap that was hit, and falls back before spend loads', async () => {
-      tasksOf([mkTask('p', { state: 'paused_budget', repo: 'o/pause', issueNumber: 3, spend: 1 })]);
-      api.spend.mockResolvedValue(spend({ caps: { dailyUsd: 7.5 } }));
-      render(<Home />);
-      expect(await screen.findByText('Hit the $7.50 daily cap')).toBeTruthy();
-      cleanup();
-      let release!: (s: SpendSummary) => void;
-      api.spend.mockReturnValue(new Promise<SpendSummary>((r) => { release = r; }));
-      render(<Home />);
-      expect(await screen.findByText('Paused: budget reached')).toBeTruthy();
-      release(spend());
-    });
   });
 
   describe('Running', () => {
@@ -306,7 +285,7 @@ describe('Home', () => {
       expect(within(row('o/one#1')).getByText('merged').classList.contains('needs-fill')).toBe(false);
       expect(within(row('o/two#2')).getByText('refinement_review').classList.contains('needs-fill')).toBe(true);
       expect(within(row('o/three#3')).getByText('awaiting_decision').classList.contains('needs-fill')).toBe(true);
-      expect(within(row('o/four#4')).getByText('paused_budget').classList.contains('needs-fill')).toBe(true);
+      expect(within(row('o/four#4')).getByText('paused_budget').classList.contains('needs-fill')).toBe(false);
     });
   });
 

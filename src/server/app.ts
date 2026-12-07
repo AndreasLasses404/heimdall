@@ -48,7 +48,6 @@ class BadGateway extends Error {}
 const repoQuery = z.object({ fresh: z.enum(['1', 'true']).optional() }).strict();
 
 const repoName = z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'must be "owner/name"');
-const extraUsd = z.object({ extraUsd: z.number().gt(0).max(100) });
 const effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 const agent = z.object({ model: z.string().min(1), effort, maxTurns: z.number().int().positive() }).strict();
 
@@ -78,7 +77,6 @@ const cardListQuery = z.object({
 const settingsBody = z.object({
   auth: z.enum(AUTH_MODES).optional(), // omitted: keep the current mode
   agents: z.object({ saga: agent, thor: agent, forseti: agent }).strict(),
-  budgets: z.object({ dailyUsd: z.number().positive() }).strict(),
   network: z.object({
     defaultAllowedDomains: z.array(z.string()),
     perRepo: z.record(z.string(), z.array(z.string())),
@@ -96,7 +94,7 @@ function parse<T>(schema: z.ZodType<T>, data: unknown): T {
 // with; a token saved since then only takes effect after a restart.
 function publicSettings(cfg: HeimdallConfig, runningToken: string) {
   return {
-    port: cfg.port, auth: cfg.auth, agents: cfg.agents, budgets: cfg.budgets, network: cfg.network,
+    port: cfg.port, auth: cfg.auth, agents: cfg.agents, network: cfg.network,
     restartRequired: cfg.githubToken !== runningToken,
   };
 }
@@ -153,7 +151,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   };
   // In subscription mode the amounts are API list-price equivalents, not a bill; the dashboard labels them so.
   const spendSummary = () => ({
-    ...budget.summary(), caps: { ...cfg.budgets }, auth: cfg.auth, rateLimits: orchestrator.rateLimits(),
+    ...budget.summary(), auth: cfg.auth, rateLimits: orchestrator.rateLimits(),
   });
 
   // The cached list; ?fresh=1 asks GitHub again first (safe and idempotent: it only refreshes the cache).
@@ -289,18 +287,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.get('/api/spend', async () => spendSummary());
-  app.post('/api/spend/raise-daily', async (req) => {
-    const b = parse(extraUsd, req.body);
-    budget.raiseDaily(b.extraUsd);
-    for (const t of store.list({ states: ['paused_budget'] })) {
-      try {
-        await orchestrator.send(t.id, { type: 'budget_raised' });
-      } catch (e) {
-        if (!(e instanceof InvalidTransition)) throw e;
-      }
-    }
-    return spendSummary();
-  });
 
   app.get('/api/settings', async () => publicSettings(cfg, runningToken));
   app.put('/api/settings', async (req) => {

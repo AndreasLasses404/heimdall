@@ -32,11 +32,11 @@ describe('board and task paging api', () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-board-'));
     const db = openDb(join(dir, 'h.db'));
     store = new TaskStore(db);
-    const cfg = { home: dir, port: 4321, budgets: { dailyUsd: 20 } } as unknown as HeimdallConfig;
+    const cfg = { home: dir, port: 4321 } as unknown as HeimdallConfig;
     const repos = staticRepos(['o/r', 'o/s']);
     cards = new CardStore(db, () => repos.list());
     app = await buildApp({
-      cfg, repos, orchestrator: {} as Orchestrator, reviews: {} as PrReviews, store, cards, budget: new Budget(store, () => cfg.budgets),
+      cfg, repos, orchestrator: {} as Orchestrator, reviews: {} as PrReviews, store, cards, budget: new Budget(store),
       github: {} as GitHubClient, bus: new EventBus(),
     });
   });

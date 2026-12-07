@@ -6,7 +6,7 @@ import { PanelHeading, SeverityBadge, StonePanel, VerdictBadge } from './ui.tsx'
 /** The colour of a timeline dot: gold when the owner is needed, success/danger for the ends, an agent colour while one works. */
 export function dotTone(state: string): string {
   switch (state) {
-    case 'refinement_review': case 'awaiting_decision': case 'paused_budget': return 'gold';
+    case 'refinement_review': case 'awaiting_decision': return 'gold';
     case 'approved': case 'merged': return 'success';
     case 'discarded': case 'closed': return 'danger';
     case 'refining': return 'saga';

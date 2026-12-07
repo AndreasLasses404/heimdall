@@ -7,7 +7,8 @@ import type { TokenUsage } from '../budget/pricing.ts';
 export type RunSpec = { taskId: string; agent: 'saga' | 'thor' | 'forseti'; prompt: string; options: Options };
 export type RunOutcome =
   | { status: 'success'; sessionId: string; totalCostUsd: number; structured: unknown }
-  | { status: 'budget'; sessionId: string; totalCostUsd: number }
+  // The subscription's usage window rejected the run. resetsAt is epoch seconds, when the SDK gives it.
+  | { status: 'limited'; sessionId?: string; totalCostUsd: number; resetsAt?: number; usage?: TokenUsage[] }
   | { status: 'aborted'; sessionId?: string; totalCostUsd: number; usage?: TokenUsage[] }
   | { status: 'error'; sessionId?: string; totalCostUsd: number; error: string; usage?: TokenUsage[] };
 export type EmitFn = (ev: Omit<StreamEvent, 'seq' | 'taskId' | 'agent' | 'runId' | 'ts'>) => void;
@@ -97,10 +98,12 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
         return !costReported && usage.length > 0 ? { usage } : {};
       };
 
-      // An error while the subscription limit is rejecting requests is that limit; the SDK's own wording follows it.
-      const explain = (o: RunOutcome): RunOutcome =>
-        o.status === 'error' && rateLimit?.status === 'rejected'
-          ? { ...o, error: `${usageLimitMessage(rateLimit.resetsAt)} (${o.error})` } : o;
+      // An error while the subscription limit is rejecting requests is that limit, not a failure of the task.
+      const explain = (o: RunOutcome): RunOutcome => {
+        if (o.status !== 'error' || rateLimit?.status !== 'rejected') return o;
+        const { error: _error, ...rest } = o;
+        return { ...rest, status: 'limited', ...(typeof rateLimit.resetsAt === 'number' ? { resetsAt: rateLimit.resetsAt } : {}) };
+      };
 
       const done = (async (): Promise<RunOutcome> => {
         let final: RunOutcome | undefined;
@@ -153,8 +156,6 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
                 final = { status: 'error', sessionId, totalCostUsd, error: 'agent returned no structured output', ...unpriced() };
               } else if (m.subtype === 'success') {
                 final = { status: 'success', sessionId: m.session_id, totalCostUsd, structured: m.structured_output };
-              } else if (m.subtype === 'error_max_budget_usd') {
-                final = { status: 'budget', sessionId: m.session_id, totalCostUsd };
               } else {
                 final = { status: 'error', sessionId, totalCostUsd, error: String(m.subtype), ...unpriced() };
               }
@@ -164,8 +165,8 @@ export function createSdkRunner(queryFn: typeof query = query): AgentRunner {
           return final ?? { status: 'error', sessionId, totalCostUsd, error: 'agent ended without a result', ...unpriced() };
         } catch (e) {
           if (controller.signal.aborted) return { status: 'aborted', sessionId, totalCostUsd, ...unpriced() };
-          // The SDK throws after yielding an error result (e.g. error_max_budget_usd). A budget/success
-          // outcome already read must survive; for an error result the thrown message is more specific.
+          // The SDK may throw after yielding a result. A success outcome already read must survive;
+          // for an error result the thrown message is more specific.
           if (final && final.status !== 'error') return final;
           return { status: 'error', sessionId, totalCostUsd, error: errMessage(e), ...unpriced() };
         }

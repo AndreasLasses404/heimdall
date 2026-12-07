@@ -15,7 +15,6 @@ export type BuildCtx = {
   cfg: HeimdallConfig;
   cwd: string;            // the agent's workspace; also the guardrail path-jail root
   tmpDir: string;
-  maxBudgetUsd: number;
   prompt: string;
   readPaths?: string[];   // extra paths the agent's Bash may read (e.g. a worktree's git dir)
   onBlocked: GuardrailOptions['onBlocked'];
@@ -58,7 +57,6 @@ function buildRun(ctx: Omit<BuildCtx, 'task'> & { task: RunTarget }, shape: Agen
     effort: settings.effort,
     maxTurns: settings.maxTurns,
     thinking: { type: 'adaptive' },
-    maxBudgetUsd: ctx.maxBudgetUsd,
     cwd,
     // Bash may only write the workspace and tmp, so temp files and caches go to the task's tmp dir.
     env: { ...agentEnv(process.env, cfg), TMPDIR: ctx.tmpDir },

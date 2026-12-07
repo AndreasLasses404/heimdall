@@ -142,7 +142,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
 
     case 'budget_exceeded':
       if (s !== 'refining' && s !== 'building' && s !== 'reviewing') return bad();
-      return to({ state: 'paused_budget', pausedFrom: s, pausedPrompt: event.unstartedPrompt });
+      return to({ state: 'paused_budget', pausedFrom: s, pausedPrompt: event.unstartedPrompt, resumeAt: event.resumeAt });
 
     case 'budget_raised': {
       if (s !== 'paused_budget' || !task.pausedFrom) return bad();
@@ -153,12 +153,12 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         from === 'refining' ? { kind: 'run_saga', prompt }
         : from === 'building' ? { kind: 'run_thor', prompt }
         : { kind: 'run_forseti' };
-      return { task: { ...without(task, 'pausedFrom', 'pausedPrompt'), state: from, updatedAt: now() }, effects: [effect] };
+      return { task: { ...without(task, 'pausedFrom', 'pausedPrompt', 'resumeAt'), state: from, updatedAt: now() }, effects: [effect] };
     }
 
     case 'owner_stop':
       if (s === 'paused_budget') {
-        return decide('stopped', [{ kind: 'release_thor' }], { pausedFrom: undefined, pausedPrompt: undefined });
+        return decide('stopped', [{ kind: 'release_thor' }], { pausedFrom: undefined, pausedPrompt: undefined, resumeAt: undefined });
       }
       if (RUNNING.includes(s)) return decide('stopped', [{ kind: 'abort_run' }, { kind: 'release_thor' }]);
       if (s === 'queued') return decide('stopped', [], { queuePosition: undefined });

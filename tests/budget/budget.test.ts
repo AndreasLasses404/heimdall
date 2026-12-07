@@ -13,36 +13,7 @@ describe('Budget', () => {
 
   beforeEach(() => {
     store = new TaskStore(openDb(':memory:'));
-    budget = new Budget(store, { dailyUsd: 20 }, () => NOW);
-  });
-
-  it('reads caps through a getter, so changed caps apply to the next check', () => {
-    let caps = { dailyUsd: 20 };
-    const live = new Budget(store, () => caps, () => NOW);
-    spend('t1', 3);
-    expect(live.check()).toEqual({ ok: true, maxBudgetUsd: 17 });
-    caps = { dailyUsd: 2 };
-    expect(live.check()).toEqual({ ok: false, reason: 'daily_cap' });
-  });
-
-  it('check_FreshDay_GrantsTheWholeDailyCap', () => {
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
-  });
-
-  it('check_OneTaskSpentMoreThanTheOldPerTaskCap_StillGrantsTheDailyHeadroom', () => {
-    spend('t1', 12);
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 8 });
-  });
-
-  it('check_DailyCapExhausted_RefusesTheRun', () => {
-    spend('other', 20);
-    expect(budget.check()).toEqual({ ok: false, reason: 'daily_cap' });
-  });
-
-  it('check_CalledRepeatedly_GrantsTheSameHeadroomBecauseNothingIsReserved', () => {
-    spend('other', 17);
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 3 });
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 3 });
+    budget = new Budget(store, () => NOW);
   });
 
   it('recordEstimate_ThenResumedSessionReports_OnlyChargesTheRemainder', () => {
@@ -53,15 +24,6 @@ describe('Budget', () => {
     // The resumed run's reported total covers r1, the aborted r2 and its own spend.
     budget.recordRun({ taskId: 't', runId: 'r3', agent: 'thor', sessionId: 's', totalCostUsd: 2.25 });
     expect(store.taskSpend('t')).toBeCloseTo(2.25);
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: expect.closeTo(17.75) });
-  });
-
-  it('raiseDaily lifts today only', () => {
-    spend('other', 20);
-    budget.raiseDaily(4);
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 4 });
-    const tomorrow = new Budget(store, { dailyUsd: 20 }, () => new Date(2026, 10, 27, 9, 0, 0));
-    expect(tomorrow.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
   });
 
   it('recordRun records the delta for a resumed session', () => {
@@ -76,11 +38,6 @@ describe('Budget', () => {
     budget.recordRun({ ...base, totalCostUsd: 2 });
     expect(budget.recordRun({ ...base, totalCostUsd: 1 })).toBe(0);
     expect(store.lastSessionCost('s1')).toBe(2);
-  });
-
-  it("yesterday's spend does not count", () => {
-    spend('other', 19, new Date(2026, 10, 25, 23, 59, 0));
-    expect(budget.check()).toEqual({ ok: true, maxBudgetUsd: 20 });
   });
 
   it('summary reports today and month-to-date', () => {

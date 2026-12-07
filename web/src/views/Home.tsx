@@ -6,13 +6,10 @@ import { useEventStream } from '../ws.ts';
 import { API_EQUIVALENT_HINT, money } from '../components/CostBadge.tsx';
 import { QueueList } from '../components/QueueList.tsx';
 import { RateLimitPanel } from '../components/RateLimit.tsx';
-import { Meter, NeedsYouPanel, PanelHeading, RepoTag, RunningDot, StonePanel } from '../components/ui.tsx';
+import { NeedsYouPanel, PanelHeading, RepoTag, RunningDot, StonePanel } from '../components/ui.tsx';
 import { needsYouReason } from '../needsYou.ts';
 import { LIFECYCLE_STEPS, NEEDS_YOU_STATES, RUNNING_AGENT, queueOf, taskLabel } from '../tasks.ts';
 import { useTasks } from '../useTasks.ts';
-
-/** How much of the daily cap is used, as a whole percentage clamped to 0–100. */
-const capPercent = (used: number, cap: number): number => (cap > 0 ? Math.min(100, Math.max(0, Math.round((used / cap) * 100))) : used > 0 ? 100 : 0);
 
 /** The 7-step lifecycle as dots: done before the current step, the current one larger and pulsing, the rest muted. */
 function LifecycleTrack({ state }: { state: string }) {
@@ -45,7 +42,7 @@ function RunningItem({ task, line, apiEquivalent }: { task: TaskWithSpend; line?
   );
 }
 
-function NeedsYouItem({ task, spend }: { task: TaskWithSpend; spend?: SpendSummary }) {
+function NeedsYouItem({ task }: { task: TaskWithSpend }) {
   return (
     <a className="need-item" href={`#/task/${task.id}`}>
       <span className="item-top">
@@ -56,7 +53,7 @@ function NeedsYouItem({ task, spend }: { task: TaskWithSpend; spend?: SpendSumma
         <RepoTag>{task.repo}</RepoTag>
         <span className="need-state">{task.state}</span>
         <span aria-hidden="true">·</span>
-        <span className="need-reason">{needsYouReason(task, spend)}</span>
+        <span className="need-reason">{needsYouReason(task)}</span>
       </span>
     </a>
   );
@@ -106,7 +103,7 @@ export function Home() {
           </div>
           {needsYou.length === 0 && <p className="muted">All clear.</p>}
           <div className="item-list">
-            {needsYou.map((t) => <NeedsYouItem key={t.id} task={t} spend={spend} />)}
+            {needsYou.map((t) => <NeedsYouItem key={t.id} task={t} />)}
           </div>
         </NeedsPanel>
 
@@ -124,15 +121,11 @@ export function Home() {
         {spend && (
           <StonePanel>
             <PanelHeading rune="ᚠ">{apiEquivalent ? 'Usage' : 'Spend'}</PanelHeading>
-            {apiEquivalent && <p className="panel-sub" title={API_EQUIVALENT_HINT}>≈ API-equivalent, not billed · a brake, not a bill</p>}
+            {apiEquivalent && <p className="panel-sub" title={API_EQUIVALENT_HINT}>≈ API-equivalent, not billed</p>}
             <div className="spend-row">
               <span className="muted">Today</span>
-              <span className="spend-today">
-                <span className="spend-big">{money(spend.todayUsd, apiEquivalent)}</span>{' '}
-                <span className="spend-cap">{`/ ${money(spend.caps.dailyUsd, apiEquivalent)} cap`}</span>
-              </span>
+              <span className="spend-big spend-today">{money(spend.todayUsd, apiEquivalent)}</span>
             </div>
-            <Meter value={capPercent(spend.todayUsd, spend.caps.dailyUsd)} className="spend-meter" fillClassName="spend-fill" aria-label="Today vs daily cap" />
             <div className="spend-row spend-month">
               <span className="muted">Month to date</span>
               <span className="spend-month-value">{money(spend.monthUsd, apiEquivalent)}</span>

@@ -239,6 +239,12 @@ describe('transition table', () => {
     expect(r.task.pausedFrom).toBe('building');
     expect(r.task.pausedPrompt).toBe('Build the thing');
   });
+  it('budget_exceeded records when the usage window resets, and the resume clears it', () => {
+    const paused = run(base('building'), { type: 'budget_exceeded', resumeAt: '2026-12-07T15:00:00.000Z' });
+    expect(paused.task.resumeAt).toBe('2026-12-07T15:00:00.000Z');
+    expect(run(paused.task, { type: 'budget_raised' }).task.resumeAt).toBeUndefined();
+    expect(run(paused.task, { type: 'owner_stop' }).task.resumeAt).toBeUndefined();
+  });
   it('paused_budget + budget_raised resumes a run that never started with its own prompt', () => {
     const r = run(base('paused_budget', { pausedFrom: 'building', pausedPrompt: 'Build the thing' }), { type: 'budget_raised' });
     expect(r.task.state).toBe('building');

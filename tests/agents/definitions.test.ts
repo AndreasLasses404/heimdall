@@ -56,13 +56,12 @@ describe('agent definitions', () => {
         thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
         forseti: { model: 'claude-opus-5-5', effort: 'xhigh', maxTurns: 60 },
       },
-      budgets: { dailyUsd: 20 },
       network: { defaultAllowedDomains: ['registry.npmjs.org'], perRepo: { 'acme/app': ['example.org'] } },
       git: { inheritNetworkEnv: false },
     };
     ctx = {
       task: makeTask({ refined }), cfg, cwd: path.join(root, 'ws'), tmpDir: path.join(root, 'tmp'),
-      maxBudgetUsd: 2.5, prompt: 'Please refine this.', onBlocked: vi.fn(),
+      prompt: 'Please refine this.', onBlocked: vi.fn(),
     };
   });
 
@@ -225,8 +224,8 @@ describe('agent definitions', () => {
     expect(f!.options.resume).toBe('f1');
   });
 
-  it('maxBudgetUsd passed through', () => {
-    for (const spec of all()) expect(spec.options.maxBudgetUsd).toBe(2.5);
+  it('sets no dollar cap: the usage window is the only limit', () => {
+    for (const spec of all()) expect(spec.options).not.toHaveProperty('maxBudgetUsd');
   });
 
   it('env has no GITHUB_TOKEN', () => {

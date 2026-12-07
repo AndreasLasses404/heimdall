@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { HeimdallConfig } from '../config/config.ts';
 import type { TaskStore, StreamEvent } from '../tasks/taskStore.ts';
 import type { Budget } from '../budget/budget.ts';
+import type { UsageLimits } from '../budget/usageLimits.ts';
+import { usageLimitMessage } from '../agents/runner.ts';
 import { estimateUsd } from '../budget/pricing.ts';
 import type { GitHubClient, OpenPr } from '../github/githubClient.ts';
 import { BRANCH_PREFIX } from '../github/githubClient.ts';
@@ -19,7 +21,7 @@ export class ReviewNotFound extends Error {}
 export class ReviewConflict extends Error {}
 
 export type PrReviewsDeps = {
-  cfg: HeimdallConfig; repos: Repos; store: TaskStore; reviews: PrReviewStore; budget: Budget; github: GitHubClient; workspaces: Workspaces;
+  cfg: HeimdallConfig; repos: Repos; store: TaskStore; reviews: PrReviewStore; budget: Budget; usage: UsageLimits; github: GitHubClient; workspaces: Workspaces;
   runner: AgentRunner; bus: EventBus; now?: () => Date; log?: (message: string) => void;
 };
 
@@ -48,6 +50,7 @@ export class PrReviews {
   private store: TaskStore;
   private reviews: PrReviewStore;
   private budget: Budget;
+  private usage: UsageLimits;
   private github: GitHubClient;
   private workspaces: Workspaces;
   private runner: AgentRunner;
@@ -66,6 +69,7 @@ export class PrReviews {
     this.store = deps.store;
     this.reviews = deps.reviews;
     this.budget = deps.budget;
+    this.usage = deps.usage;
     this.github = deps.github;
     this.workspaces = deps.workspaces;
     this.runner = deps.runner;
@@ -132,14 +136,15 @@ export class PrReviews {
       const ts = this.iso();
       const review: PrReview = { id, repo, prNumber, title: pr.title, state: 'running', createdAt: ts, updatedAt: ts };
       this.reviews.insert(review);
-      const check = this.budget.check();
-      if (!check.ok) {
-        this.reviews.finishIfRunning(id, { state: 'failed', error: 'Budget: the daily cap is reached; no review was started' }, this.iso());
+      const blocked = this.usage.blockedUntil(this.now());
+      if (blocked) {
+        const error = `${usageLimitMessage(Math.floor(blocked.getTime() / 1000))}; no review was started`;
+        this.reviews.finishIfRunning(id, { state: 'failed', error }, this.iso());
         return this.need(id);
       }
       const entry: Active = { stopRequested: false, job: Promise.resolve() };
       this.active.set(id, entry);
-      entry.job = this.execute(review, pr, check.maxBudgetUsd, entry).catch((e) => this.log(`review ${id}: ${message(e)}`))
+      entry.job = this.execute(review, pr, entry).catch((e) => this.log(`review ${id}: ${message(e)}`))
         .finally(() => { this.active.delete(id); });
       return review;
     } finally {
@@ -163,7 +168,7 @@ export class PrReviews {
 
   // ---- the run ----
 
-  private async execute(review: PrReview, pr: OpenPr, maxBudgetUsd: number, entry: Active): Promise<void> {
+  private async execute(review: PrReview, pr: OpenPr, entry: Active): Promise<void> {
     const { id, repo, prNumber } = review;
     let worktreePath: string | undefined;
     const interrupted = () => entry.stopRequested || this.shuttingDown;
@@ -181,7 +186,7 @@ export class PrReviews {
 
       const stream = this.runStream(id);
       const spec = buildForsetiPrRun({
-        cfg: this.cfg, cwd: worktree.path, tmpDir: this.workspaces.prTmpDir(id), maxBudgetUsd, prompt: RUN_PROMPT,
+        cfg: this.cfg, cwd: worktree.path, tmpDir: this.workspaces.prTmpDir(id), prompt: RUN_PROMPT,
         // The worktree's git data lives in the PR clone's .git: Forseti's sandboxed git may read it, never write it.
         readPaths: [worktree.gitDir], diff,
         pr: {
@@ -219,8 +224,8 @@ export class PrReviews {
         return isVerdict(outcome.structured)
           ? { state: 'done', verdict: outcome.structured }
           : { state: 'failed', error: 'Forseti returned no usable verdict' };
-      case 'budget':
-        return { state: 'failed', error: 'Budget: the review hit its spending cap before Forseti finished' };
+      case 'limited':
+        return { state: 'failed', error: `${usageLimitMessage(outcome.resetsAt)}; start the review again after that` };
       case 'error':
         return { state: 'failed', error: outcome.error };
       case 'aborted':
@@ -231,7 +236,7 @@ export class PrReviews {
   /** Cost lands under the review id (agent 'forseti'), so the daily and monthly spend include it. */
   private recordCost(id: string, runId: string, outcome: RunOutcome): void {
     const sessionId = outcome.sessionId ?? runId;
-    const usage = outcome.status === 'aborted' || outcome.status === 'error' ? outcome.usage : undefined;
+    const usage = outcome.status === 'aborted' || outcome.status === 'error' || outcome.status === 'limited' ? outcome.usage : undefined;
     if (!usage) {
       this.budget.recordRun({ taskId: id, runId, agent: 'forseti', sessionId, totalCostUsd: outcome.totalCostUsd });
       return;
@@ -248,7 +253,10 @@ export class PrReviews {
     const pending: EmitEvent[] = [];
     const record = (ev: EmitEvent) => this.record({ taskId: id, runId: runId!, agent: 'forseti', ts: this.iso(), kind: ev.kind, payload: ev.payload });
     return {
-      emit: (ev) => { if (runId === undefined) pending.push(ev); else record(ev); },
+      emit: (ev) => {
+        if (ev.kind === 'rate_limit') this.usage.note(ev.payload, this.iso());
+        if (runId === undefined) pending.push(ev); else record(ev);
+      },
       started: (rid) => { runId = rid; for (const ev of pending.splice(0)) record(ev); },
     };
   }
