@@ -85,7 +85,7 @@ export function preflight(run: (cmd: string) => { ok: boolean } = defaultRun): {
 const ENV_KEYS = ['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR', 'USER', 'SHELL'] as const;
 
 // The sandbox denies ~/.gitconfig and keeps .git/config read-only, so agents' git commits need an identity from the env.
-const GIT_NAME = 'Heimdall Thor';
+const GIT_NAME = 'Heimdall Eitri';
 const GIT_EMAIL = 'thor@heimdall.local';
 
 // Allowlist env for the SDK process (the Claude Code process itself is not inside the

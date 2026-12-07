@@ -18,7 +18,7 @@ afterEach(() => { cleanup(); location.hash = ''; });
 describe('App navigation', () => {
   it('Nav_NewTaskLink_IsNamedSaga', () => {
     render(<App />);
-    expect(screen.getByRole('link', { name: 'Saga' }).getAttribute('href')).toBe('#/new');
+    expect(screen.getByRole('link', { name: 'Mímir' }).getAttribute('href')).toBe('#/new');
     expect(screen.queryByRole('link', { name: /new task/i })).toBeNull();
   });
 
@@ -26,7 +26,7 @@ describe('App navigation', () => {
     location.hash = '#/new';
     render(<App />);
     expect(screen.getByText('saga view')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Saga' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Mímir' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBeNull();
   });
 
@@ -34,12 +34,12 @@ describe('App navigation', () => {
     render(<App />);
     const nav = screen.getAllByRole('navigation')[0]!;
     expect(within(nav).getAllByRole('link').map((l) => l.getAttribute('aria-label') ?? l.textContent))
-      .toEqual(['Home', "Urd's Well", 'Saga', 'Thor', 'Forseti', 'Settings']);
+      .toEqual(['Home', "Urd's Well", 'Mímir', 'Eitri', 'Forseti', 'Settings']);
     cleanup();
     location.hash = '#/thor';
     render(<App />);
     expect(screen.getByText('thor view')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Thor' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Eitri' }).getAttribute('aria-current')).toBe('page');
     cleanup();
     location.hash = '#/forseti';
     render(<App />);
@@ -68,7 +68,7 @@ describe('App navigation', () => {
       const id = screen.getByRole('link', { name }).getAttribute('aria-describedby');
       return id ? document.getElementById(id)?.textContent : undefined;
     };
-    expect([desc('Saga'), desc('Thor'), desc('Forseti')]).toEqual(['Refines tasks', 'Writes the code', 'Reviews PRs']);
+    expect([desc('Mímir'), desc('Eitri'), desc('Forseti')]).toEqual(['Refines tasks', 'Writes the code', 'Reviews PRs']);
     expect(desc('Home')).toBeUndefined();
   });
 
@@ -95,7 +95,7 @@ describe('App navigation', () => {
     render(<App />);
     const sidebar = screen.getByRole('banner');
     const runes = Array.from(sidebar.querySelectorAll('.nav-rune'));
-    expect(runes.map((r) => r.textContent)).toEqual(['ᛟ', 'ᛚ', 'ᚨ', 'ᚦ', 'ᛏ', 'ᛇ']);
+    expect(runes.map((r) => r.textContent)).toEqual(['ᛟ', 'ᛚ', 'ᚨ', 'ᚲ', 'ᛏ', 'ᛇ']);
     expect(runes.map((r) => r.className.replace('nav-rune tone-', ''))).toEqual(['gold', 'well', 'saga', 'thor', 'forseti', 'muted']);
     for (const el of [...runes, sidebar.querySelector('.brand-tile'), sidebar.querySelector('.rune-divider')]) expect(el?.getAttribute('aria-hidden')).toBe('true');
     expect(sidebar.querySelector('.rune-divider')?.textContent).toBe('ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ');

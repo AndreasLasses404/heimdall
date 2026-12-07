@@ -138,7 +138,7 @@ export function Home() {
 
       <div className="home-grid home-grid-lower">
         <StonePanel>
-          <PanelHeading rune="ᚦ" runeClassName="tone-thor">Thor's queue</PanelHeading>
+          <PanelHeading rune="ᚲ" runeClassName="tone-thor">Eitri's queue</PanelHeading>
           <QueueList queue={queueOf(tasks)} onChanged={refreshTasks} onError={setError} />
         </StonePanel>
 

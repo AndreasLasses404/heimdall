@@ -101,14 +101,14 @@ export function buildSagaRun(ctx: BuildCtx & { issueContext?: string; openIssueT
   }, prompt);
 }
 
-// cwd = Thor's task workspace.
+// cwd = Eitri's task workspace.
 export function buildThorRun(ctx: BuildCtx): RunSpec {
   return buildRun(ctx, {
     agent: 'thor', systemPrompt: THOR_PROMPT, schema: thorReportSchema,
     allowedTools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Agent'], readOnly: false, bashWritable: true, maxSubagents: 3,
     agents: {
       'thor-helper': {
-        description: "Thor's helper. Takes one self-contained slice of the implementation inside Thor's workspace and reports back.",
+        description: "Eitri's helper. Takes one self-contained slice of the implementation inside Eitri's workspace and reports back.",
         prompt: THOR_HELPER_PROMPT,
         tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash'],
       },
@@ -128,7 +128,7 @@ export function buildForsetiRun(ctx: BuildCtx & { diff: string }): RunSpec {
   const prompt = [
     ctx.prompt,
     `## Refined task\n\n${task.refined ? JSON.stringify(task.refined, null, 2) : '(none recorded)'}`,
-    `## Thor's report\n\n${task.lastReport ? JSON.stringify(task.lastReport, null, 2) : '(none recorded)'}`,
+    `## Eitri's report\n\n${task.lastReport ? JSON.stringify(task.lastReport, null, 2) : '(none recorded)'}`,
     `## Diff\n\n${truncateDiff(ctx.diff)}`,
   ].join('\n\n');
   return buildRun(ctx, {

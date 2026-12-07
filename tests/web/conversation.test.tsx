@@ -11,7 +11,7 @@ const owner = (text: string): ConversationEntry => ({ role: 'owner', text, ts: '
 describe('Conversation', () => {
   afterEach(cleanup);
 
-  it('renders owner messages and Saga summary, questions and refined task', () => {
+  it('renders owner messages and Mímir summary, questions and refined task', () => {
     const entries = [owner('add a widget'), saga({ findings: 'The repo has no widget module', questions: ['Which framework?', 'Need tests?'], refinedTask })];
     render(<Conversation entries={entries} awaitingOwner={false} />);
     expect(screen.getByTestId('owner-msg').textContent).toBe('add a widget');
@@ -27,18 +27,18 @@ describe('Conversation', () => {
     expect([...bubbles].map((b) => b.querySelector('.saga-summary, pre')!.textContent)).toEqual(['D', 'C', 'B', 'A']);
   });
 
-  it('puts a "You · time" and "Saga · time" meta line outside the message elements', () => {
+  it('puts a "You · time" and "Mímir · time" meta line outside the message elements', () => {
     const ts = new Date(Date.now() - 5 * 60_000).toISOString();
     render(<Conversation entries={[{ role: 'owner', text: 'hi', ts }, { role: 'saga', ts, reply: { findings: 'f', questions: [] } }]} awaitingOwner={false} />);
     const owner = screen.getByTestId('owner-msg');
     expect(owner.textContent).toBe('hi');
     expect(owner.parentElement!.textContent).toContain('You · 5 min ago');
     const saga = screen.getByTestId('saga-msg');
-    expect(saga.textContent).not.toContain('Saga · ');
-    expect(saga.parentElement!.textContent).toContain('Saga · 5 min ago');
+    expect(saga.textContent).not.toContain('Mímir · ');
+    expect(saga.parentElement!.textContent).toContain('Mímir · 5 min ago');
   });
 
-  it('a Saga reply without a refined task says so instead of showing a draft (F2/F6)', () => {
+  it('a Mímir reply without a refined task says so instead of showing a draft (F2/F6)', () => {
     render(<Conversation entries={[saga({ findings: 'This duplicates #3.', questions: [] })]} awaitingOwner />);
     expect(screen.getByText('This duplicates #3.')).toBeTruthy();
     expect(screen.queryByText(/Refined task:/)).toBeNull();
@@ -90,21 +90,21 @@ describe('Conversation', () => {
     expect(callout.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("titles open questions with a draft as optional: Hand to Thor accepts Saga's defaults", () => {
+  it("titles open questions with a draft as optional: Hand to Eitri accepts Mímir's defaults", () => {
     render(<Conversation entries={[saga({ findings: 'f', questions: ['Which db?'], refinedTask })]} awaitingOwner />);
     const callout = screen.getByTestId('saga-questions');
-    expect(within(callout).getByText("Open questions: answer them, or Hand to Thor to accept Saga's defaults")).toBeTruthy();
+    expect(within(callout).getByText("Open questions: answer them, or Hand to Eitri to accept Mímir's defaults")).toBeTruthy();
     expect(screen.queryByText('Needs your answer')).toBeNull();
   });
 
-  it('keeps "Needs your answer" when Saga has questions but no draft', () => {
+  it('keeps "Needs your answer" when Mímir has questions but no draft', () => {
     render(<Conversation entries={[saga({ findings: 'f', questions: ['Which db?'] })]} awaitingOwner />);
     expect(within(screen.getByTestId('saga-questions')).getByText('Needs your answer')).toBeTruthy();
   });
 
-  it('shows the "Ready to hand to Thor" banner when nothing is left to answer', () => {
+  it('shows the "Ready to hand to Eitri" banner when nothing is left to answer', () => {
     render(<Conversation entries={[owner('hi'), saga({ findings: 'All settled.', questions: [], refinedTask })]} awaitingOwner />);
-    expect(within(screen.getByTestId('saga-ready')).getByText('Ready to hand to Thor')).toBeTruthy();
+    expect(within(screen.getByTestId('saga-ready')).getByText('Ready to hand to Eitri')).toBeTruthy();
     expect(screen.queryByTestId('saga-questions')).toBeNull();
     expect(screen.queryByText('Needs your answer')).toBeNull();
   });
@@ -135,7 +135,7 @@ describe('Conversation', () => {
     unmount();
     render(<Conversation entries={[saga({ findings: 'f', questions: [], refinedTask })]} awaitingOwner={false} />);
     expect(screen.queryByTestId('saga-ready')).toBeNull();
-    expect(screen.queryByText('Ready to hand to Thor')).toBeNull();
+    expect(screen.queryByText('Ready to hand to Eitri')).toBeNull();
   });
 
   it('renders no questions heading or list when a reply has none', () => {

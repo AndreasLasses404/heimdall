@@ -64,7 +64,7 @@ export async function start(overrides: StartOverrides = {}): Promise<Heimdall> {
   const orchestrator = new Orchestrator({ cfg, store, budget, usage, github, workspaces, runner, bus, preflight: check, log });
 
   const pf = check();
-  if (!pf.ok) log(`warning: sandbox prerequisites missing: ${pf.missing.join(', ')}. Saga works, but Thor is blocked until they are installed.`);
+  if (!pf.ok) log(`warning: sandbox prerequisites missing: ${pf.missing.join(', ')}. Mímir works, but Eitri is blocked until they are installed.`);
   if (cfg.auth === 'subscription' && !(overrides.claudeLogin ?? claudeLoginPresent)()) {
     log('warning: no Claude Code login found (~/.claude/.credentials.json). Agents authenticate with your Claude subscription: run `claude` once and log in, then start a task.');
   }

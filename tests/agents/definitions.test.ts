@@ -90,11 +90,11 @@ describe('agent definitions', () => {
     expect(spec.options.maxTurns).toBe(30);
   });
 
-  it('saga prompt makes Hand to Thor accept her proposed defaults', () => {
+  it('saga prompt makes Hand to Eitri accept her proposed defaults', () => {
     const sys = buildSagaRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] }).options.systemPrompt as string;
     expect(sys).toMatch(/Assumed \(Qn\)/);
     expect(sys).toMatch(/accepts? (your|the) proposed defaults/i);
-    expect(sys).toMatch(/self-contained/i); // Thor never sees the questions, so each Assumed line must stand alone
+    expect(sys).toMatch(/self-contained/i); // Eitri never sees the questions, so each Assumed line must stand alone
   });
 
   it('saga first round prefixes issue context and open issues; later rounds do not', () => {
@@ -137,7 +137,7 @@ describe('agent definitions', () => {
     expect(spec.options.env?.TMPDIR).toBe(ctx.tmpDir);
     const sys = spec.options.systemPrompt as string;
     expect(sys).toMatch(/\$TMPDIR/);
-    expect(sys).toMatch(/not a defect in Thor's work/);
+    expect(sys).toMatch(/not a defect in Eitri's work/);
     expect(isDeny(await callHook(spec.options, 'Write', { file_path: path.join(ctx.cwd, 'x') }))).toBe(true);
     expect(isDeny(await callHook(spec.options, 'Edit', { file_path: path.join(ctx.cwd, 'x') }))).toBe(true);
     expect(isDeny(await callHook(spec.options, 'Agent', { prompt: 'x' }))).toBe(true);
@@ -235,11 +235,11 @@ describe('agent definitions', () => {
     }
   });
 
-  it("Thor's Bash can commit without ~/.gitconfig or a writable .git/config: identity comes from the env (I-NEW1)", () => {
+  it("Eitri's Bash can commit without ~/.gitconfig or a writable .git/config: identity comes from the env (I-NEW1)", () => {
     const env = buildThorRun(ctx).options.env!;
     expect(env).toMatchObject({
-      GIT_AUTHOR_NAME: 'Heimdall Thor', GIT_AUTHOR_EMAIL: 'thor@heimdall.local',
-      GIT_COMMITTER_NAME: 'Heimdall Thor', GIT_COMMITTER_EMAIL: 'thor@heimdall.local',
+      GIT_AUTHOR_NAME: 'Heimdall Eitri', GIT_AUTHOR_EMAIL: 'thor@heimdall.local',
+      GIT_COMMITTER_NAME: 'Heimdall Eitri', GIT_COMMITTER_EMAIL: 'thor@heimdall.local',
     });
     // As inside the sandbox: no global or system git config, nothing set in the repo.
     const repo = path.join(root, 'ws');
@@ -252,7 +252,7 @@ describe('agent definitions', () => {
     run('add', '.');
     run('commit', '-qm', 'work');
     expect(run('log', '-1', '--format=%an <%ae> / %cn <%ce>').trim())
-      .toBe('Heimdall Thor <thor@heimdall.local> / Heimdall Thor <thor@heimdall.local>');
+      .toBe('Heimdall Eitri <thor@heimdall.local> / Heimdall Eitri <thor@heimdall.local>');
   });
 
   it('apiKey mode: an empty anthropicApiKey in the file falls back to ANTHROPIC_API_KEY (S-m2)', () => {

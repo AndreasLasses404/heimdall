@@ -16,9 +16,9 @@ const tr = (event: string, payload?: unknown): TransitionWithPayload =>
   ({ ts: `2026-01-01T00:00:0${n++}Z`, event, fromState: null, toState: 'x', ...(payload === undefined ? {} : { payload }) });
 
 describe('buildDialogue', () => {
-  it('created asks Saga with the first owner message', () => {
+  it('created asks Mímir with the first owner message', () => {
     const [e] = buildDialogue(mk(), [tr('created')]);
-    expect(e).toMatchObject({ from: 'owner', to: 'saga', kind: 'created', title: 'Asked Saga', body: 'please add login' });
+    expect(e).toMatchObject({ from: 'owner', to: 'saga', kind: 'created', title: 'Asked Mímir', body: 'please add login' });
   });
 
   it('created from an issue with no conversation names the issue', () => {
@@ -26,12 +26,12 @@ describe('buildDialogue', () => {
     expect(e!.body).toBe('Issue #12');
   });
 
-  it('owner_message goes owner to Saga with the text', () => {
+  it('owner_message goes owner to Mímir with the text', () => {
     const [e] = buildDialogue(mk(), [tr('owner_message', { type: 'owner_message', text: 'also dark mode' })]);
     expect(e).toMatchObject({ from: 'owner', to: 'saga', body: 'also dark mode' });
   });
 
-  it('saga_replied goes Saga to owner with the first paragraph of findings and questions as items', () => {
+  it('saga_replied goes Mímir to owner with the first paragraph of findings and questions as items', () => {
     const reply = { findings: 'Found auth code', questions: ['OAuth?', 'Which provider?'], refinedTask: refined };
     const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
     expect(e).toMatchObject({ from: 'saga', to: 'owner', body: 'Found auth code', items: ['OAuth?', 'Which provider?'] });
@@ -58,13 +58,13 @@ describe('buildDialogue', () => {
   it('handoff is the brief: title, goal, notes, acceptance criteria as items', () => {
     const reply = { findings: 'f', questions: [], refinedTask: refined };
     const [, e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply }), tr('handoff', { type: 'handoff' })]);
-    expect(e).toMatchObject({ from: 'saga', to: 'thor', title: 'Brief for Thor', items: ['form works', 'errors shown'] });
+    expect(e).toMatchObject({ from: 'saga', to: 'thor', title: 'Brief for Eitri', items: ['form works', 'errors shown'] });
     expect(e!.body).toContain('Add login');
     expect(e!.body).toContain('Users can log in');
     expect(e!.body).toContain('use the existing hook');
   });
 
-  it('each handoff shows the refinedTask of the Saga reply before it, even after a re-refine', () => {
+  it('each handoff shows the refinedTask of the Mímir reply before it, even after a re-refine', () => {
     const second: RefinedTask = { ...refined, title: 'Add SSO login', goal: 'SSO', acceptanceCriteria: ['sso works'] };
     const reply = (r: RefinedTask) => ({ type: 'saga_replied', reply: { findings: 'f', questions: [], refinedTask: r } });
     const out = buildDialogue(mk({ refined: second }), [
@@ -74,17 +74,17 @@ describe('buildDialogue', () => {
     expect(out.map((e) => e.items)).toEqual([['form works', 'errors shown'], ['sso works']]);
     expect(out[0]!.body).toContain('Add login');
     expect(out[1]!.body).toContain('Add SSO login');
-    expect(out.every((e) => e.title === 'Brief for Thor')).toBe(true);
+    expect(out.every((e) => e.title === 'Brief for Eitri')).toBe(true);
   });
 
-  it('a handoff with no earlier Saga reply falls back to the current refined task, labelled (current)', () => {
+  it('a handoff with no earlier Mímir reply falls back to the current refined task, labelled (current)', () => {
     const [e] = buildDialogue(mk({ refined }), [tr('handoff', { type: 'handoff' })]);
-    expect(e!.title).toBe('Brief for Thor (current)');
+    expect(e!.title).toBe('Brief for Eitri (current)');
     expect(e!.items).toEqual(['form works', 'errors shown']);
-    expect(buildDialogue(mk(), [tr('handoff', { type: 'handoff' })])[0]!.title).toBe('Brief for Thor');
+    expect(buildDialogue(mk(), [tr('handoff', { type: 'handoff' })])[0]!.title).toBe('Brief for Eitri');
   });
 
-  it('thor_finished goes Thor to Forseti; tests passed is ok, failed is bad', () => {
+  it('thor_finished goes Eitri to Forseti; tests passed is ok, failed is bad', () => {
     const ok = buildDialogue(mk(), [tr('thor_finished', { type: 'thor_finished', report })])[0]!;
     expect(ok).toMatchObject({ from: 'thor', to: 'forseti', body: 'Built it', items: ['a.ts', 'b.ts'], tone: 'ok' });
     expect(ok.title).toContain('tests passed');
@@ -98,7 +98,7 @@ describe('buildDialogue', () => {
     expect(e).toMatchObject({ from: 'heimdall', title: 'Opened PR #9' });
   });
 
-  it('forseti_verdict: fix goes to Thor (warn), approve and re_refine go to the owner (ok / bad)', () => {
+  it('forseti_verdict: fix goes to Eitri (warn), approve and re_refine go to the owner (ok / bad)', () => {
     const v = (verdict: Verdict['verdict']): Verdict => ({
       verdict, summary: 'sum',
       findings: [
@@ -164,7 +164,7 @@ describe('buildDialogue', () => {
     expect(out[3]).toMatchObject({ body: 'ship it', tone: 'ok' });
   });
 
-  it('merge_done is Thor merging: an ok entry naming the PR, the base and the method', () => {
+  it('merge_done is Eitri merging: an ok entry naming the PR, the base and the method', () => {
     const [e] = buildDialogue(mk({ state: 'merged', prNumber: 7 }), [
       tr('merge_done', { type: 'merge_done', sha: 'abcdef1234567', method: 'squash', base: 'main' }),
     ]);

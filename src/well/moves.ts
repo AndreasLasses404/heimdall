@@ -42,11 +42,11 @@ export function nextTarget(d: Dragged, direction: -1 | 1): Column | undefined {
 
 /** The confirmation shown before a move: every move starts or queues an agent run. */
 export function moveConfirm(m: Move, title: string): string {
-  const saga = 'This starts a Saga run on your Pro usage.';
-  const thor = 'This queues a Thor run on your Pro usage.';
+  const saga = 'This starts a Mímir run on your Pro usage.';
+  const thor = 'This queues an Eitri run on your Pro usage.';
   switch (m.action) {
-    case 'send_to_saga': return `Send “${title}” to Saga? ${saga}`;
-    case 'handoff': return `Hand “${title}” to Thor? ${thor}`;
-    case 'decision': return m.choice === 'saga' ? `Send “${title}” back to Saga? ${saga}` : `Send “${title}” to Thor? ${thor}`;
+    case 'send_to_saga': return `Send “${title}” to Mímir? ${saga}`;
+    case 'handoff': return `Hand “${title}” to Eitri? ${thor}`;
+    case 'decision': return m.choice === 'saga' ? `Send “${title}” back to Mímir? ${saga}` : `Send “${title}” to Eitri? ${thor}`;
   }
 }

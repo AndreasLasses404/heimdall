@@ -15,7 +15,7 @@ import { MergeButton } from '../components/MergeButton.tsx';
 import { Yggdrasil } from '../components/Yggdrasil.tsx';
 
 const RUNNING = ['refining', 'building', 'reviewing'];
-const AGENT_NAME = { saga: 'Saga', thor: 'Thor', forseti: 'Forseti' } as const;
+const AGENT_NAME = { saga: 'Mímir', thor: 'Eitri', forseti: 'Forseti' } as const;
 
 /** The state as an outlined badge in its agent or state colour; gold and filled, with 'needs you', when the owner has to act. */
 function TaskStateBadge({ state }: { state: string }) {
@@ -124,23 +124,23 @@ export function TaskView({ id }: { id: string }) {
         )}
 
         <StonePanel className="saga-panel">
-          <PanelHeading rune="ᚨ" runeClassName="tone-saga">Saga conversation</PanelHeading>
+          <PanelHeading rune="ᚨ" runeClassName="tone-saga">Mímir conversation</PanelHeading>
           {task.state === 'refinement_review' && (
             <div className="reply-box">
-              <label className="field-label" htmlFor={replyId}>Your reply to Saga</label>
+              <label className="field-label" htmlFor={replyId}>Your reply to Mímir</label>
               <textarea id={replyId} rows={3} value={reply}
-                placeholder="What should Saga change, or your answers to its questions" onChange={(e) => setReply(e.target.value)} />
+                placeholder="What should Mímir change, or your answers to its questions" onChange={(e) => setReply(e.target.value)} />
               <div className="action-row">
                 <button className="btn-saga" disabled={!reply.trim()} onClick={() => {
                   const text = reply.trim();
                   setReply('');
                   act(api.message(id, text));
-                }}>Ask Saga to revise</button>
+                }}>Ask Mímir to revise</button>
                 <button className="btn-thor-solid" disabled={!task.refined}
-                  title={!task.refined ? 'Saga has proposed no refined task: ask it to revise, or discard'
-                    : acceptsDefaults ? "Saga's proposed answers to her open questions become the choices Thor builds with. Reply to Saga instead to change any of them."
+                  title={!task.refined ? 'Mímir has proposed no refined task: ask it to revise, or discard'
+                    : acceptsDefaults ? "Mímir's proposed answers to his open questions become the choices Eitri builds with. Reply to Mímir instead to change any of them."
                     : undefined}
-                  onClick={() => act(api.handoff(id))}>{acceptsDefaults ? "Hand to Thor (accept Saga's defaults)" : 'Hand to Thor'}</button>
+                  onClick={() => act(api.handoff(id))}>{acceptsDefaults ? "Hand to Eitri (accept Mímir's defaults)" : 'Hand to Eitri'}</button>
                 <ConfirmDiscard className="btn-discard push-right" onDiscard={() => act(api.decide(id, 'discard'))} />
               </div>
             </div>

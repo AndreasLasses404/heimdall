@@ -54,7 +54,7 @@ const SECRET_PATTERNS: RegExp[] = [
 const SECRET_DIRS = ['.ssh', '.heimdall', '.aws', '.netrc'];
 
 // Git config that Heimdall's own (unsandboxed, token-carrying) git would act on,
-// or that runs a program. Thor may still set e.g. user.name.
+// or that runs a program. Eitri may still set e.g. user.name.
 const DANGEROUS_GIT_KEYS: RegExp[] = [
   /^core\.(hookspath|fsmonitor|sshcommand|gitproxy|askpass|worktree|editor|pager)$/i,
   /^diff\.external$/i,
