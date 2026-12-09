@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { assertHeimdallBranch } from '../github/githubClient.ts';
 import { git as defaultGit } from './git.ts';
 import type { GitRunner } from './git.ts';
-import { DEFAULT_EXPORT_LIMITS, exportBundle as defaultExportBundle } from './jail.ts';
+import { DEFAULT_EXPORT_LIMITS, exportBundle as defaultExportBundle, sizeLabel } from './jail.ts';
 import type { BundleExporter, ExportLimits } from './jail.ts';
 
 export type RemoteUrl = (repo: string) => string;
@@ -79,7 +79,52 @@ export function branchName(issueNumber: number, title: string): string {
   return `heimdall/${issueNumber}-${slug}`;
 }
 
-export type WorkspacesOptions = { exportBundle?: BundleExporter; exportLimits?: ExportLimits };
+/** What checking Thor's work out may write, however well it compresses (see `checkCheckoutSize`). */
+export type CheckoutLimits = {
+  /** Largest blob Thor may add (one that is not already in the base tree). */
+  maxFileBytes: number;
+  /** How much the checkout (every path, summed) may grow over the base tree. */
+  maxGrowthBytes: number;
+  /** How many entries the tree may have beyond the base tree's. */
+  maxNewFiles: number;
+};
+
+export const DEFAULT_CHECKOUT_LIMITS: CheckoutLimits = {
+  maxFileBytes: 100 * 1024 * 1024,
+  maxGrowthBytes: 1024 * 1024 * 1024,
+  maxNewFiles: 100_000,
+};
+
+export type WorkspacesOptions = {
+  exportBundle?: BundleExporter; exportLimits?: ExportLimits; checkoutLimits?: Partial<CheckoutLimits>;
+};
+
+type TreeEntry = { oid: string; size: number; path: string };
+
+/**
+ * Every path a checkout would write, with its blob size from the object header (nothing is inflated).
+ * Record format: `<mode> SP <type> SP <oid> SP+ <size> TAB <path> NUL`; the size is `-` for gitlinks.
+ */
+function parseTreeListing(out: string): { entries: TreeEntry[]; bytes: number } {
+  const entries: TreeEntry[] = [];
+  let bytes = 0;
+  for (const rec of out.split('\0')) {
+    if (!rec) continue;
+    const tab = rec.indexOf('\t');
+    if (tab < 0) throw new Error('unexpected git ls-tree output');
+    const [, type, oid, size] = rec.slice(0, tab).trim().split(/ +/);
+    const path = rec.slice(tab + 1);
+    if (type === 'commit') { // a gitlink: nothing is written for it
+      entries.push({ oid: oid ?? '', size: 0, path });
+      continue;
+    }
+    const n = Number(size);
+    if (type !== 'blob' || !oid || !Number.isFinite(n)) throw new Error('unexpected git ls-tree output');
+    entries.push({ oid, size: n, path });
+    bytes += n;
+  }
+  return { entries, bytes };
+}
 
 /**
  * Per task, Heimdall keeps a TRUSTED clone (`<home>/trusted/<taskId>`) that no agent can write, and gives
@@ -96,6 +141,7 @@ export class Workspaces {
   private run: GitRunner;
   private exportBundle: BundleExporter;
   private exportLimits: ExportLimits;
+  private checkoutLimits: CheckoutLimits;
 
   constructor(
     home: string, token: string, remoteUrl: RemoteUrl = defaultRemoteUrl, run: GitRunner = defaultGit,
@@ -107,6 +153,39 @@ export class Workspaces {
     this.run = run;
     this.exportBundle = opts.exportBundle ?? defaultExportBundle;
     this.exportLimits = opts.exportLimits ?? DEFAULT_EXPORT_LIMITS;
+    this.checkoutLimits = { ...DEFAULT_CHECKOUT_LIMITS, ...opts.checkoutLimits };
+  }
+
+  /**
+   * Refuses work whose checkout would be oversized, in the quarantine, from object headers only: a blob over
+   * the per-file cap that the base does not already have, growth over the base tree (each path counts, so one
+   * blob under many names does too), or too many added entries. A listing that fails (including a tree bomb
+   * hitting the runner's output cap or timeout) is a rejection as well, never an acceptance.
+   */
+  private async checkCheckoutSize(quarantine: string): Promise<void> {
+    const lim = this.checkoutLimits;
+    const list = async (ref: string) => {
+      try {
+        return parseTreeListing((await this.local(quarantine, ['ls-tree', '-r', '-l', '-z', ref])).stdout);
+      } catch (e) {
+        throw new Error(`Thor's work is too large to check: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    const base = await list(BASE_REF);
+    const thor = await list(INCOMING_REF);
+    const baseBlobs = new Set(base.entries.map((e) => e.oid));
+    const big = thor.entries.find((e) => e.size > lim.maxFileBytes && !baseBlobs.has(e.oid));
+    if (big) {
+      throw new Error(`Thor's work adds a file larger than the ${sizeLabel(lim.maxFileBytes)} limit: ${big.path} (${big.size} bytes)`);
+    }
+    const growth = thor.bytes - base.bytes;
+    if (growth > lim.maxGrowthBytes) {
+      throw new Error(`Thor's work grows the checkout by more than the ${sizeLabel(lim.maxGrowthBytes)} limit (${growth} bytes)`);
+    }
+    const newFiles = thor.entries.length - base.entries.length;
+    if (newFiles > lim.maxNewFiles) {
+      throw new Error(`Thor's work adds more than ${lim.maxNewFiles} files (${newFiles} more than the base)`);
+    }
   }
 
   /** Talks to GitHub: carries the token (in the child env only). Only ever run in Heimdall's own repos. */
@@ -267,6 +346,8 @@ export class Workspaces {
       if (placeholders.length > 0) {
         throw new Error(`Thor's work adds sandbox placeholder files: ${placeholders.join(', ')}. Remove them from his commits (they are not part of the work)`);
       }
+      // Checking the work out must not fill the disk (Forseti's worktree, a rebuilt workspace), however well it compresses.
+      await this.checkCheckoutSize(quarantine);
       // Fast-forward only (no `+`): the checks above already guarantee it.
       await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(quarantine), `${INCOMING_REF}:${accepted}`]);
       await this.local(trusted, ['update-ref', THOR_REF, accepted]);

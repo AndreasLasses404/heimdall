@@ -47,7 +47,7 @@ export function jailArgs(repo: string, command: string[]): string[] {
 }
 
 const MB = 1024 * 1024;
-const sizeLabel = (bytes: number): string => (bytes >= MB ? `${Math.round(bytes / MB)} MB` : `${bytes}-byte`);
+export const sizeLabel = (bytes: number): string => (bytes >= MB ? `${Math.round(bytes / MB)} MB` : `${bytes}-byte`);
 
 export type BundleExporter = (repo: string, outFile: string, limits: ExportLimits) => Promise<void>;
 

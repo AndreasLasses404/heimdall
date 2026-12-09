@@ -198,6 +198,89 @@ describe('Workspaces', () => {
     });
   });
 
+  describe('checkout size limits', () => {
+    const MiB = 1024 * 1024;
+    const setup = async (opts: WorkspacesOptions, run: GitRunner = git) => {
+      const w = mk(run, opts);
+      const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      return { w, dir };
+    };
+    const expectRejected = async (w: Workspaces, message: RegExp) => {
+      const branch = await head(trustedOf(), 'refs/heads/heimdall/1-x').catch(() => null);
+      const thor = await head(trustedOf(), 'refs/heimdall/thor').catch(() => null);
+      await expect(w.importThorWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(message);
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x').catch(() => null)).toBe(branch);
+      expect(await head(trustedOf(), 'refs/heimdall/thor').catch(() => null)).toBe(thor);
+      expect(await exists(join(home, 'import', 't1'))).toBe(false);
+    };
+
+    it('uses the documented defaults', async () => {
+      const { DEFAULT_CHECKOUT_LIMITS } = await import('../../src/workspace/workspaces.ts');
+      expect(DEFAULT_CHECKOUT_LIMITS).toEqual({ maxFileBytes: 100 * MiB, maxGrowthBytes: 1024 * MiB, maxNewFiles: 100_000 });
+    });
+
+    it('rejects a highly compressible file over the per-file cap, naming the path', async () => {
+      const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 1024 * MiB, maxNewFiles: 1000 } });
+      await writeFile(join(dir, 'zeros.bin'), Buffer.alloc(2 * MiB));
+      await commit(dir, 'zeros');
+      await expectRejected(w, /^Thor's work adds a file larger than the 1 MB limit: zeros\.bin/);
+    });
+
+    it('rejects one small file committed under many paths by the growth cap', async () => {
+      const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 1000, maxNewFiles: 1000 } });
+      await mkdir(join(dir, 'many'));
+      for (let i = 0; i < 50; i++) await writeFile(join(dir, 'many', `f${i}`), 'x'.repeat(100));
+      await commit(dir, 'many');
+      await expectRejected(w, /^Thor's work grows the checkout by more than the /);
+    });
+
+    it('rejects too many added files', async () => {
+      const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 1024 * MiB, maxNewFiles: 10 } });
+      await mkdir(join(dir, 'many'));
+      for (let i = 0; i < 11; i++) await writeFile(join(dir, 'many', `f${i}`), `${i}`);
+      await commit(dir, 'many');
+      await expectRejected(w, /^Thor's work adds more than 10 files/);
+    });
+
+    it('accepts work at exactly the file-count limit', async () => {
+      const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 1024 * MiB, maxNewFiles: 2 } });
+      await commit(dir, 'one');
+      await commit(dir, 'two');
+      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
+    });
+
+    it('rejects, never accepts, when the size listing fails', async () => {
+      const failing: GitRunner = (cwd, args, opts) =>
+        args.includes('ls-tree') || args.includes('cat-file')
+          ? Promise.reject(new Error('git printed more than 64 MB'))
+          : git(cwd, args, opts);
+      const { w, dir } = await setup({}, failing);
+      await commit(dir, 'work');
+      await expectRejected(w, /^Thor's work is too large to check: git printed more than 64 MB/);
+    });
+
+    it('does not count a big file the base already has and Thor left unchanged', async () => {
+      const seed = join(root, 'seed');
+      await writeFile(join(seed, 'big.bin'), Buffer.alloc(2 * MiB));
+      await git(seed, ['add', '.']);
+      await git(seed, [...ID, 'commit', '-m', 'big']);
+      await git(seed, ['push', bare, 'main']);
+      const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 1024 * MiB, maxNewFiles: 1000 } });
+      await commit(dir, 'work');
+      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
+    });
+
+    it('does not let gitlinks fail the listing or count as bytes', async () => {
+      const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 10, maxNewFiles: 1000 } });
+      await git(dir, ['update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},sub`]);
+      await git(dir, [...ID, 'commit', '-m', 'gitlink']);
+      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
+    });
+  });
+
   it('a new workspace for a branch with accepted work starts from that work', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
