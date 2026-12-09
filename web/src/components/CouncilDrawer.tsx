@@ -6,10 +6,10 @@ import { useEventStream } from '../ws.ts';
 import { relativeTime, taskLabel } from '../tasks.ts';
 import { useTasks } from '../useTasks.ts';
 
-const NAMES = { owner: 'You', saga: 'Saga', thor: 'Thor', forseti: 'Forseti', heimdall: 'Heimdall' } as const;
+const NAMES = { owner: 'You', saga: 'Mímir', thor: 'Eitri', forseti: 'Forseti', heimdall: 'Heimdall' } as const;
 const TERMINAL = new Set(['merged', 'closed', 'discarded']);
 
-const RUNES = { owner: 'ᛗ', saga: 'ᚨ', thor: 'ᚦ', forseti: 'ᛏ', heimdall: 'ᚺ' } as const;
+const RUNES = { owner: 'ᛗ', saga: 'ᚨ', thor: 'ᚲ', forseti: 'ᛏ', heimdall: 'ᚺ' } as const;
 
 const Agent = ({ who }: { who: keyof typeof NAMES }) => <span className={`agent agent-${who}`}>{NAMES[who]}</span>;
 

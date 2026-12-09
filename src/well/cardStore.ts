@@ -123,7 +123,7 @@ export class CardStore {
     const p = parse(cardPatchSchema, patch);
     return this.tx(() => {
       const card = this.need(id);
-      if (card.task_id !== null) throw new CardLinked(`card ${id} was sent to Saga and can no longer change`);
+      if (card.task_id !== null) throw new CardLinked(`card ${id} was sent to Mímir and can no longer change`);
       const sets: string[] = [];
       const args: Array<string | number> = [];
       if (p.title !== undefined) { sets.push('title = ?'); args.push(p.title); }
@@ -172,7 +172,7 @@ export class CardStore {
   remove(id: string): void {
     this.tx(() => {
       const card = this.need(id);
-      if (card.task_id !== null) throw new CardLinked(`card ${id} was sent to Saga and can no longer be deleted`);
+      if (card.task_id !== null) throw new CardLinked(`card ${id} was sent to Mímir and can no longer be deleted`);
       this.db.prepare('DELETE FROM cards WHERE id = ?').run(id);
     });
   }
@@ -181,7 +181,7 @@ export class CardStore {
   linkTask(id: string, taskId: string): void {
     this.need(id);
     const r = this.db.prepare('UPDATE cards SET task_id = ?, updated_at = ? WHERE id = ? AND task_id IS NULL').run(taskId, this.now(), id);
-    if (r.changes === 0) throw new CardLinked(`card ${id} was already sent to Saga`);
+    if (r.changes === 0) throw new CardLinked(`card ${id} was already sent to Mímir`);
   }
 
   byTaskIds(taskIds: string[]): Map<string, Card> {

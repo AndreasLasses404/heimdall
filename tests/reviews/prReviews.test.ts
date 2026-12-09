@@ -181,7 +181,7 @@ describe('PrReviews', () => {
     for (let i = 0; i < 200 && runner.specs.length === 0; i++) await new Promise((res) => setTimeout(res, 10));
     runner.release('forseti');
     await settled(first.id);
-    // Thor's task is untouched.
+    // Eitri's task is untouched.
     expect(store.get('t1')!.state).toBe(t.state);
   });
 

@@ -71,7 +71,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
 
     case 'handoff':
       if (s !== 'refinement_review') return bad();
-      if (!task.refined) throw new InvalidTransition('Thor needs a refined task: ask Saga to revise, or discard the task');
+      if (!task.refined) throw new InvalidTransition('Eitri needs a refined task: ask Mímir to revise, or discard the task');
       return to(
         { state: 'queued', handoffCount: task.handoffCount + 1, fixRound: 0 },
         [{ kind: 'record_handoff' }, { kind: 'enqueue', front: false }],
@@ -116,19 +116,19 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
 
     case 'owner_decision': {
       const cleared = { decisionReason: undefined, decisionDetail: undefined };
-      // Declining Saga's proposal is a discard; revising is an owner_message.
+      // Declining Mímir's proposal is a discard; revising is an owner_message.
       if (event.choice === 'discard' && (s === 'awaiting_decision' || s === 'refinement_review')) {
         return to({ state: 'discarded', ...cleared }, [{ kind: 'discard_cleanup' }]);
       }
       if (s !== 'awaiting_decision') return bad();
       if (event.choice === 'thor') {
-        // Thor can only build a refined task; without one the queue head would jam dispatch.
+        // Eitri can only build a refined task; without one the queue head would jam dispatch.
         if (!task.refined) {
-          throw new InvalidTransition('Thor needs a refined task: send this task back to Saga or discard it');
+          throw new InvalidTransition('Eitri needs a refined task: send this task back to Mímir or discard it');
         }
         const changes: Partial<Task> = { state: 'queued', fixRound: 0, ...cleared };
         if (event.notes) changes.ownerNotes = event.notes;
-        // A handoff whose issue failed to record left no issue; record it now, or Thor cannot run.
+        // A handoff whose issue failed to record left no issue; record it now, or Eitri cannot run.
         const record: Effect[] = task.issueNumber === undefined ? [{ kind: 'record_handoff' }] : [];
         return to(changes, [...record, { kind: 'enqueue', front: true }]);
       }
@@ -165,7 +165,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       return bad();
 
     case 'run_failed':
-      // queued: a handoff side effect (e.g. recording it on GitHub) failed before Thor started.
+      // queued: a handoff side effect (e.g. recording it on GitHub) failed before Eitri started.
       if (s === 'queued') return decide('error', [{ kind: 'release_thor' }], { decisionDetail: event.error, queuePosition: undefined });
       if (!RUNNING.includes(s)) return bad();
       return decide('error', [{ kind: 'release_thor' }], { decisionDetail: event.error });

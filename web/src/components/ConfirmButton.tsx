@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 /**
  * A danger button that asks once more before calling onConfirm.
- * With a `prompt` the second step is an inline question ("Stop Thor's run?") with Cancel and the confirm button;
+ * With a `prompt` the second step is an inline question ("Stop Eitri's run?") with Cancel and the confirm button;
  * without one it is just the confirm button and Cancel. `className` styles the idle and the confirm button.
  */
 export function ConfirmButton({ label, confirmLabel, onConfirm, prompt, className }: {

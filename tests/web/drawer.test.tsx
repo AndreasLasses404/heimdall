@@ -22,7 +22,7 @@ const { defaultTaskId } = await import('../../web/src/components/CouncilDrawer.t
 
 const toggle = () => screen.getByRole('button', { name: 'Council' });
 const entries = [
-  { ts: new Date().toISOString(), from: 'saga', to: 'thor', kind: 'handoff', title: 'Brief for Thor', body: 'Do the login', items: ['form works'] },
+  { ts: new Date().toISOString(), from: 'saga', to: 'thor', kind: 'handoff', title: 'Brief for Eitri', body: 'Do the login', items: ['form works'] },
   { ts: new Date().toISOString(), from: 'forseti', to: 'thor', kind: 'forseti_verdict', title: 'Verdict: fix', tone: 'warn' },
   { ts: new Date().toISOString(), from: 'owner', kind: 'x', title: 'Hello' },
 ];
@@ -138,7 +138,7 @@ describe('Council drawer', () => {
     expect(head.querySelector('.sr-only')!.textContent).toBe('to');
     expect(head.querySelector('[aria-label]')).toBeNull();
     expect(rows[2]!.querySelector('.agent-saga')).toBeTruthy();
-    expect(rows[2]!.textContent).toContain('Brief for Thor');
+    expect(rows[2]!.textContent).toContain('Brief for Eitri');
     expect(rows[2]!.textContent).toContain('Do the login');
     expect(rows[2]!.textContent).toContain('form works');
     expect(rows[1]!.className).toContain('tone-warn');

@@ -15,16 +15,16 @@ export type ReviewWorktree = { path: string; gitDir: string };
 
 const defaultRemoteUrl: RemoteUrl = (repo) => `https://github.com/${repo}.git`;
 
-// BASE_REF is the base the task's work must build on; THOR_REF is Thor's latest accepted HEAD (both in the
-// trusted clone). INCOMING_REF is Thor's exported HEAD, held only in the per-import quarantine repo.
+// BASE_REF is the base the task's work must build on; THOR_REF is Eitri's latest accepted HEAD (both in the
+// trusted clone). INCOMING_REF is Eitri's exported HEAD, held only in the per-import quarantine repo.
 const BASE_REF = 'refs/heimdall/base';
 const INCOMING_REF = 'refs/heimdall/incoming';
 const THOR_REF = 'refs/heimdall/thor';
-// Local fetches between Heimdall's own repos and Thor's workspace.
+// Local fetches between Heimdall's own repos and Eitri's workspace.
 const FILE_PROTOCOL = ['-c', 'protocol.file.allow=always'];
 // The agent sandbox (bwrap) mounts over these protected paths at the workspace root and leaves empty
-// placeholders behind. Ignored in Thor's workspace so a `git add -A` can't commit them. Tracked files
-// with these names are unaffected, and the sandbox denies Thor writing them anyway.
+// placeholders behind. Ignored in Eitri's workspace so a `git add -A` can't commit them. Tracked files
+// with these names are unaffected, and the sandbox denies Eitri writing them anyway.
 const SANDBOX_PLACEHOLDERS = [
   '.gitconfig', '.gitmodules', '.bashrc', '.bash_profile', '.zshrc', '.zprofile', '.profile', '.ripgreprc',
   '.mcp.json', '.claude/', '.vscode/', '.idea/',
@@ -83,8 +83,8 @@ export type WorkspacesOptions = { exportBundle?: BundleExporter; exportLimits?: 
 
 /**
  * Per task, Heimdall keeps a TRUSTED clone (`<home>/trusted/<taskId>`) that no agent can write, and gives
- * Thor a scratch workspace made from it. Thor's workspace is untrusted: after Thor has touched it Heimdall
- * never runs git as itself against it. Thor's HEAD leaves it only as a bundle made by git inside a bwrap
+ * Eitri a scratch workspace made from it. Eitri's workspace is untrusted: after Eitri has touched it Heimdall
+ * never runs git as itself against it. Eitri's HEAD leaves it only as a bundle made by git inside a bwrap
  * jail that sees nothing but the workspace, is checked in a quarantine repo, and only an accepted commit
  * reaches the trusted clone. Every token-carrying git call, the push, the review diff and Forseti's
  * worktree use the trusted clone.
@@ -169,13 +169,13 @@ export class Workspaces {
   }
 
   /**
-   * Thor's workspace on `branch`. A new one is built from the trusted clone before Thor ever touches it: it
+   * Eitri's workspace on `branch`. A new one is built from the trusted clone before Eitri ever touches it: it
    * starts at the branch's last accepted work, or at the task's base. An existing one is returned untouched.
    */
   async taskWorkspace(taskId: string, repo: string, branch: string, base: string): Promise<string> {
     const trusted = await this.ensureTrusted(taskId, repo, base);
     const dir = join(this.home, 'workspaces', dirName(repo), taskId);
-    if (await exists(dir)) return dir; // Thor's: Heimdall runs no git in it
+    if (await exists(dir)) return dir; // Eitri's: Heimdall runs no git in it
     const start = (await this.hasRef(trusted, `refs/heads/${branch}`)) ? `refs/heads/${branch}` : BASE_REF;
     // Built aside and renamed into place when complete, so a crash mid-build never leaves a half-made workspace.
     const partial = `${dir}.partial`;
@@ -220,7 +220,7 @@ export class Workspaces {
   }
 
   /**
-   * Import Thor's HEAD into the trusted clone as `branch`. Thor's work must build on the task's base and on
+   * Import Eitri's HEAD into the trusted clone as `branch`. Eitri's work must build on the task's base and on
    * the branch's earlier accepted work (Heimdall never force-pushes); otherwise this throws a readable reason.
    *
    * 1. Export: git inside the jail writes a bundle of his HEAD (size- and time-capped) into a Heimdall-only dir.
@@ -239,7 +239,7 @@ export class Workspaces {
     await rm(work, { recursive: true, force: true });
     await mkdir(work, { recursive: true, mode: 0o700 });
     try {
-      const exportFailed = (why: string) => new Error(`Could not export Thor's work from his workspace: ${why}`);
+      const exportFailed = (why: string) => new Error(`Could not export Eitri's work from his workspace: ${why}`);
       await this.exportBundle(ws, bundle, this.exportLimits).catch((e: unknown) => {
         throw exportFailed(e instanceof Error ? e.message : String(e));
       });
@@ -254,18 +254,18 @@ export class Workspaces {
       await this.local(quarantine, ['fetch', '-q', '--no-tags', bundle, `+HEAD:${INCOMING_REF}`]);
       const head = (await this.local(quarantine, ['rev-parse', '--short', INCOMING_REF])).stdout.trim();
       if (!(await this.isAncestor(quarantine, BASE_REF, INCOMING_REF))) {
-        throw new Error(`Thor's work does not build on ${base}: his HEAD ${head} does not descend from the task's base commit`);
+        throw new Error(`Eitri's work does not build on ${base}: his HEAD ${head} does not descend from the task's base commit`);
       }
       if (hadAccepted && !(await this.isAncestor(quarantine, accepted, INCOMING_REF))) {
-        throw new Error(`Thor's work rewrites ${branch}: his HEAD ${head} does not descend from the branch's earlier commits`);
+        throw new Error(`Eitri's work rewrites ${branch}: his HEAD ${head} does not descend from the branch's earlier commits`);
       }
       // Workspaces made before the placeholder excludes existed let `git add -A` pick the sandbox's empty
-      // placeholders up. Checked here, in the quarantine, so Heimdall never runs git in Thor's workspace.
+      // placeholders up. Checked here, in the quarantine, so Heimdall never runs git in Eitri's workspace.
       const added = (await this.local(quarantine, ['diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', BASE_REF, INCOMING_REF]))
         .stdout.split('\0').filter(Boolean);
       const placeholders = added.filter(isSandboxPlaceholder);
       if (placeholders.length > 0) {
-        throw new Error(`Thor's work adds sandbox placeholder files: ${placeholders.join(', ')}. Remove them from his commits (they are not part of the work)`);
+        throw new Error(`Eitri's work adds sandbox placeholder files: ${placeholders.join(', ')}. Remove them from his commits (they are not part of the work)`);
       }
       // Fast-forward only (no `+`): the checks above already guarantee it.
       await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(quarantine), `${INCOMING_REF}:${accepted}`]);
@@ -275,7 +275,7 @@ export class Workspaces {
     }
   }
 
-  /** Does Thor's imported work have commits beyond the task's base? */
+  /** Does Eitri's imported work have commits beyond the task's base? */
   async hasNewCommits(taskId: string): Promise<boolean> {
     const trusted = await this.requireTrusted(taskId);
     const { stdout } = await this.local(trusted, ['rev-list', '--count', `${BASE_REF}..${THOR_REF}`]);
@@ -291,19 +291,19 @@ export class Workspaces {
     await this.remote(trusted, ['push', '--set-upstream', 'origin', `${branch}:${branch}`]);
   }
 
-  /** The diff Forseti reviews: Thor's imported work against the task's base. */
+  /** The diff Forseti reviews: Eitri's imported work against the task's base. */
   async reviewDiff(taskId: string): Promise<string> {
     const trusted = await this.requireTrusted(taskId);
     return (await this.local(trusted, ['diff', `${BASE_REF}...${THOR_REF}`])).stdout;
   }
 
-  /** The full commit SHA of Thor's imported work (refs/heimdall/thor) in the trusted clone: what Forseti reviews. */
+  /** The full commit SHA of Eitri's imported work (refs/heimdall/thor) in the trusted clone: what Forseti reviews. */
   async reviewedSha(taskId: string): Promise<string> {
     const trusted = await this.requireTrusted(taskId);
     return (await this.local(trusted, ['rev-parse', '--verify', `${THOR_REF}^{commit}`])).stdout.trim();
   }
 
-  /** A fresh worktree of Thor's imported work, unique per run, outside every other agent's reach. */
+  /** A fresh worktree of Eitri's imported work, unique per run, outside every other agent's reach. */
   async reviewWorktree(taskId: string): Promise<ReviewWorktree> {
     const trusted = await this.requireTrusted(taskId);
     const path = join(this.home, 'reviews', taskId, randomUUID());
@@ -341,7 +341,7 @@ export class Workspaces {
 
   /**
    * Fetch PR `n`'s head (`refs/pull/<n>/head`, which exists for fork PRs too) and its base branch into the
-   * repo's PR clone, a Heimdall-owned trusted clone of its own (not Saga's mirror, not a task's clone).
+   * repo's PR clone, a Heimdall-owned trusted clone of its own (not Mímir's mirror, not a task's clone).
    * The fetch carries the token. Returns the head's full SHA; the PR head is only ever kept under refs/heimdall/pr.
    */
   prFetch(repo: string, n: number, base: string): Promise<{ sha: string }> {

@@ -5,7 +5,7 @@ import type { BundleExporter } from '../../src/workspace/jail.ts';
 // HEIMDALL_TEST_NO_JAIL=1 forces the jail off, to show the tests that need no jail still run without it.
 const forcedOff = process.env.HEIMDALL_TEST_NO_JAIL === '1';
 
-/** Can this machine run bwrap with user namespaces? Heimdall's real import of Thor's work needs it. */
+/** Can this machine run bwrap with user namespaces? Heimdall's real import of Eitri's work needs it. */
 export const jailAvailable: boolean = !forcedOff && spawnSync('bwrap', ['--unshare-all', '--die-with-parent', '--ro-bind', '/', '/', 'true'], {
   stdio: 'ignore', timeout: 5000,
 }).status === 0;

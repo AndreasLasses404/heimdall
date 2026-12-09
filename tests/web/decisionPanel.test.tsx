@@ -25,7 +25,7 @@ describe('DecisionPanel', () => {
 
   it('hides the button runes from assistive tech', () => {
     render(<DecisionPanel onDecide={vi.fn()} />);
-    for (const name of ['Back to Saga', 'Send to Thor']) {
+    for (const name of ['Back to Mímir', 'Send to Eitri']) {
       const btn = screen.getByRole('button', { name });
       expect(btn.querySelector('[aria-hidden=true]')).toBeTruthy();
     }
@@ -35,7 +35,7 @@ describe('DecisionPanel', () => {
     const onDecide = vi.fn();
     render(<DecisionPanel onDecide={onDecide} />);
     fireEvent.change(screen.getByLabelText('Notes for the next run (optional)'), { target: { value: 'use the retry helper' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send to Thor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Eitri' }));
     expect(onDecide).toHaveBeenCalledWith('thor', 'use the retry helper');
   });
 
@@ -43,7 +43,7 @@ describe('DecisionPanel', () => {
     const onDecide = vi.fn();
     render(<DecisionPanel onDecide={onDecide} />);
     fireEvent.change(screen.getByLabelText('Notes for the next run (optional)'), { target: { value: 'split the API part out' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Saga' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Mímir' }));
     expect(onDecide).toHaveBeenCalledWith('saga', 'split the API part out');
   });
 
@@ -67,7 +67,7 @@ describe('DecisionPanel', () => {
   it('thor is disabled when canThor is false', () => {
     const onDecide = vi.fn();
     render(<DecisionPanel onDecide={onDecide} canThor={false} />);
-    const thor = screen.getByRole('button', { name: 'Send to Thor' }) as HTMLButtonElement;
+    const thor = screen.getByRole('button', { name: 'Send to Eitri' }) as HTMLButtonElement;
     expect(thor.disabled).toBe(true);
     fireEvent.click(thor);
     expect(onDecide).not.toHaveBeenCalled();

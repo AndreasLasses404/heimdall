@@ -1,6 +1,6 @@
 import type { SagaReply } from './types.ts';
 
-/** What to show first for a Saga reply: her summary, else the first paragraph of her findings. Pure; used by server and web. */
+/** What to show first for a Mímir reply: his summary, else the first paragraph of his findings. Pure; used by server and web. */
 export function sagaSummary(reply: Pick<SagaReply, 'findings' | 'summary'>): string {
   const summary = reply.summary?.trim();
   if (summary) return summary;

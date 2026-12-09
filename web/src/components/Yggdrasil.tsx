@@ -7,10 +7,10 @@ import { MAX_FIX_ROUNDS } from '../../../src/tasks/types.ts';
 
 /** Per main node: its rune, who is at work, the colour tone it lights in, and the tree's sub-label. */
 const NODE_INFO: Record<LifecycleStep, { rune: string; who: string; tone: string; sub: string }> = {
-  refining: { rune: 'ᚨ', who: 'Saga', tone: 'saga', sub: 'Saga refines' },
+  refining: { rune: 'ᚨ', who: 'Mímir', tone: 'saga', sub: 'Mímir refines' },
   refinement_review: { rune: 'ᚷ', who: 'You', tone: 'needs', sub: 'your turn' },
-  queued: { rune: 'ᛁ', who: 'waits for Thor', tone: 'queued', sub: 'waits for Thor' },
-  building: { rune: 'ᚦ', who: 'Thor', tone: 'thor', sub: 'Thor writes the code' },
+  queued: { rune: 'ᛁ', who: 'waits for Eitri', tone: 'queued', sub: 'waits for Eitri' },
+  building: { rune: 'ᚲ', who: 'Eitri', tone: 'thor', sub: 'Eitri writes the code' },
   reviewing: { rune: 'ᛏ', who: 'PR + Forseti', tone: 'forseti', sub: 'PR + Forseti' },
   approved: { rune: 'ᛉ', who: 'You · merge', tone: 'success', sub: 'awaits your merge' },
   merged: { rune: 'ᛞ', who: 'crown', tone: 'success', sub: 'the crown' },
@@ -67,7 +67,7 @@ function FoldedTrack({ lc }: { lc: Lifecycle }) {
   );
 }
 
-/** Where each main node sits in the whole tree: the crown at the top, Saga at the roots. */
+/** Where each main node sits in the whole tree: the crown at the top, Mímir at the roots. */
 const treeY = (i: number, count: number) => 10 + 80 * (count - 1 - i);
 const TREE_BOTTOM = 516;
 
@@ -101,8 +101,8 @@ function WholeTree({ lc }: { lc: Lifecycle }) {
       <div className={gold(awaiting)} aria-hidden="true" style={box(749, 232, 2, 284)} />
       <div className={gold(awaiting)} aria-hidden="true" style={box(500, 355, 250, 2)} />
       <div className={gold(awaiting)} aria-hidden="true" style={box(500, 515, 250, 2)} />
-      <div className={cx('ygg-return', awaiting && 'ygg-return-gold')} style={box(540, 330, 200)}>you send it to Thor</div>
-      <div className={cx('ygg-return', awaiting && 'ygg-return-gold')} style={box(540, 490, 200)}>you send it back to Saga</div>
+      <div className={cx('ygg-return', awaiting && 'ygg-return-gold')} style={box(540, 330, 200)}>you send it to Eitri</div>
+      <div className={cx('ygg-return', awaiting && 'ygg-return-gold')} style={box(540, 490, 200)}>you send it back to Mímir</div>
       <div className={cx('ygg-branch', awaiting && 'ygg-return-gold')} style={box(520, 170, 120)}>2 fixes · re_refine</div>
       {lc.nodes.map((n, i) => {
         const here = n.status === 'current';

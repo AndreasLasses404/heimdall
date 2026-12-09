@@ -71,17 +71,17 @@ describe('UrdsWell', () => {
     expect(Array.from(row.children)).toEqual(sections);
     expect(within(sections[0]!).getByText('Reorder by drag or Alt+↑/↓')).toBeTruthy();
     expect(within(sections[2]!).getByText('Discarded: 2 · Closed: 1')).toBeTruthy();
-    for (const c of ['Backlog', 'Saga', 'Queued', 'Thor', 'Forseti', 'Awaiting your merge', 'Done']) {
+    for (const c of ['Backlog', 'Mímir', 'Queued', 'Eitri', 'Forseti', 'Awaiting your merge', 'Done']) {
       expect(screen.getByRole('heading', { name: c })).toBeTruthy();
     }
-    const thor = screen.getByRole('region', { name: 'Thor' });
+    const thor = screen.getByRole('region', { name: 'Eitri' });
     expect(within(thor).getByText('Task t1')).toBeTruthy();
   });
 
   it('shows each Verdandi column with its rune and the number of cards in it', async () => {
     render(<UrdsWell />);
     await screen.findByText('Alpha');
-    const expected = [['Saga', 'ᚨ', '1'], ['Queued', 'ᛁ', '0'], ['Thor', 'ᚦ', '1'], ['Forseti', 'ᛏ', '0'], ['Awaiting your merge', 'ᛉ', '0']] as const;
+    const expected = [['Mímir', 'ᚨ', '1'], ['Queued', 'ᛁ', '0'], ['Eitri', 'ᚲ', '1'], ['Forseti', 'ᛏ', '0'], ['Awaiting your merge', 'ᛉ', '0']] as const;
     for (const [name, rune, count] of expected) {
       const column = within(screen.getByRole('region', { name }));
       expect(column.getByText(rune).getAttribute('aria-hidden')).toBe('true');
@@ -116,7 +116,7 @@ describe('UrdsWell', () => {
     expect(alpha.queryByText('from CLI')).toBeNull();
     expect(within(skuldCard('Beta')).getByText('from CLI')).toBeTruthy();
     expect(alpha.getByText('ᚨ').getAttribute('aria-hidden')).toBe('true');
-    for (const name of ['Send to Saga', 'Edit', 'Delete']) expect(alpha.getByRole('button', { name })).toBeTruthy();
+    for (const name of ['Send to Mímir', 'Edit', 'Delete']) expect(alpha.getByRole('button', { name })).toBeTruthy();
   });
 
   it("starts with a header: rune, h1, subtitle, the repo filter, then Add card", async () => {
@@ -299,10 +299,10 @@ describe('UrdsWell', () => {
     await waitFor(() => expect(api.deleteCard).toHaveBeenCalledWith('B'));
   });
 
-  it('Send to Saga creates the task and opens its view', async () => {
+  it('Send to Mímir creates the task and opens its view', async () => {
     render(<UrdsWell />);
     await screen.findByText('Alpha');
-    fireEvent.click(within(skuldCard('Alpha')).getByRole('button', { name: 'Send to Saga' }));
+    fireEvent.click(within(skuldCard('Alpha')).getByRole('button', { name: 'Send to Mímir' }));
     await waitFor(() => expect(api.createTask).toHaveBeenCalledWith({ cardId: 'A' }));
     await waitFor(() => expect(location.hash).toBe('#/task/task-9'));
   });
@@ -512,21 +512,21 @@ describe('UrdsWell', () => {
       await screen.findByText('Alpha');
       const dataTransfer = dt();
       fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
-      expect(over('Saga')).toBe(false);
-      fireEvent.dragOver(column('Saga'), { dataTransfer });
-      expect(over('Saga')).toBe(true);
-      expect(column('Saga').classList.contains('drop-ok')).toBe(true);
-      fireEvent.dragOver(column('Thor'), { dataTransfer });
-      expect(over('Thor')).toBe(false);
-      fireEvent.dragLeave(column('Saga'), { relatedTarget: document.body });
-      expect(over('Saga')).toBe(false);
-      fireEvent.dragOver(column('Saga'), { dataTransfer });
+      expect(over('Mímir')).toBe(false);
+      fireEvent.dragOver(column('Mímir'), { dataTransfer });
+      expect(over('Mímir')).toBe(true);
+      expect(column('Mímir').classList.contains('drop-ok')).toBe(true);
+      fireEvent.dragOver(column('Eitri'), { dataTransfer });
+      expect(over('Eitri')).toBe(false);
+      fireEvent.dragLeave(column('Mímir'), { relatedTarget: document.body });
+      expect(over('Mímir')).toBe(false);
+      fireEvent.dragOver(column('Mímir'), { dataTransfer });
       fireEvent.dragEnd(skuldCard('Alpha'));
-      expect(over('Saga')).toBe(false);
+      expect(over('Mímir')).toBe(false);
       fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer });
-      fireEvent.dragOver(column('Saga'), { dataTransfer });
-      fireEvent.drop(column('Saga'), { dataTransfer });
-      expect(over('Saga')).toBe(false);
+      fireEvent.dragOver(column('Mímir'), { dataTransfer });
+      fireEvent.drop(column('Mímir'), { dataTransfer });
+      expect(over('Mímir')).toBe(false);
     });
   });
 
@@ -558,20 +558,20 @@ describe('UrdsWell', () => {
       render(<UrdsWell />);
       await screen.findByText('Alpha');
       fireEvent.dragStart(skuldCard('Alpha'), { dataTransfer: dt() });
-      expect(column('Saga').classList.contains('drop-ok')).toBe(true);
-      expect(column('Thor').classList.contains('drop-ok')).toBe(false);
+      expect(column('Mímir').classList.contains('drop-ok')).toBe(true);
+      expect(column('Eitri').classList.contains('drop-ok')).toBe(false);
       fireEvent.dragEnd(skuldCard('Alpha'));
-      expect(column('Saga').classList.contains('drop-ok')).toBe(false);
+      expect(column('Mímir').classList.contains('drop-ok')).toBe(false);
     });
 
-    it('a backlog card dropped on Saga is sent only after you confirm, and the board stays open', async () => {
+    it('a backlog card dropped on Mímir is sent only after you confirm, and the board stays open', async () => {
       location.hash = '#/well';
       render(<UrdsWell />);
       await screen.findByText('Alpha');
-      drag(skuldCard('Alpha'), column('Saga'));
-      expect(within(confirmBox()).getByText('Send “Alpha” to Saga? This starts a Saga run on your Pro usage.')).toBeTruthy();
+      drag(skuldCard('Alpha'), column('Mímir'));
+      expect(within(confirmBox()).getByText('Send “Alpha” to Mímir? This starts a Mímir run on your Pro usage.')).toBeTruthy();
       expect(api.createTask).not.toHaveBeenCalled();
-      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Start Saga' }));
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Start Mímir' }));
       await waitFor(() => expect(api.createTask).toHaveBeenCalledWith({ cardId: 'A' }));
       await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
       expect(location.hash).toBe('#/well');
@@ -581,7 +581,7 @@ describe('UrdsWell', () => {
     it('Cancel starts nothing', async () => {
       render(<UrdsWell />);
       await screen.findByText('Alpha');
-      drag(skuldCard('Alpha'), column('Saga'));
+      drag(skuldCard('Alpha'), column('Mímir'));
       fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(api.createTask).not.toHaveBeenCalled();
@@ -590,28 +590,28 @@ describe('UrdsWell', () => {
     it('a drop on a column that does not take the card does nothing', async () => {
       render(<UrdsWell />);
       await screen.findByText('Alpha');
-      drag(skuldCard('Alpha'), column('Thor'));
+      drag(skuldCard('Alpha'), column('Eitri'));
       drag(taskCard('t2'), column('Forseti'));
       expect(screen.queryByRole('alertdialog')).toBeNull();
     });
 
-    it("Saga's proposal dropped on Thor is handed off after you confirm", async () => {
+    it("Mímir's proposal dropped on Eitri is handed off after you confirm", async () => {
       api.handoff.mockResolvedValue({ id: 't2' });
       render(<UrdsWell />);
       await screen.findByText('Alpha');
-      drag(taskCard('t2'), column('Thor'));
-      expect(within(confirmBox()).getByText('Hand “Task t2” to Thor? This queues a Thor run on your Pro usage.')).toBeTruthy();
-      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Hand to Thor' }));
+      drag(taskCard('t2'), column('Eitri'));
+      expect(within(confirmBox()).getByText('Hand “Task t2” to Eitri? This queues an Eitri run on your Pro usage.')).toBeTruthy();
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Hand to Eitri' }));
       await waitFor(() => expect(api.handoff).toHaveBeenCalledWith('t2'));
     });
 
-    it('a task waiting for you dropped on Saga goes back to Saga; a failure shows the error', async () => {
+    it('a task waiting for you dropped on Mímir goes back to Mímir; a failure shows the error', async () => {
       api.board.mockResolvedValue(board({ verdandi: { items: [item('d1', 'forseti', { state: 'awaiting_decision', needsYou: true, hasRefined: true })] } }));
       api.decide.mockRejectedValue(new Error('409 not now'));
       render(<UrdsWell />);
       await screen.findByText('Task d1');
-      drag(taskCard('d1'), column('Saga'));
-      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Send back to Saga' }));
+      drag(taskCard('d1'), column('Mímir'));
+      fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Send back to Mímir' }));
       await waitFor(() => expect(api.decide).toHaveBeenCalledWith('d1', 'saga'));
       expect(await screen.findByText('409 not now')).toBeTruthy();
     });
@@ -626,10 +626,10 @@ describe('UrdsWell', () => {
       render(<UrdsWell />);
       await screen.findByText('Alpha');
       const cases: Array<[() => void, string, string, string, string]> = [
-        [() => drag(skuldCard('Alpha'), column('Saga')), 'Send to Saga?', 'Start Saga', 'ᚨ', 'Send “Alpha” to Saga? This starts a Saga run on your Pro usage.'],
-        [() => drag(taskCard('h1'), column('Thor')), 'Hand to Thor?', 'Hand to Thor', 'ᚦ', 'Hand “Task h1” to Thor? This queues a Thor run on your Pro usage.'],
-        [() => drag(taskCard('d1'), column('Saga')), 'Send back to Saga?', 'Send back to Saga', 'ᚨ', 'Send “Task d1” back to Saga? This starts a Saga run on your Pro usage.'],
-        [() => drag(taskCard('d1'), column('Thor')), 'Send to Thor?', 'Send to Thor', 'ᚦ', 'Send “Task d1” to Thor? This queues a Thor run on your Pro usage.'],
+        [() => drag(skuldCard('Alpha'), column('Mímir')), 'Send to Mímir?', 'Start Mímir', 'ᚨ', 'Send “Alpha” to Mímir? This starts a Mímir run on your Pro usage.'],
+        [() => drag(taskCard('h1'), column('Eitri')), 'Hand to Eitri?', 'Hand to Eitri', 'ᚲ', 'Hand “Task h1” to Eitri? This queues an Eitri run on your Pro usage.'],
+        [() => drag(taskCard('d1'), column('Mímir')), 'Send back to Mímir?', 'Send back to Mímir', 'ᚨ', 'Send “Task d1” back to Mímir? This starts a Mímir run on your Pro usage.'],
+        [() => drag(taskCard('d1'), column('Eitri')), 'Send to Eitri?', 'Send to Eitri', 'ᚲ', 'Send “Task d1” to Eitri? This queues an Eitri run on your Pro usage.'],
       ];
       for (const [go, title, cta, rune, body] of cases) {
         go();
@@ -651,9 +651,9 @@ describe('UrdsWell', () => {
     it('the confirm focuses its primary button, closes on Escape without calling the API, and keeps Tab inside', async () => {
       render(<UrdsWell />);
       await screen.findByText('Alpha');
-      drag(skuldCard('Alpha'), column('Saga'));
+      drag(skuldCard('Alpha'), column('Mímir'));
       const box = within(confirmBox());
-      const primary = box.getByRole('button', { name: 'Start Saga' });
+      const primary = box.getByRole('button', { name: 'Start Mímir' });
       const cancel = box.getByRole('button', { name: 'Cancel' });
       expect(document.activeElement).toBe(primary);
       // Cancel comes first, the primary button last: Tab from the last wraps to the first.
@@ -672,10 +672,10 @@ describe('UrdsWell', () => {
       render(<UrdsWell />);
       await screen.findByText('Alpha');
       fireEvent.keyDown(skuldCard('Alpha'), { key: 'ArrowRight', altKey: true });
-      expect(within(confirmBox()).getByText(/Send “Alpha” to Saga\?/)).toBeTruthy();
+      expect(within(confirmBox()).getByText(/Send “Alpha” to Mímir\?/)).toBeTruthy();
       fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Cancel' }));
       fireEvent.keyDown(taskCard('d1'), { key: 'ArrowLeft', altKey: true });
-      expect(within(confirmBox()).getByText(/Send “Task d1” to Thor\?/)).toBeTruthy();
+      expect(within(confirmBox()).getByText(/Send “Task d1” to Eitri\?/)).toBeTruthy();
     });
   });
 

@@ -23,7 +23,7 @@ describe('buildBoardItem', () => {
     });
   });
 
-  it('says whether Saga proposed a refined task, and carries the queue position', () => {
+  it('says whether Mímir proposed a refined task, and carries the queue position', () => {
     expect(buildBoardItem(mk('t', 'refinement_review', { refined }), undefined, 0).hasRefined).toBe(true);
     expect(buildBoardItem(mk('t', 'queued', { refined, queuePosition: 3 }), undefined, 0)).toMatchObject({ queuePosition: 3 });
     expect(buildBoardItem(mk('t', 'building'), undefined, 0)).not.toHaveProperty('queuePosition');

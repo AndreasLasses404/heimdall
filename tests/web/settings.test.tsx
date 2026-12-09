@@ -119,11 +119,11 @@ describe('Settings', () => {
 
     it('groups each agent under its name and job, with titled fields in one compact row and no descriptions', async () => {
       render(<Settings />);
-      const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
+      const thor = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
       for (const title of ['Model', 'Effort', 'Max turns']) expect(help(within(thor).getByLabelText(title)), title).toBe('');
       expect((within(thor).getByLabelText('Max turns') as HTMLInputElement).value).toBe('200');
       expect(thor.querySelector('.agent-fields')?.children).toHaveLength(3);
-      expect(screen.getByRole('group', { name: 'Saga — Refines tasks' })).toBeTruthy();
+      expect(screen.getByRole('group', { name: 'Mímir — Refines tasks' })).toBeTruthy();
       expect(screen.getByRole('group', { name: 'Forseti — Reviews PRs' })).toBeTruthy();
     });
 
@@ -131,13 +131,13 @@ describe('Settings', () => {
       api.settings.mockResolvedValue({ ...cfg, agents: { ...cfg.agents, thor: { ...cfg.agents.thor, model: 'claude-sonnet-5-5' } } });
       api.saveSettings.mockResolvedValue({ ...cfg, restartRequired: false });
       render(<Settings />);
-      const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
+      const thor = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
       const model = within(thor).getByLabelText('Model') as HTMLSelectElement;
       expect(model.tagName).toBe('SELECT');
       expect(model.value).toBe('claude-sonnet-5-5');
       expect([...model.options].map((o) => o.value)).toEqual(expect.arrayContaining(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']));
-      // Saga's configured model 'm' is unknown: it stays selectable so saving doesn't silently change it.
-      const saga = within(screen.getByRole('group', { name: 'Saga — Refines tasks' })).getByLabelText('Model') as HTMLSelectElement;
+      // Mímir's configured model 'm' is unknown: it stays selectable so saving doesn't silently change it.
+      const saga = within(screen.getByRole('group', { name: 'Mímir — Refines tasks' })).getByLabelText('Model') as HTMLSelectElement;
       expect(saga.value).toBe('m');
       fireEvent.change(model, { target: { value: 'claude-opus-5-5' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
@@ -148,7 +148,7 @@ describe('Settings', () => {
     it('still saves an edited agent setting', async () => {
       api.saveSettings.mockResolvedValue({ ...cfg, restartRequired: false });
       render(<Settings />);
-      const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
+      const thor = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
       fireEvent.change(within(thor).getByLabelText('Max turns'), { target: { value: '150' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
       await screen.findByText('Saved.');
@@ -168,9 +168,9 @@ describe('Settings', () => {
 
   it('shows each agent rune beside its name, hidden from assistive tech', async () => {
     render(<Settings />);
-    const thor = await screen.findByRole('group', { name: 'Thor — Writes the code' });
+    const thor = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
     const rune = thor.querySelector('.agent-rune')!;
-    expect(rune.textContent).toBe('ᚦ');
+    expect(rune.textContent).toBe('ᚲ');
     expect(rune.getAttribute('aria-hidden')).toBe('true');
   });
 

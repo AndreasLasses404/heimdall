@@ -2,7 +2,7 @@ import { api } from '../api.ts';
 import type { TaskWithSpend } from '../api.ts';
 import { taskLabel } from '../tasks.ts';
 
-/** The queued tasks in Thor's order, each movable up or down. `queue` must already be in queue order. */
+/** The queued tasks in Eitri's order, each movable up or down. `queue` must already be in queue order. */
 export function QueueList({ queue, onChanged, onError }: { queue: TaskWithSpend[]; onChanged: () => void; onError: (message: string) => void }) {
   const move = (i: number, d: number) => {
     const ids = queue.map((t) => t.id);

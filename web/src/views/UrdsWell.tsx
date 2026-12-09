@@ -13,18 +13,18 @@ import type { Column as BoardColumn } from '../../../src/well/types.ts';
 
 /** The Verdandi columns: id, title, rune and the tone (a styles.css .tone-* class) the rune is drawn in. */
 const VERDANDI_COLUMNS: Array<[BoardItem['column'], string, string, string]> = [
-  ['saga', 'Saga', 'ᚨ', 'tone-saga'], ['queued', 'Queued', 'ᛁ', 'tone-muted'], ['thor', 'Thor', 'ᚦ', 'tone-thor'],
+  ['saga', 'Mímir', 'ᚨ', 'tone-saga'], ['queued', 'Queued', 'ᛁ', 'tone-muted'], ['thor', 'Eitri', 'ᚲ', 'tone-thor'],
   ['forseti', 'Forseti', 'ᛏ', 'tone-forseti'], ['awaiting_merge', 'Awaiting your merge', 'ᛉ', 'tone-success'],
 ];
 
 /** What the confirm modal says for each move: the title, the rune, and the primary button. The body is moveConfirm(). */
 function moveCopy(m: Move): { rune: string; tone: string; title: string; cta: string } {
   switch (m.action) {
-    case 'send_to_saga': return { rune: 'ᚨ', tone: 'tone-saga', title: 'Send to Saga?', cta: 'Start Saga' };
-    case 'handoff': return { rune: 'ᚦ', tone: 'tone-thor', title: 'Hand to Thor?', cta: 'Hand to Thor' };
+    case 'send_to_saga': return { rune: 'ᚨ', tone: 'tone-saga', title: 'Send to Mímir?', cta: 'Start Mímir' };
+    case 'handoff': return { rune: 'ᚲ', tone: 'tone-thor', title: 'Hand to Eitri?', cta: 'Hand to Eitri' };
     case 'decision': return m.choice === 'saga'
-      ? { rune: 'ᚨ', tone: 'tone-saga', title: 'Send back to Saga?', cta: 'Send back to Saga' }
-      : { rune: 'ᚦ', tone: 'tone-thor', title: 'Send to Thor?', cta: 'Send to Thor' };
+      ? { rune: 'ᚨ', tone: 'tone-saga', title: 'Send back to Mímir?', cta: 'Send back to Mímir' }
+      : { rune: 'ᚲ', tone: 'tone-thor', title: 'Send to Eitri?', cta: 'Send to Eitri' };
   }
 }
 
