@@ -83,7 +83,7 @@ heimdall well list --repo <backend>      # when there is one
 
 Drop any change that an open card on that repo already covers.
 
-`heimdall well list` prints nothing for a repo Heimdall doesn't manage, so an empty list doesn't prove the repo is valid. An unknown repo only shows up when step 6 fails.
+`heimdall well list --repo` exits 2 for a repo the GitHub token can't reach, so an empty list means there are no open cards for that repo.
 
 ### 5. Show the proposed cards
 
