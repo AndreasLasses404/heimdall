@@ -29,6 +29,26 @@ export type Finding = {
 };
 export type Verdict = { verdict: 'approve' | 'fix' | 're_refine'; summary: string; findings: Finding[] };
 
+/** A check on a commit that did not pass: a check run (conclusion) or a commit status (state), as GitHub reports it. */
+export type FailingCheck = {
+  name: string;
+  /** The check run's conclusion (failure, timed_out, cancelled, action_required) or the commit status's state (failure, error). */
+  conclusion: string;
+  detailsUrl?: string;
+  /** The check run's output title / summary, or the status's description. Never the CI job log. */
+  title?: string;
+  summary?: string;
+};
+
+/** What the owner sent an approved PR back to Eitri to fix: kept on the task until Eitri is dispatched. */
+export type FixContext = {
+  /** The branch the PR merges into: Eitri merges `origin/<base>` into his branch. */
+  base: string;
+  /** `dirty`: the PR conflicts with the base; `behind`: it is behind it. Absent when only checks are failing. */
+  branchState?: 'dirty' | 'behind';
+  failingChecks: FailingCheck[];
+};
+
 export type ConversationEntry =
   | { role: 'owner'; text: string; ts: string }
   | { role: 'saga'; reply: SagaReply; ts: string };
@@ -44,6 +64,7 @@ export type Task = {
   queuePosition?: number;
   decisionReason?: DecisionReason; decisionDetail?: string;
   ownerNotes?: string;                    // owner notes for the next Eitri run
+  fixContext?: FixContext;                // the merge problems Eitri's next run must fix; cleared when he is dispatched
   pausedFrom?: 'refining' | 'building' | 'reviewing';
   pausedPrompt?: string;                  // prompt of a run the usage limit stopped before it started
   resumeAt?: string;                      // when a paused task is resent (ISO); unset means at once
@@ -58,6 +79,8 @@ export type TaskEvent =
   | { type: 'saga_replied'; reply: SagaReply; sessionId: string }
   | { type: 'handoff' }
   | { type: 'thor_dispatched' }
+  // The owner sends an approved PR back to Eitri to fix its merge conflicts, being behind its base, or failing checks.
+  | { type: 'owner_fix_merge'; fix?: FixContext }
   | { type: 'thor_finished'; report: ThorReport; sessionId: string }
   | { type: 'pr_ready'; prNumber: number }
   | { type: 'forseti_verdict'; verdict: Verdict; sessionId: string }
@@ -81,6 +104,7 @@ export type Effect =
   | { kind: 'run_saga'; prompt: string }
   | { kind: 'record_handoff' }              // create issue or post comment (+PR note if prNumber)
   | { kind: 'enqueue'; front: boolean }
+  | { kind: 'refresh_base' }                // move the task's base to the current origin/<base> and rebuild Eitri's workspace
   | { kind: 'run_thor'; prompt: string }
   | { kind: 'push_and_open_pr' }
   | { kind: 'run_forseti' }

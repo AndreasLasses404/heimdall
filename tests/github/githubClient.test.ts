@@ -18,10 +18,13 @@ function setup(handler: (req: Req) => Reply) {
     requests.push(req);
     const r = handler(req);
     const status = r.status ?? 200;
-    return new Response(status === 204 ? null : JSON.stringify(r.json ?? {}), {
+    const res = new Response(status === 204 ? null : JSON.stringify(r.json ?? {}), {
       status,
       headers: { 'content-type': 'application/json', ...r.headers },
     });
+    // A real response knows its URL; Octokit's paginator reads it when it flattens a list response.
+    Object.defineProperty(res, 'url', { value: req.url });
+    return res;
   }) as typeof fetch;
   return { requests, client: createGitHubClient('tok123', { fetch: fakeFetch }) };
 }
@@ -142,6 +145,77 @@ describe('githubClient', () => {
   it('prState reports merged', async () => {
     const { client } = setup(() => ({ json: { state: 'closed', merged: true } }));
     expect(await client.prState('o/r', 4)).toEqual({ state: 'closed', merged: true });
+  });
+
+  describe('listFailingChecks', () => {
+    const sha = 'a'.repeat(40);
+    const run = (name: string, conclusion: string | null, extra: Record<string, unknown> = {}) => ({
+      id: 1, name, status: conclusion ? 'completed' : 'in_progress', conclusion, details_url: `https://ci.example/${name}`,
+      html_url: `https://github.com/o/r/runs/${name}`, output: { title: null, summary: null }, ...extra,
+    });
+    const status = (context: string, state: string, extra: Record<string, unknown> = {}) => ({
+      context, state, target_url: `https://status.example/${context}`, description: `${context} ${state}`, ...extra,
+    });
+
+    it('combines failing check runs and failing commit statuses, and drops everything that is not a failure', async () => {
+      const { client, requests } = setup((req) => path(req).endsWith('/check-runs')
+        ? { json: { total_count: 8, check_runs: [
+          run('build', 'failure', { output: { title: 'Build failed', summary: '2 errors' } }),
+          run('slow', 'timed_out'), run('stopped', 'cancelled'), run('manual', 'action_required'),
+          run('lint', 'success'), run('docs', 'neutral'), run('opt', 'skipped'), run('running', null),
+        ] } }
+        : { json: { state: 'failure', sha, total_count: 4, url: 'u', statuses: [
+          status('ci/legacy', 'failure'), status('ci/broken', 'error', { target_url: null, description: null }),
+          status('ci/ok', 'success'), status('ci/wait', 'pending'),
+        ] } });
+      const failing = await client.listFailingChecks('o/r', sha);
+      expect(failing).toEqual([
+        { name: 'build', conclusion: 'failure', detailsUrl: 'https://ci.example/build', title: 'Build failed', summary: '2 errors' },
+        { name: 'slow', conclusion: 'timed_out', detailsUrl: 'https://ci.example/slow' },
+        { name: 'stopped', conclusion: 'cancelled', detailsUrl: 'https://ci.example/stopped' },
+        { name: 'manual', conclusion: 'action_required', detailsUrl: 'https://ci.example/manual' },
+        { name: 'ci/legacy', conclusion: 'failure', detailsUrl: 'https://status.example/ci/legacy', summary: 'ci/legacy failure' },
+        { name: 'ci/broken', conclusion: 'error' },
+      ]);
+      expect(requests.every((r) => r.method === 'GET')).toBe(true);
+      expect(requests.map(path)).toEqual([`/repos/o/r/commits/${sha}/check-runs`, `/repos/o/r/commits/${sha}/status`]);
+    });
+
+    it('falls back to the check run page when it has no details URL, and is empty when everything passes', async () => {
+      const { client } = setup((req) => path(req).endsWith('/check-runs')
+        ? { json: { total_count: 1, check_runs: [run('build', 'failure', { details_url: null })] } }
+        : { json: { state: 'success', sha, total_count: 0, url: 'u', statuses: [] } });
+      expect(await client.listFailingChecks('o/r', sha)).toEqual([{ name: 'build', conclusion: 'failure', detailsUrl: 'https://github.com/o/r/runs/build' }]);
+      const clean = setup((req) => path(req).endsWith('/check-runs')
+        ? { json: { total_count: 0, check_runs: [] } }
+        : { json: { state: 'success', sha, total_count: 0, url: 'u', statuses: [] } });
+      expect(await clean.client.listFailingChecks('o/r', sha)).toEqual([]);
+    });
+
+    it('follows pagination of check runs and of statuses', async () => {
+      const { client, requests } = setup((req) => {
+        const page = new URL(req.url).searchParams.get('page');
+        if (path(req).endsWith('/check-runs') || req.url.includes('check-runs')) {
+          if (page === '2') return { json: { total_count: 2, check_runs: [run('second', 'failure')] } };
+          return {
+            json: { total_count: 2, check_runs: [run('first', 'failure')] },
+            headers: { link: '<https://api.github.com/repositories/1/commits/x/check-runs?per_page=100&page=2>; rel="next"' },
+          };
+        }
+        if (page === '2') return { json: { state: 'failure', sha, total_count: 2, url: 'u', statuses: [status('s2', 'error')] } };
+        return {
+          json: { state: 'failure', sha, total_count: 2, url: 'u', statuses: [status('s1', 'failure')] },
+          headers: { link: '<https://api.github.com/repositories/1/commits/x/status?per_page=100&page=2>; rel="next"' },
+        };
+      });
+      expect((await client.listFailingChecks('o/r', sha)).map((c) => c.name)).toEqual(['first', 'second', 's1', 's2']);
+      expect(requests).toHaveLength(4);
+    });
+
+    it('surfaces GitHub errors (a token without Checks access) with their status', async () => {
+      const { client } = setup(() => ({ status: 403, json: { message: 'Resource not accessible by personal access token' } }));
+      await expect(client.listFailingChecks('o/r', sha)).rejects.toMatchObject({ status: 403 });
+    });
   });
 
   describe('merging', () => {

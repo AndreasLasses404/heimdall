@@ -63,6 +63,7 @@ export const api = {
     call<Task>('POST', `/api/tasks/${enc(id)}/decision`, { choice, notes }),
   mergePreview: (id: string) => call<MergePreview>('GET', `/api/tasks/${enc(id)}/merge`),
   merge: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/merge`, {}),
+  fixMerge: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/fix-merge`, {}),
   stop: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/stop`, {}),
   queue: () => call<Task[]>('GET', '/api/queue'),
   reorder: (taskIds: string[]) => call<Task[]>('POST', '/api/queue/reorder', { taskIds }),

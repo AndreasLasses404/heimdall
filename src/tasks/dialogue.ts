@@ -122,6 +122,23 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
       case 'owner_decision':
         entries.push(decisionEntry(ts, p));
         break;
+      case 'owner_fix_merge': {
+        const fix = asPayload(p?.fix);
+        const items: string[] = [];
+        if (fix?.branchState === 'dirty' || fix?.branchState === 'behind') {
+          items.push(fix.branchState === 'dirty' ? 'The branch conflicts with its base' : 'The branch is behind its base');
+        }
+        if (Array.isArray(fix?.failingChecks)) {
+          for (const c of fix.failingChecks as Array<{ name?: unknown; conclusion?: unknown }>) {
+            if (typeof c?.name === 'string') items.push(`Failing check: ${c.name}${typeof c.conclusion === 'string' ? ` (${c.conclusion})` : ''}`);
+          }
+        }
+        entries.push({
+          ts, from: 'owner', to: 'thor', kind: t.event, title: 'Sent back to Eitri to fix the PR',
+          ...(items.length ? { items } : {}),
+        });
+        break;
+      }
       case 'run_failed':
         entries.push({ ts, from: 'heimdall', kind: t.event, title: 'Run failed', body: typeof p?.error === 'string' ? p.error : undefined, tone: 'bad' });
         break;

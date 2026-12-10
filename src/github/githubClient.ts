@@ -1,5 +1,5 @@
 import { Octokit } from '@octokit/rest';
-import type { MergeMethod } from '../tasks/types.ts';
+import type { FailingCheck, MergeMethod } from '../tasks/types.ts';
 
 export type Issue = { number: number; title: string; body: string; url: string; labels: string[] };
 export type PrState = { state: 'open' | 'closed'; merged: boolean };
@@ -16,8 +16,12 @@ export type OpenPr = {
   /** The head lives in a different repo than the base (a fork PR). */
   isFork: boolean;
 };
-export type { MergeMethod };
+export type { MergeMethod, FailingCheck };
 export const MERGE_METHODS: readonly MergeMethod[] = ['squash', 'merge', 'rebase']; // in order of preference
+/** Check-run conclusions that count as a failure (success, neutral, skipped, stale and unfinished runs do not). */
+export const FAILING_CHECK_CONCLUSIONS: readonly string[] = ['failure', 'timed_out', 'cancelled', 'action_required'];
+/** Commit-status states that count as a failure (pending and success do not). */
+export const FAILING_STATUS_STATES: readonly string[] = ['failure', 'error'];
 
 export interface GitHubClient {
   listRepos(): Promise<string[]>;
@@ -39,6 +43,11 @@ export interface GitHubClient {
   allowedMergeMethods(repo: string): Promise<MergeMethod[]>;
   /** PUT /pulls/{n}/merge. GitHub refuses (409) when the PR head is no longer `sha`. Returns the merge commit's SHA. */
   mergePullRequest(repo: string, pr: number, args: { method: MergeMethod; sha: string }): Promise<{ sha: string }>;
+  /**
+   * The checks on commit `sha` that failed: check runs (conclusion failure, timed_out, cancelled, action_required) and
+   * commit statuses (state failure, error). Read-only; needs the token's Checks and Commit statuses read access.
+   */
+  listFailingChecks(repo: string, sha: string): Promise<FailingCheck[]>;
   closePr(repo: string, pr: number): Promise<void>;
   deleteBranch(repo: string, branch: string): Promise<void>;
 }
@@ -166,6 +175,35 @@ export function createGitHubClient(token: string, opts: { fetch?: typeof fetch }
     async mergePullRequest(repo, pr, args) {
       const { data } = await octokit.rest.pulls.merge({ ...split(repo), pull_number: pr, merge_method: args.method, sha: args.sha });
       return { sha: data.sha };
+    },
+    async listFailingChecks(repo, sha) {
+      const r = split(repo);
+      const failing: FailingCheck[] = [];
+      const runs = await octokit.paginate(octokit.rest.checks.listForRef, { ...r, ref: sha, per_page: 100 });
+      for (const run of runs) {
+        if (!run.conclusion || !FAILING_CHECK_CONCLUSIONS.includes(run.conclusion)) continue;
+        failing.push({
+          name: run.name, conclusion: run.conclusion,
+          ...(run.details_url || run.html_url ? { detailsUrl: (run.details_url ?? run.html_url)! } : {}),
+          ...(run.output?.title ? { title: run.output.title } : {}),
+          ...(run.output?.summary ? { summary: run.output.summary } : {}),
+        });
+      }
+      // The combined status holds the latest status of every context; its statuses are paginated on their own.
+      for await (const page of octokit.paginate.iterator(octokit.rest.repos.getCombinedStatusForRef, { ...r, ref: sha, per_page: 100 })) {
+        // Octokit leaves this response un-flattened (it also carries the combined state), so read `statuses` off each page.
+        type Status = { context: string; state: string; target_url?: string | null; description?: string | null };
+        const data = page.data as unknown as Status[] | { statuses?: Status[] };
+        for (const s of Array.isArray(data) ? data : (data.statuses ?? [])) {
+          if (!FAILING_STATUS_STATES.includes(s.state)) continue;
+          failing.push({
+            name: s.context, conclusion: s.state,
+            ...(s.target_url ? { detailsUrl: s.target_url } : {}),
+            ...(s.description ? { summary: s.description } : {}),
+          });
+        }
+      }
+      return failing;
     },
     async closePr(repo, pr) {
       await octokit.rest.pulls.update({ ...split(repo), pull_number: pr, state: 'closed' });

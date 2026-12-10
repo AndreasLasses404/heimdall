@@ -1,5 +1,5 @@
 import { InvalidTransition, MAX_FIX_ROUNDS } from './types.ts';
-import type { Effect, RefinedTask, Task, TaskEvent, TaskState, TransitionResult, Verdict } from './types.ts';
+import type { Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, TransitionResult, Verdict } from './types.ts';
 
 const CONTINUE_PROMPT = 'Continue where you left off.';
 const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
@@ -30,6 +30,31 @@ export function renderFindings(v: Verdict): string {
     lines.push(`- **${f.severity}**${loc}: ${f.explanation}${f.suggestion ? `\n  Suggestion: ${f.suggestion}` : ''}`);
   }
   return lines.join('\n');
+}
+
+/** The section of Eitri's prompt that says what the owner wants fixed on the PR. */
+export function renderFixContext(fix: FixContext): string {
+  const parts = ['## Fix the pull request so it can be merged\nThe owner sent this PR back because it cannot be merged as it is. Fix the problems below, keeping every acceptance criterion above met.'];
+  const remote = `origin/${fix.base}`;
+  if (fix.branchState) {
+    const state = fix.branchState === 'dirty' ? `conflicts with \`${remote}\`` : `is behind \`${remote}\``;
+    parts.push([
+      `### The branch ${state}`,
+      `Merge \`${remote}\` into your branch with a merge commit (\`git merge ${remote}\`). Do not rebase, do not force anything, and do not rewrite or reset the branch's history. Resolve every conflict so that the work and the changes from \`${fix.base}\` both stay correct, then run the tests. \`${remote}\` is already in your workspace: you have no network access and must not fetch.`,
+    ].join('\n'));
+  }
+  if (fix.failingChecks.length > 0) {
+    const lines = fix.failingChecks.map((c) => {
+      const detail = [c.title, c.summary].filter((x): x is string => Boolean(x?.trim())).join(': ');
+      return `- **${c.name}** (${c.conclusion})${detail ? `: ${detail}` : ''}${c.detailsUrl ? ` (details: ${c.detailsUrl})` : ''}`;
+    });
+    parts.push([
+      '### Failing checks',
+      ...lines,
+      "Find the cause of each failing check and fix it in the code. You cannot open the links (no network access) and CI logs are not provided: reproduce the failure locally, for example by running the project's tests, linters or build.",
+    ].join('\n'));
+  }
+  return parts.join('\n\n');
 }
 
 function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<T, K> {
@@ -83,9 +108,18 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (task.handoffCount > 1) {
         parts.push('This task was revised after an earlier attempt. Update the existing branch rather than starting over.');
       }
+      if (task.fixContext) parts.push(renderFixContext(task.fixContext));
       if (task.ownerNotes) parts.push(`## Notes from the owner\n${task.ownerNotes}`);
-      const { ownerNotes: _drop, ...rest } = task;
+      const { ownerNotes: _drop, fixContext: _fix, ...rest } = task;
       return { task: { ...rest, state: 'building', queuePosition: undefined, updatedAt: now() }, effects: [{ kind: 'run_thor', prompt: parts.join('\n\n') }] };
+    }
+
+    // Approved means Forseti accepted the work, so a PR sent back to be fixed starts a fresh round (not counted against MAX_FIX_ROUNDS).
+    case 'owner_fix_merge': {
+      if (s !== 'approved') return bad();
+      const changes: Partial<Task> = { state: 'queued', fixRound: 0 };
+      if (event.fix) changes.fixContext = event.fix;
+      return to(changes, [{ kind: 'refresh_base' }, { kind: 'enqueue', front: true }]);
     }
 
     case 'thor_finished':
@@ -130,7 +164,9 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         if (event.notes) changes.ownerNotes = event.notes;
         // A handoff whose issue failed to record left no issue; record it now, or Eitri cannot run.
         const record: Effect[] = task.issueNumber === undefined ? [{ kind: 'record_handoff' }] : [];
-        return to(changes, [...record, { kind: 'enqueue', front: true }]);
+        // A fix whose base refresh failed is retried here: Eitri must still get the fresh base.
+        const refresh: Effect[] = task.fixContext ? [{ kind: 'refresh_base' }] : [];
+        return to(changes, [...record, ...refresh, { kind: 'enqueue', front: true }]);
       }
       const parts: string[] = [];
       if (task.lastVerdict) parts.push(renderFindings(task.lastVerdict));
