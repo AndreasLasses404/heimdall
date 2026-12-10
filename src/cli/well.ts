@@ -8,7 +8,7 @@ import { git } from '../workspace/git.ts';
 import { createGitHubClient } from '../github/githubClient.ts';
 import { RepoRegistry } from '../repos/repoRegistry.ts';
 import type { RepoLister } from '../repos/repoRegistry.ts';
-import { CardStore } from '../well/cardStore.ts';
+import { CardStore, checkRepoName } from '../well/cardStore.ts';
 import { parseTodo } from '../well/importTodo.ts';
 
 export type CliIo = {
@@ -76,7 +76,12 @@ async function add(args: string[], io: CliIo): Promise<number> {
 
 async function list(args: string[], io: CliIo): Promise<number> {
   const { values } = parseArgs({ args, strict: true, allowPositionals: false, options: { repo: { type: 'string' } } });
-  const { cards } = open(loadConfig(io.env), io);
+  const { cards, repos } = open(loadConfig(io.env), io);
+  if (values.repo !== undefined) {
+    checkRepoName(values.repo); // a malformed name is rejected without asking GitHub
+    await knowRepo(repos, values.repo);
+    cards.checkRepo(values.repo); // so an empty list never means "unknown repo"
+  }
   let n = 0;
   let cursor: string | undefined;
   do {

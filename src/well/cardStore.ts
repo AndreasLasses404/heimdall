@@ -26,6 +26,15 @@ const listQuery = z.object({
   cursor: z.string().optional(),
 });
 
+/** The one definition of "the token can reach this repo": the message, used by every check. */
+const unreachable = (allowed: readonly string[]): string =>
+  `must be one of the repos your GitHub token can reach: ${allowed.join(', ') || '(none)'}`;
+
+/** Throws CardInvalid unless `repo` is shaped "owner/name" (no lookup of what the token can reach). */
+export function checkRepoName(repo: string): void {
+  parse(z.object({ repo: repoName }), { repo });
+}
+
 function parse<T>(schema: z.ZodType<T>, data: unknown): T {
   const r = schema.safeParse(data);
   if (!r.success) throw new CardInvalid(r.error.issues.map((i) => `${i.path.join('.') || '(body)'}: ${i.message}`).join('; '));
@@ -79,11 +88,18 @@ export class CardStore {
     return this.addAll([input], origin)[0]!;
   }
 
+  /** Throws CardInvalid (the same error `add` gives) unless the GitHub token can reach `repo`. */
+  checkRepo(repo: string): void {
+    checkRepoName(repo);
+    const allowed = this.repos();
+    if (!allowed.includes(repo)) throw new CardInvalid(`repo: ${unreachable(allowed)}`);
+  }
+
   /** Adds every card or none: all inputs are validated first, then inserted in one transaction, in order. */
   addAll(inputs: unknown[], origin: CardOrigin): Card[] {
     const allowed = this.repos();
     const schema = newCardSchema.refine((c) => allowed.includes(c.repo), {
-      path: ['repo'], message: `must be one of the repos your GitHub token can reach: ${allowed.join(', ') || '(none)'}`,
+      path: ['repo'], message: unreachable(allowed),
     });
     const valid = inputs.map((input, i) => {
       try {

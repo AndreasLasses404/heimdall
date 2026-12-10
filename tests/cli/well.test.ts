@@ -123,6 +123,38 @@ describe('heimdall well', () => {
     expect(out).toHaveLength(3);
   });
 
+  it('list --repo for a repo the token cannot reach exits 2 with the add message and prints nothing', async () => {
+    expect(await run(['well', 'list', '--repo', 'o/x'])).toBe(2);
+    expect(out).toEqual([]);
+    expect(err.join('\n')).toMatch(/GitHub token can reach: o\/r, o\/s/);
+    expect(fetches).toBe(1);
+  });
+
+  it('list --repo for a malformed repo exits 2 without asking GitHub', async () => {
+    expect(await run(['well', 'list', '--repo', 'nope'])).toBe(2);
+    expect(err.join('\n')).toMatch(/owner\/name/);
+    expect(fetches).toBe(0);
+  });
+
+  it('list --repo for a repo not in the cache asks GitHub once and exits 0', async () => {
+    tokenRepos = ['o/r', 'o/s', 'o/new'];
+    expect(await run(['well', 'list', '--repo', 'o/new'])).toBe(0);
+    expect(fetches).toBe(1);
+    expect(out).toEqual([]);
+  });
+
+  it('list --repo for a known repo with no cards exits 0, prints nothing and does not ask GitHub', async () => {
+    expect(await run(['well', 'list', '--repo', 'o/r'])).toBe(0);
+    expect(out).toEqual([]);
+    expect(err).toEqual([]);
+    expect(fetches).toBe(0);
+  });
+
+  it('list without --repo does not ask GitHub', async () => {
+    expect(await run(['well', 'list'])).toBe(0);
+    expect(fetches).toBe(0);
+  });
+
   it('unknown commands and a missing config exit with usage or config errors', async () => {
     expect(await run(['nope'])).toBe(2);
     expect(err.join('\n')).toMatch(/Usage/);
