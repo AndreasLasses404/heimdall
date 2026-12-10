@@ -54,15 +54,15 @@ function verdictEntry(ts: string, verdict: Verdict | undefined): DialogueEntry {
 }
 
 function sagaEntry(ts: string, reply: SagaReply | undefined): DialogueEntry {
-  const base = { ts, from: 'saga', to: 'owner', kind: 'saga_replied', title: 'Saga replied' } as const;
+  const base = { ts, from: 'saga', to: 'owner', kind: 'saga_replied', title: 'Mímir replied' } as const;
   return reply ? { ...base, body: nonEmpty(sagaSummary(reply)), items: reply.questions } : base;
 }
 
 function decisionEntry(ts: string, p: Payload | undefined): DialogueEntry {
   const choice = p?.choice;
   const notes = typeof p?.notes === 'string' ? nonEmpty(p.notes) : undefined;
-  if (choice === 'saga') return { ts, from: 'owner', to: 'saga', kind: 'owner_decision', title: 'Sent back to Saga', body: notes };
-  if (choice === 'thor') return { ts, from: 'owner', to: 'thor', kind: 'owner_decision', title: 'Sent to Thor', body: notes };
+  if (choice === 'saga') return { ts, from: 'owner', to: 'saga', kind: 'owner_decision', title: 'Sent back to Mímir', body: notes };
+  if (choice === 'thor') return { ts, from: 'owner', to: 'thor', kind: 'owner_decision', title: 'Sent to Eitri', body: notes };
   if (choice === 'discard') return { ts, from: 'owner', kind: 'owner_decision', title: 'Discarded', tone: 'bad' };
   return { ts, from: 'owner', kind: 'owner_decision', title: 'Decided' };
 }
@@ -78,7 +78,7 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
   const fallbackReport = lastBare('thor_finished');
   const fallbackVerdict = lastBare('forseti_verdict');
 
-  let lastRefined: RefinedTask | undefined; // what Saga last proposed: the brief a handoff carries
+  let lastRefined: RefinedTask | undefined; // what Mímir last proposed: the brief a handoff carries
   const entries: DialogueEntry[] = [];
   transitions.forEach((t, i) => {
     const p = asPayload(t.payload);
@@ -88,11 +88,11 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
         const first = task.conversation.find((c) => c.role === 'owner');
         const body = first?.role === 'owner' ? first.text
           : task.source.kind === 'issue' ? `Issue #${task.source.issueNumber}` : undefined;
-        entries.push({ ts, from: 'owner', to: 'saga', kind: 'created', title: 'Asked Saga', body });
+        entries.push({ ts, from: 'owner', to: 'saga', kind: 'created', title: 'Asked Mímir', body });
         break;
       }
       case 'owner_message':
-        entries.push({ ts, from: 'owner', to: 'saga', kind: 'owner_message', title: 'Message to Saga', body: typeof p?.text === 'string' ? p.text : undefined });
+        entries.push({ ts, from: 'owner', to: 'saga', kind: 'owner_message', title: 'Message to Mímir', body: typeof p?.text === 'string' ? p.text : undefined });
         break;
       case 'saga_replied': {
         const reply = p?.reply as SagaReply | undefined;
@@ -101,11 +101,11 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
         break;
       }
       case 'handoff': {
-        // The handoff event has no payload, so the brief is Saga's latest refinedTask; only old rows lack one.
+        // The handoff event has no payload, so the brief is Mímir's latest refinedTask; only old rows lack one.
         const brief = lastRefined ?? task.refined;
         entries.push({
           ts, from: 'saga', to: 'thor', kind: 'handoff',
-          title: !lastRefined && task.refined ? 'Brief for Thor (current)' : 'Brief for Thor',
+          title: !lastRefined && task.refined ? 'Brief for Eitri (current)' : 'Brief for Eitri',
           ...(brief ? briefFor(brief) : {}),
         });
         break;

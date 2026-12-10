@@ -21,8 +21,8 @@ export function needsYouReason(task: TaskWithSpend): string {
       const saga = [...task.conversation].reverse().find((e) => e.role === 'saga');
       const reply = saga?.role === 'saga' ? saga.reply : undefined;
       const questions = reply?.questions?.length ?? 0;
-      if (questions > 0) return `Saga has ${questions} open ${questions === 1 ? 'question' : 'questions'}`;
-      return reply?.refinedTask ? 'Ready to hand to Thor' : 'Saga advises against this task';
+      if (questions > 0) return `Mímir has ${questions} open ${questions === 1 ? 'question' : 'questions'}`;
+      return reply?.refinedTask ? 'Ready to hand to Eitri' : 'Mímir advises against this task';
     }
     case 'awaiting_decision':
       return decisionSentence(task.decisionReason) ?? 'Waiting for your decision';

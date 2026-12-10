@@ -62,8 +62,8 @@ describe('buildSandbox', () => {
 
 describe('agentEnv', () => {
   const GIT_IDENTITY = {
-    GIT_AUTHOR_NAME: 'Heimdall Thor', GIT_AUTHOR_EMAIL: 'thor@heimdall.local',
-    GIT_COMMITTER_NAME: 'Heimdall Thor', GIT_COMMITTER_EMAIL: 'thor@heimdall.local',
+    GIT_AUTHOR_NAME: 'Heimdall Eitri', GIT_AUTHOR_EMAIL: 'thor@heimdall.local',
+    GIT_COMMITTER_NAME: 'Heimdall Eitri', GIT_COMMITTER_EMAIL: 'thor@heimdall.local',
   };
   const apiKey = (anthropicApiKey?: string) => ({ auth: 'apiKey' as const, anthropicApiKey });
   const subscription = { auth: 'subscription' as const };

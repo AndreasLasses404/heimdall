@@ -73,9 +73,9 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   // Every git call Heimdall's Workspaces makes, in order.
   let gitCalls: Array<{ cwd: string; args: string[]; token: boolean }>;
 
-  // Thor's "work" in his workspace, done before the scripted outcome settles (undefined: no commits).
+  // Eitri's "work" in his workspace, done before the scripted outcome settles (undefined: no commits).
   let thorWork: ((cwd: string) => Promise<void>) | undefined;
-  // gitCalls.length when the latest Thor run started.
+  // gitCalls.length when the latest Eitri run started.
   let thorStartedAt = 0;
   // Work still running, so a test (and afterEach) can wait for it instead of racing it.
   let pendingWork: Set<Promise<unknown>>;
@@ -186,7 +186,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   const trustedDir = (id: string) => join(home, 'trusted', id);
   const exists = (p: string) => stat(p).then(() => true, () => false);
 
-  /** Create a task and get Saga's first reply, then hand off. */
+  /** Create a task and get Mímir's first reply, then hand off. */
   const handOff = async (args: { prompt?: string; issueNumber?: number } = { prompt: 'Add a verbose flag' }, sagaSession = 'saga-1') => {
     fake.script('saga', ok(sagaSession, reply()));
     const t = await orch.createTask({ repo: REPO, ...args });
@@ -211,7 +211,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(t.prNumber).toBe(pr.number);
     expect(pr).toMatchObject({ branch: t.branch, base: 'main', title: 'Add verbose flag', state: 'open' });
     expect(pr.body).toContain('# Add verbose flag');
-    expect(pr.body).toContain("## Thor's report");
+    expect(pr.body).toContain("## Eitri's report");
     expect(pr.body).toContain('Added the flag');
     expect(pr.body).toContain('src/cli.ts');
     expect(pr.body).toContain(`Closes #${issue.number}`);
@@ -225,7 +225,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(forsetiCwd.startsWith(join(home, 'reviews', id))).toBe(true);
     expect(await exists(forsetiCwd)).toBe(false);
 
-    // Saga ran in the mirror; Thor in the task workspace, with no dollar cap.
+    // Mímir ran in the mirror; Eitri in the task workspace, with no dollar cap.
     expect(specs('saga')[0].options.cwd).toBe(join(home, 'repos', 'acme-app'));
     expect(specs('thor')[0].options.cwd).toBe(workspaceDir(id));
     expect(specs('thor')[0].options).not.toHaveProperty('maxBudgetUsd');
@@ -258,7 +258,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(seen).toBe(t.id);
   });
 
-  it('a Saga reply with findings only lands in refinement_review with no questions and no task (F2)', async () => {
+  it('a Mímir reply with findings only lands in refinement_review with no questions and no task (F2)', async () => {
     fake.script('saga', ok('saga-1', { findings: 'This duplicates #3; I advise against it.' }));
     const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
     await until(() => task(t.id).state === 'refinement_review');
@@ -315,7 +315,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(published.some((e) => e.kind === 'state' && String((e.payload as { message?: string }).message).includes('re-refinement'))).toBe(true);
   });
 
-  it('back to Saga keeps PR, comments on issue and PR on re-handoff, Thor resumes same session', async () => {
+  it('back to Mímir keeps PR, comments on issue and PR on re-handoff, Eitri resumes same session', async () => {
     fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('re_refine')));
     const id = await handOff();
     await until(() => task(id).state === 'awaiting_decision' && prs()[0]?.reviews.length === 1);
@@ -340,7 +340,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(issue.comments).toHaveLength(1);
     expect(issue.comments[0]).toContain('Support --verbose and -v');
     const prComments = callsOf('comment').filter((c) => c.args[1] === prNumber);
-    expect(prComments.map((c) => c.args[2])).toEqual(['Task was re-refined; Thor will update this PR.']);
+    expect(prComments.map((c) => c.args[2])).toEqual(['Task was re-refined; Eitri will update this PR.']);
     expect(prs()[0].body).toContain('Support --verbose and -v');
   });
 
@@ -393,7 +393,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(callsOf('closeIssue')).toHaveLength(0);
   });
 
-  it('one Thor at a time', async () => {
+  it('one Eitri at a time', async () => {
     fake.script('thor', ok('thor-a', report), [], { hold: true }).script('thor', ok('thor-b', report));
     fake.script('forseti', ok('f-a', verdict('approve'))).script('forseti', ok('f-b', verdict('approve')));
     const a = await handOff();
@@ -409,7 +409,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(specs('thor').map((s) => s.taskId)).toEqual([a, b]);
   });
 
-  it('back to Thor jumps the queue', async () => {
+  it('back to Eitri jumps the queue', async () => {
     fake.script('thor', ok('thor-a', report)).script('forseti', ok('f-a', verdict('re_refine')));
     const a = await handOff();
     await until(() => task(a).state === 'awaiting_decision' && prs()[0]?.reviews.length === 1);
@@ -461,7 +461,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(liveTimers().map((x) => x.ms)).toEqual([HOUR]);
     });
 
-    it('when the window resets, a paused new task gives Saga the owner prompt', async () => {
+    it('when the window resets, a paused new task gives Mímir the owner prompt', async () => {
       const resetAt = reset();
       reject(resetAt);
       const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
@@ -488,7 +488,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(fake.specs).toHaveLength(0);
     });
 
-    it('a handoff paused before Thor starts gives Thor the refined task when the window resets', async () => {
+    it('a handoff paused before Eitri starts gives Eitri the refined task when the window resets', async () => {
       fake.script('saga', ok('saga-1', reply()));
       const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
       await inState(t.id, 'refinement_review');
@@ -644,14 +644,14 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(await exists(removed[0]!)).toBe(false);
   });
 
-  it("a first Thor run's session id is persisted at init, so an interrupted run resumes it (I8)", async () => {
+  it("a first Eitri run's session id is persisted at init, so an interrupted run resumes it (I8)", async () => {
     fake.script('thor', ok('thor-early', report), [{ kind: 'state', payload: { sessionId: 'thor-early' } }], { hold: true });
     const id = await handOff();
     await until(() => orch.activeRun(id) !== undefined);
     expect(task(id).sessions.thor).toBe('thor-early');
     expect(task(id).sessions.saga).toBe('saga-1');
 
-    // Heimdall restarts mid-run: boot marks the task interrupted; the owner sends it back to Thor.
+    // Heimdall restarts mid-run: boot marks the task interrupted; the owner sends it back to Eitri.
     await orch.send(id, { type: 'interrupted' });
     fake.script('thor', ok('thor-early', report), [], { hold: true });
     await orch.send(id, { type: 'owner_decision', choice: 'thor' });
@@ -675,7 +675,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   });
 
   it('a stale run finishing after its replacement started records its cost but changes nothing else (M4)', async () => {
-    // The first Thor run ignores abort (a result already in flight) and only finishes once its replacement runs.
+    // The first Eitri run ignores abort (a result already in flight) and only finishes once its replacement runs.
     let first = true;
     orch = make({
       runner: {
@@ -787,7 +787,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       const thorSha = (await git(trustedDir(id), ['rev-parse', 'refs/heimdall/thor'])).stdout.trim();
       expect(remoteSha).toBe(trustedSha);
       expect(remoteSha).toBe(thorSha);
-      // Two Thor commits (the cut-off run's and the resumed run's) on top of main's init.
+      // Two Eitri commits (the cut-off run's and the resumed run's) on top of main's init.
       expect(Number((await git(bare, ['rev-list', '--count', 'main..' + ref])).stdout)).toBe(2);
 
       expect(prs()).toHaveLength(1);
@@ -805,18 +805,18 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     });
   });
 
-  it('Thor without commits → run_failed("Thor made no commits")', async () => {
+  it('Eitri without commits → run_failed("Eitri made no commits")', async () => {
     thorWork = undefined;
     fake.script('thor', ok('thor-1', report));
     const id = await handOff();
     await inState(id, 'awaiting_decision');
-    expect(task(id).decisionDetail).toBe('Thor made no commits');
+    expect(task(id).decisionDetail).toBe('Eitri made no commits');
   });
 
-  describe.skipIf(!jailAvailable)('R11: Heimdall never runs token-carrying git in a repo Thor can write', () => {
+  describe.skipIf(!jailAvailable)('R11: Heimdall never runs token-carrying git in a repo Eitri can write', () => {
     beforeEach(() => useJail());
     let marker: string;
-    // A program Heimdall's git would run if it honoured Thor's planted config.
+    // A program Heimdall's git would run if it honoured Eitri's planted config.
     const evilScript = async (dir: string, name: string, passthrough: boolean) => {
       const path = join(dir, name);
       await writeFile(path, `#!/bin/sh\necho "${name} $*" >> "${marker}"\n${passthrough ? 'cat\n' : 'exit 1\n'}`);
@@ -836,7 +836,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
         '',
       ].join('\n');
     };
-    // Thor's tmp dir, which he can write: home/tmp/<taskId> (the workspace dir name is the task id).
+    // Eitri's tmp dir, which he can write: home/tmp/<taskId> (the workspace dir name is the task id).
     const thorTmp = (ws: string) => join(home, 'tmp', basename(ws));
     const tokenCallsOutsideTrusted = () =>
       gitCalls.filter((c) => c.token && c.cwd !== home && !c.cwd.startsWith(join(home, 'trusted')) && !c.cwd.startsWith(join(home, 'repos')));
@@ -859,13 +859,13 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(pushes).toHaveLength(1);
       expect(pushes[0]!.cwd).toBe(trustedDir(id));
       expect(tokenCallsOutsideTrusted()).toEqual([]);
-      // After Thor started, Heimdall ran no git at all in his workspace.
+      // After Eitri started, Heimdall ran no git at all in his workspace.
       expect(gitCalls.slice(thorStartedAt).filter((c) => c.cwd.startsWith(workspaceDir(id)))).toEqual([]);
       const remote = (await git(root, ['ls-remote', bare])).stdout;
       expect(remote).toContain(`refs/heads/${t.branch}`);
       expect(existsSync(join(root, 'stolen.git'))).toBe(false);
       expect(specs('forseti')[0].prompt).toContain('work-');
-      // The plant is live: plain git pushing from Thor's workspace (the old design) runs Thor's program.
+      // The plant is live: plain git pushing from Eitri's workspace (the old design) runs Eitri's program.
       expect(() => execFileSync('git', ['push', 'origin', `HEAD:refs/heads/${t.branch}-x`], { cwd: workspaceDir(id), stdio: 'pipe' })).toThrow();
       expect(existsSync(marker)).toBe(true);
     };
@@ -881,7 +881,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       fake.script('thor', ok('thor-1', report));
       const id = await handOff();
       await inState(id, 'awaiting_decision');
-      expect(task(id).decisionDetail).toMatch(/^Could not export Thor's work from his workspace: /);
+      expect(task(id).decisionDetail).toMatch(/^Could not export Eitri's work from his workspace: /);
       expect(existsSync(marker)).toBe(false);
       expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
       expect(tokenCallsOutsideTrusted()).toEqual([]);
@@ -898,7 +898,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       await assertPushedFromTrusted(id);
     });
 
-    it("a Thor HEAD that does not descend from the task's base fails the run with a readable reason", async () => {
+    it("an Eitri HEAD that does not descend from the task's base fails the run with a readable reason", async () => {
       thorWork = async (ws) => {
         await git(ws, ['checkout', '-q', '--orphan', 'elsewhere']);
         await commitWork(ws);
@@ -907,19 +907,19 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       const id = await handOff();
       await inState(id, 'awaiting_decision');
       expect(task(id).decisionReason).toBe('error');
-      expect(task(id).decisionDetail).toMatch(/^Thor's work does not build on main: /);
+      expect(task(id).decisionDetail).toMatch(/^Eitri's work does not build on main: /);
       expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
       expect(callsOf('openPr')).toHaveLength(0);
     });
   });
 
-  describe.skipIf(!jailAvailable)('R12: Thor\'s repo is exported only from inside a jail that cannot see other repos', () => {
+  describe.skipIf(!jailAvailable)('R12: Eitri\'s repo is exported only from inside a jail that cannot see other repos', () => {
     beforeEach(() => useJail());
     let foreign: string;
     let secretBlob: string;
     let secretCommit: string;
     beforeEach(async () => {
-      // Another repo on disk Thor cannot read; he knows (or guesses) hashes in it.
+      // Another repo on disk Eitri cannot read; he knows (or guesses) hashes in it.
       foreign = join(root, 'foreign');
       await git(root, ['init', '-q', '-b', 'main', foreign]);
       await writeFile(join(foreign, 'secret.txt'), 'top secret\n');
@@ -956,7 +956,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
         const id = await handOff();
         await inState(id, 'awaiting_decision');
         expect(task(id).decisionReason).toBe('error');
-        expect(task(id).decisionDetail).toMatch(/^Could not export Thor's work from his workspace: .+/);
+        expect(task(id).decisionDetail).toMatch(/^Could not export Eitri's work from his workspace: .+/);
         expect(await has(trustedDir(id), secret())).toBe(false);
         expect(await exists(join(home, 'import', id))).toBe(false); // the quarantine is gone, with whatever it held
         expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
@@ -976,11 +976,11 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       fake.script('thor', ok('thor-1', report));
       const id = await handOff();
       await inState(id, 'awaiting_decision');
-      expect(task(id).decisionDetail).toBe("Could not export Thor's work from his workspace: timed out after 0.5s");
+      expect(task(id).decisionDetail).toBe("Could not export Eitri's work from his workspace: timed out after 0.5s");
       expect(callsOf('openPr')).toHaveLength(0);
     });
 
-    it('Heimdall runs no git as itself against Thor\'s workspace after his run starts', async () => {
+    it('Heimdall runs no git as itself against Eitri\'s workspace after his run starts', async () => {
       const id = await (async () => {
         fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('approve')));
         const t = await handOff();
@@ -996,7 +996,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     });
   });
 
-  it('GitHub failure recording the handoff → awaiting_decision(error), Thor never runs', async () => {
+  it('GitHub failure recording the handoff → awaiting_decision(error), Eitri never runs', async () => {
     gh.failNext('createIssue', new Error('502 Bad Gateway'));
     fake.script('saga', ok('saga-1', reply()));
     const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
@@ -1010,7 +1010,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(logs).toEqual([]);
   });
 
-  it('Send to Thor after a failed handoff records the issue, then Thor runs', async () => {
+  it('Send to Eitri after a failed handoff records the issue, then Eitri runs', async () => {
     gh.failNext('createIssue', new Error('Resource not accessible by personal access token'));
     fake.script('saga', ok('saga-1', reply()));
     fake.script('thor', ok('thor-1', report));
@@ -1025,7 +1025,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(task(t.id).issueNumber).toBeDefined();
   });
 
-  it('Send to Thor fails again without queueing when the issue still cannot be recorded', async () => {
+  it('Send to Eitri fails again without queueing when the issue still cannot be recorded', async () => {
     gh.failNext('createIssue', new Error('502 Bad Gateway'));
     gh.failNext('createIssue', new Error('502 Bad Gateway'));
     fake.script('saga', ok('saga-1', reply()));
@@ -1080,11 +1080,11 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(task(t.id).decisionReason).toBe('interrupted');
     }
     await until(() => specs('thor').length === 1);
-    await drainWork(); // Thor's commit must not outlive the test
+    await drainWork(); // Eitri's commit must not outlive the test
     expect(task('q').state).toBe('building');
   });
 
-  it('a queued task Thor cannot start fails out of the queue instead of jamming it', async () => {
+  it('a queued task Eitri cannot start fails out of the queue instead of jamming it', async () => {
     const issue = gh.seedIssue(REPO, { title: 'q', body: 'b' });
     store.save({
       id: 'bad', repo: REPO, state: 'queued', queuePosition: -10, source: { kind: 'prompt' }, issueNumber: issue.number,
@@ -1094,16 +1094,16 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     fake.script('thor', ok('thor-1', report), [], { hold: true });
     const good = await handOff();
     await until(() => specs('thor').length === 1);
-    await drainWork(); // Thor's commit must not outlive the test
+    await drainWork(); // Eitri's commit must not outlive the test
     expect(specs('thor')[0].taskId).toBe(good);
     expect(task(good).state).toBe('building');
     expect(task('bad').state).toBe('awaiting_decision');
     expect(task('bad').decisionReason).toBe('error');
-    expect(task('bad').decisionDetail).toMatch(/Could not start Thor/);
+    expect(task('bad').decisionDetail).toMatch(/Could not start Eitri/);
     expect(task('bad').queuePosition).toBeUndefined();
   });
 
-  it('pollPrs: merged PR moves approved task to merged; closing PR mid-loop aborts and frees Thor', async () => {
+  it('pollPrs: merged PR moves approved task to merged; closing PR mid-loop aborts and frees Eitri', async () => {
     fake.script('thor', ok('thor-a', report)).script('forseti', ok('f-a', verdict('approve')));
     const a = await handOff();
     await until(() => task(a).state === 'approved' && prs()[0]?.reviews.length === 1);
@@ -1146,7 +1146,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(logs.join('\n')).toContain('boom');
   });
 
-  it('preflight failure blocks Thor with install message', async () => {
+  it('preflight failure blocks Eitri with install message', async () => {
     preflightResult = { ok: false, missing: ['bubblewrap'] };
     const id = await handOff();
     await inState(id, 'awaiting_decision');
@@ -1271,7 +1271,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(task(id).fixRound).toBe(1);
       expect(task(id).reviewedSha).toBe(await trustedThorSha(id));
       const commits = Number((await git(trustedDir(id), ['rev-list', '--count', 'refs/heimdall/thor'])).stdout);
-      expect(commits).toBeGreaterThanOrEqual(3); // base + Thor's work in two rounds
+      expect(commits).toBeGreaterThanOrEqual(3); // base + Eitri's work in two rounds
       expect(merges()).toHaveLength(0);
     });
 
@@ -1283,7 +1283,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(merges()).toHaveLength(1);
       expect(merges()[0].args).toEqual([REPO, t.prNumber, { method: 'squash', sha: t.reviewedSha }]);
       expect(store.transitions(id).at(-1)).toMatchObject({ event: 'merge_done', fromState: 'approved', toState: 'merged', payload: { method: 'squash', base: 'main' } });
-      const text = `Thor merged PR #${t.prNumber} into main (squash)`;
+      const text = `Eitri merged PR #${t.prNumber} into main (squash)`;
       expect(published.some((e) => e.kind === 'state' && (e.payload as { message?: string }).message === text)).toBe(true);
       await orch.pollPrs();
       expect(task(id).state).toBe('merged');

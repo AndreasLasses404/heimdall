@@ -17,7 +17,7 @@ export function Thor() {
   return (
     <div className="agent-page">
       {error && <p className="error">{error}</p>}
-      <PageTitle rune="ᚦ" tone="thor" title="Thor" tagline="Writes the code, opens the PR and reports back. Up to 3 helpers at his side." />
+      <PageTitle rune="ᚲ" tone="thor" title="Eitri" tagline="Master smith of the dwarves. Forges the code, opens the PR and reports back, with up to 3 helpers at the bellows." />
 
       <section className="forge" aria-labelledby="thor-forge">
         <div className="panel-head">
@@ -26,8 +26,8 @@ export function Thor() {
         </div>
         {building.length === 0 && (
           <div className="forge-idle stone">
-            <span className="forge-idle-rune" aria-hidden="true">ᚦ</span>
-            <p>Thor is idle.</p>
+            <span className="forge-idle-rune" aria-hidden="true">ᚲ</span>
+            <p>Eitri is idle.</p>
           </div>
         )}
         <div className="forge-runs">
@@ -42,7 +42,7 @@ export function Thor() {
         </StonePanel>
         <StonePanel>
           <PanelHeading rune="ᛒ" runeClassName="tone-ok">Recent work</PanelHeading>
-          {recent.length === 0 && <p className="muted">Thor has not finished any work yet.</p>}
+          {recent.length === 0 && <p className="muted">Eitri has not finished any work yet.</p>}
           <div className="card-list">
             {recent.map(({ t, r }) => (
               <article key={t.id} className="work-card">

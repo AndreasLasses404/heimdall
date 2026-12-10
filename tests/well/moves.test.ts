@@ -8,19 +8,19 @@ const task = (state: BoardItem['state'], column: BoardItem['column'], hasRefined
   ({ kind: 'task', id: 't1', title: 'Task', column, state, hasRefined });
 
 describe('moveFor', () => {
-  it('a backlog card can only go to Saga', () => {
+  it('a backlog card can only go to Mímir', () => {
     expect(moveFor(card, 'saga')).toEqual({ action: 'send_to_saga', cardId: 'c1' });
     for (const c of ['queued', 'thor', 'forseti', 'awaiting_merge', 'done'] as const) expect(moveFor(card, c), c).toBeUndefined();
   });
 
-  it("Saga's proposal hands off to Thor or the queue, only once there is a refined task", () => {
+  it("Mímir's proposal hands off to Eitri or the queue, only once there is a refined task", () => {
     expect(moveFor(task('refinement_review', 'saga', true), 'thor')).toEqual({ action: 'handoff', taskId: 't1' });
     expect(moveFor(task('refinement_review', 'saga', true), 'queued')).toEqual({ action: 'handoff', taskId: 't1' });
     expect(moveFor(task('refinement_review', 'saga', false), 'thor')).toBeUndefined();
     expect(moveFor(task('refinement_review', 'saga', true), 'forseti')).toBeUndefined();
   });
 
-  it('a task waiting for you resumes with Saga, or with Thor when it has a refined task', () => {
+  it('a task waiting for you resumes with Mímir, or with Eitri when it has a refined task', () => {
     expect(moveFor(task('awaiting_decision', 'forseti', true), 'saga')).toEqual({ action: 'decision', taskId: 't1', choice: 'saga' });
     expect(moveFor(task('awaiting_decision', 'forseti', true), 'thor')).toEqual({ action: 'decision', taskId: 't1', choice: 'thor' });
     expect(moveFor(task('awaiting_decision', 'thor', true), 'queued')).toEqual({ action: 'decision', taskId: 't1', choice: 'thor' });
@@ -52,9 +52,9 @@ describe('nextTarget', () => {
 
 describe('moveConfirm', () => {
   it('names the card and says the move starts a run on Pro usage', () => {
-    expect(moveConfirm({ action: 'send_to_saga', cardId: 'c1' }, 'Card')).toBe('Send “Card” to Saga? This starts a Saga run on your Pro usage.');
-    expect(moveConfirm({ action: 'handoff', taskId: 't1' }, 'Task')).toBe('Hand “Task” to Thor? This queues a Thor run on your Pro usage.');
-    expect(moveConfirm({ action: 'decision', taskId: 't1', choice: 'saga' }, 'Task')).toBe('Send “Task” back to Saga? This starts a Saga run on your Pro usage.');
-    expect(moveConfirm({ action: 'decision', taskId: 't1', choice: 'thor' }, 'Task')).toBe('Send “Task” to Thor? This queues a Thor run on your Pro usage.');
+    expect(moveConfirm({ action: 'send_to_saga', cardId: 'c1' }, 'Card')).toBe('Send “Card” to Mímir? This starts a Mímir run on your Pro usage.');
+    expect(moveConfirm({ action: 'handoff', taskId: 't1' }, 'Task')).toBe('Hand “Task” to Eitri? This queues an Eitri run on your Pro usage.');
+    expect(moveConfirm({ action: 'decision', taskId: 't1', choice: 'saga' }, 'Task')).toBe('Send “Task” back to Mímir? This starts a Mímir run on your Pro usage.');
+    expect(moveConfirm({ action: 'decision', taskId: 't1', choice: 'thor' }, 'Task')).toBe('Send “Task” to Eitri? This queues an Eitri run on your Pro usage.');
   });
 });

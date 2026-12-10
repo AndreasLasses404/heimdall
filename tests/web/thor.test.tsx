@@ -14,19 +14,19 @@ const ev = (agent: StreamEvent['agent'], text: string, seq: number): StreamEvent
   ({ taskId: 'b1', runId: `r-${agent}`, agent, seq, ts: 'x', kind: 'text', payload: { text } });
 const report = (over = {}) => ({ summary: 'Did the thing', filesChanged: ['a.ts', 'b.ts'], testsRun: 't', testsPassed: true, concerns: [], ...over });
 
-describe('Thor page', () => {
+describe('Eitri page', () => {
   beforeEach(() => { api.spend.mockResolvedValue(spendOf('apiKey')); });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
   it('shows plain empty states', async () => {
     api.taskPage.mockResolvedValue({ items: [] });
     render(<Thor />);
-    expect(await screen.findByText('Thor is idle.')).toBeTruthy();
+    expect(await screen.findByText('Eitri is idle.')).toBeTruthy();
     expect(screen.getByText('Queue is empty.')).toBeTruthy();
-    expect(screen.getByText('Thor has not finished any work yet.')).toBeTruthy();
+    expect(screen.getByText('Eitri has not finished any work yet.')).toBeTruthy();
   });
 
-  it('shows the building task with only Thor output', async () => {
+  it('shows the building task with only Eitri output', async () => {
     api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5 })] });
     api.stream.mockResolvedValue([ev('thor', 'forging', 1), ev('forseti', 'reviewing', 1)]);
     render(<Thor />);
@@ -94,11 +94,11 @@ describe('Thor page', () => {
     expect(within(sec).getByText('merged')).toBeTruthy();
   });
 
-  it('has an h1 beside a decorative Thor rune tile', async () => {
+  it('has an h1 beside a decorative Eitri rune tile', async () => {
     api.taskPage.mockResolvedValue({ items: [] });
     const { container } = render(<Thor />);
-    await screen.findByText('Thor is idle.');
-    expect(screen.getByRole('heading', { level: 1, name: 'Thor' })).toBeTruthy();
+    await screen.findByText('Eitri is idle.');
+    expect(screen.getByRole('heading', { level: 1, name: 'Eitri' })).toBeTruthy();
     const tile = container.querySelector('.page-tile')!;
     expect(tile.getAttribute('aria-hidden')).toBe('true');
     expect(tile.classList.contains('tone-tile-thor')).toBe(true);

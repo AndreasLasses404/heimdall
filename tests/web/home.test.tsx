@@ -47,7 +47,7 @@ describe('Home', () => {
     api.spend.mockResolvedValue(spend({ rateLimits: [{ status: 'allowed', rateLimitType: 'five_hour', utilization: 0.1, observedAt: 'x' }] }));
     render(<Home />);
     await screen.findByText('Pro usage');
-    expect(h2Names()).toEqual(['Needs you', 'Running', 'Usage', 'Pro usage', "Thor's queue", 'All tasks']);
+    expect(h2Names()).toEqual(['Needs you', 'Running', 'Usage', 'Pro usage', "Eitri's queue", 'All tasks']);
   });
 
   it('omits Pro usage without rate limits and calls the usage panel Spend in API-key mode', async () => {
@@ -55,7 +55,7 @@ describe('Home', () => {
     api.spend.mockResolvedValue(spend({ auth: 'apiKey' }));
     render(<Home />);
     await screen.findByRole('heading', { level: 2, name: 'Spend' });
-    expect(h2Names()).toEqual(['Needs you', 'Running', 'Spend', "Thor's queue", 'All tasks']);
+    expect(h2Names()).toEqual(['Needs you', 'Running', 'Spend', "Eitri's queue", 'All tasks']);
   });
 
   it('labels usage as ≈ API-equivalent and not billed in subscription mode', async () => {
@@ -157,7 +157,7 @@ describe('Home', () => {
     await screen.findAllByText('o/build#1');
     expect(within(panel('Running')).getByText('o/build#1')).toBeTruthy();
     expect(within(panel('Needs you')).getByText('o/decide#2')).toBeTruthy();
-    expect(within(panel("Thor's queue")).getByText('o/queue#3')).toBeTruthy();
+    expect(within(panel("Eitri's queue")).getByText('o/queue#3')).toBeTruthy();
   });
 
   describe('Needs you', () => {
@@ -180,7 +180,7 @@ describe('Home', () => {
       ]);
       api.spend.mockResolvedValue(spend());
       render(<Home />);
-      await screen.findByText('Saga has 2 open questions');
+      await screen.findByText('Mímir has 2 open questions');
       const needs = within(panel('Needs you'));
       expect(panel('Needs you').classList.contains('needs-you')).toBe(true);
       expect(screen.getByTestId('needs-count').textContent).toBe('2');
@@ -231,8 +231,8 @@ describe('Home', () => {
         expect(steps[current]!.classList.contains('current')).toBe(true);
         expect(steps.slice(current + 1).every((s) => s.classList.contains('todo'))).toBe(true);
       }
-      expect(item('o/saga#1').textContent).toContain('Saga ›');
-      expect(item('o/thor#2').textContent).toContain('Thor ›');
+      expect(item('o/saga#1').textContent).toContain('Mímir ›');
+      expect(item('o/thor#2').textContent).toContain('Eitri ›');
       expect(item('o/forseti#3').textContent).toContain('Forseti ›');
       expect(item('o/thor#2').querySelector('.cursor')!.getAttribute('aria-hidden')).toBe('true');
     });
@@ -244,7 +244,7 @@ describe('Home', () => {
       await screen.findAllByText('o/thor#2');
       act(() => stream.handler!({ taskId: 't', kind: 'text_delta', payload: { text: 'first\nBash(npm test) 14 passed' } } as unknown as StreamEvent));
       const line = within(panel('Running').querySelector<HTMLElement>('a[href="#/task/t"]')!).getByText(/Bash\(npm test\) 14 passed/);
-      expect(line.closest('.last-line')!.textContent).toContain('Thor ›');
+      expect(line.closest('.last-line')!.textContent).toContain('Eitri ›');
     });
 
     it('omits ≈ in API-key mode', async () => {

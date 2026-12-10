@@ -42,7 +42,7 @@ const isVerdict = (v: unknown): v is Verdict =>
  * Standalone Forseti reviews: any open PR of a repo the token reaches, read-only. The PR head is fetched into a
  * Heimdall-owned clone, Forseti reads a throwaway worktree of it, and the verdict is stored here and shown
  * in the dashboard. Nothing is ever pushed or written to GitHub from this module. Reviews are not tasks:
- * they have no state machine, never touch Thor's slot, and are never listed with tasks.
+ * they have no state machine, never touch Eitri's slot, and are never listed with tasks.
  */
 export class PrReviews {
   private cfg: HeimdallConfig;

@@ -7,9 +7,9 @@ import type { Card, Column } from './types.ts';
 /** A task as the board shows it, in Verdandi or Urd. */
 export type BoardItem = {
   taskId: string; cardId?: string; repo: string; title: string; state: TaskState; column: Column; needsYou: boolean; spend: number;
-  /** Saga has proposed a refined task, so Thor can build it. */
+  /** Mímir has proposed a refined task, so Eitri can build it. */
   hasRefined: boolean;
-  /** Thor's run order, for queued tasks. */
+  /** Eitri's run order, for queued tasks. */
   queuePosition?: number;
 };
 type Section<T> = { items: T[]; nextCursor?: string };

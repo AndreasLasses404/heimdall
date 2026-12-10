@@ -25,7 +25,7 @@ function systemBinds(): string[] {
 
 /**
  * bwrap args for running git against an untrusted repo: no network, no home, no /mnt, no Heimdall state.
- * The jail sees the system dirs and `repo` (read-only), nothing else, so whatever Thor's .git redirects to
+ * The jail sees the system dirs and `repo` (read-only), nothing else, so whatever Eitri's .git redirects to
  * (alternates, a gitfile, a symlink, commondir) can only resolve inside `repo`.
  */
 export function jailArgs(repo: string, command: string[]): string[] {

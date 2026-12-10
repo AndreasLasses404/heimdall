@@ -32,7 +32,7 @@ export function StateBadge({ children }: { children: ReactNode }) {
 
 export type Verdict = 'approve' | 'fix' | 're_refine';
 
-/** A reviewer verdict: success for approve, warning for fix, the Saga colour for re_refine. */
+/** A reviewer verdict: success for approve, warning for fix, the Mímir colour for re_refine. */
 export function VerdictBadge({ verdict, children }: { verdict: Verdict; children?: ReactNode }) {
   return <span className={`badge verdict-${verdict}`}>{children ?? verdict}</span>;
 }

@@ -57,7 +57,7 @@ type RunHandle = ReturnType<AgentRunner['run']>;
 type EmitEvent = Parameters<EmitFn>[0];
 
 const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
-// Saga's schema requires only findings; questions default to none.
+// Mímir's schema requires only findings; questions default to none.
 function sagaReply(structured: unknown): SagaReply {
   const r = structured as Partial<SagaReply> & Pick<SagaReply, 'findings'>;
   return { ...r, questions: r.questions ?? [] };
@@ -66,7 +66,7 @@ function sagaReply(structured: unknown): SagaReply {
 const TERMINAL: readonly TaskState[] = ['merged', 'closed', 'discarded'];
 const HEIMDALL_RUN = 'heimdall';
 const FORSETI_PROMPT = "Review this pull request against the refined task's acceptance criteria.";
-const PR_RE_REFINED_NOTE = 'Task was re-refined; Thor will update this PR.';
+const PR_RE_REFINED_NOTE = 'Task was re-refined; Eitri will update this PR.';
 const ABANDONED_LABEL = 'heimdall:abandoned';
 const VERDICT_LABEL: Record<Verdict['verdict'], string> = { approve: 'APPROVE', fix: 'FIX', re_refine: 'RE-REFINE' };
 
@@ -78,7 +78,7 @@ function prBody(task: Task): string {
   if (r) {
     const files = r.filesChanged.length ? r.filesChanged.map((f) => `- ${f}`).join('\n') : '- (none)';
     const lines = [
-      "## Thor's report", r.summary, `**Files changed:**\n${files}`,
+      "## Eitri's report", r.summary, `**Files changed:**\n${files}`,
       `**Tests:** ${r.testsRun} (${r.testsPassed ? 'passed' : 'failed'})`,
     ];
     if (r.concerns.length) lines.push(`**Concerns:**\n${r.concerns.map((c) => `- ${c}`).join('\n')}`);
@@ -195,7 +195,7 @@ export class Orchestrator {
         throw this.mergeError(prNumber, e);
       }
       const done = await this.apply(taskId, { type: 'merge_done', sha: merged.sha, method, base });
-      this.emitHeimdall(taskId, { kind: 'state', payload: { taskId, message: `Thor merged PR #${prNumber} into ${base} (${method})` } });
+      this.emitHeimdall(taskId, { kind: 'state', payload: { taskId, message: `Eitri merged PR #${prNumber} into ${base} (${method})` } });
       return done;
     });
   }
@@ -360,10 +360,10 @@ export class Orchestrator {
       const task = this.task(taskId);
       const branch = task.branch!;
       const base = await this.defaultBranch(task.repo);
-      // Thor's workspace is untrusted: his HEAD is imported into the trusted clone, which alone is pushed.
+      // Eitri's workspace is untrusted: his HEAD is imported into the trusted clone, which alone is pushed.
       await this.workspaces.importThorWork(taskId, branch, base);
       if (!(await this.workspaces.hasNewCommits(taskId))) {
-        this.followUp(taskId, { type: 'run_failed', error: 'Thor made no commits' });
+        this.followUp(taskId, { type: 'run_failed', error: 'Eitri made no commits' });
         return;
       }
       await this.workspaces.push(taskId, branch);
@@ -402,7 +402,7 @@ export class Orchestrator {
     if (task.prNumber !== undefined) await this.bestEffort(taskId, 'close PR', () => this.github.closePr(task.repo, task.prNumber!));
     if (task.branch) await this.bestEffort(taskId, 'delete branch', () => this.github.deleteBranch(task.repo, task.branch!));
     await this.bestEffort(taskId, 'remove workspace', () => this.workspaces.remove(taskId));
-    // Only label issues Thor was handed at least once; discarding during first refinement leaves the issue untouched.
+    // Only label issues Eitri was handed at least once; discarding during first refinement leaves the issue untouched.
     if (task.issueNumber !== undefined && task.handoffCount > 0) {
       await this.bestEffort(taskId, 'label issue', () => this.github.addLabel(task.repo, task.issueNumber!, ABANDONED_LABEL));
     }
@@ -609,20 +609,20 @@ export class Orchestrator {
   private async thorWorkspace(task: Task): Promise<string> {
     let branch = task.branch;
     if (!branch) {
-      if (task.issueNumber === undefined || !task.refined) throw new Error('Thor needs an issue number and a refined task');
+      if (task.issueNumber === undefined || !task.refined) throw new Error('Eitri needs an issue number and a refined task');
       branch = branchName(task.issueNumber, task.refined.title);
       this.patch(task.id, { branch });
     }
     return this.workspaces.taskWorkspace(task.id, task.repo, branch, await this.defaultBranch(task.repo));
   }
 
-  // ---- Thor slot ----
+  // ---- Eitri slot ----
 
   private requestDispatch(): void {
     void this.dispatch().catch((e) => this.log(`dispatch: ${message(e)}`));
   }
 
-  /** Give Thor the next queued task when nobody holds him. Re-entrant calls coalesce into one more pass. */
+  /** Give Eitri the next queued task when nobody holds him. Re-entrant calls coalesce into one more pass. */
   private async dispatch(): Promise<void> {
     if (this.dispatching) {
       this.dispatchAgain = true;
@@ -641,13 +641,13 @@ export class Orchestrator {
     }
   }
 
-  /** A queue head Thor cannot start leaves the queue as an error, so it never blocks the tasks behind it. */
+  /** A queue head Eitri cannot start leaves the queue as an error, so it never blocks the tasks behind it. */
   private async dispatchTo(taskId: string): Promise<void> {
     try {
       await this.send(taskId, { type: 'thor_dispatched' });
     } catch (e) {
       this.log(`dispatch: task ${taskId}: ${message(e)}`);
-      await this.send(taskId, { type: 'run_failed', error: `Could not start Thor: ${message(e)}` })
+      await this.send(taskId, { type: 'run_failed', error: `Could not start Eitri: ${message(e)}` })
         .catch((e2) => this.log(`dispatch: task ${taskId}: run_failed: ${message(e2)}`));
     }
   }

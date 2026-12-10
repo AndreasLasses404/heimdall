@@ -11,36 +11,36 @@ describe('needsYouReason', () => {
   describe('refinement_review', () => {
     const review = (conversation: unknown[]) => mkTask('a', { state: 'refinement_review', conversation: conversation as never });
 
-    it('counts the open questions of Saga\'s latest reply, singular and plural', () => {
-      expect(needsYouReason(review([saga(['a?'])]))).toBe('Saga has 1 open question');
-      expect(needsYouReason(review([saga(['a?', 'b?', 'c?'])]))).toBe('Saga has 3 open questions');
+    it('counts the open questions of Mímir\'s latest reply, singular and plural', () => {
+      expect(needsYouReason(review([saga(['a?'])]))).toBe('Mímir has 1 open question');
+      expect(needsYouReason(review([saga(['a?', 'b?', 'c?'])]))).toBe('Mímir has 3 open questions');
     });
 
     it('uses the latest saga reply, not an earlier one or an owner message', () => {
-      expect(needsYouReason(review([saga(['a?', 'b?']), owner, saga(['c?']), owner]))).toBe('Saga has 1 open question');
-      expect(needsYouReason(review([saga(['a?', 'b?']), owner, saga([], refined)]))).toBe('Ready to hand to Thor');
+      expect(needsYouReason(review([saga(['a?', 'b?']), owner, saga(['c?']), owner]))).toBe('Mímir has 1 open question');
+      expect(needsYouReason(review([saga(['a?', 'b?']), owner, saga([], refined)]))).toBe('Ready to hand to Eitri');
     });
 
-    it('is ready for Thor with no questions and a refined task', () => {
-      expect(needsYouReason(review([saga([], refined)]))).toBe('Ready to hand to Thor');
+    it('is ready for Eitri with no questions and a refined task', () => {
+      expect(needsYouReason(review([saga([], refined)]))).toBe('Ready to hand to Eitri');
     });
 
     it('questions win over a refined task', () => {
-      expect(needsYouReason(review([saga(['a?'], refined)]))).toBe('Saga has 1 open question');
+      expect(needsYouReason(review([saga(['a?'], refined)]))).toBe('Mímir has 1 open question');
     });
 
-    it('says Saga advises against the task with neither questions nor a refined task', () => {
-      expect(needsYouReason(review([saga([])]))).toBe('Saga advises against this task');
+    it('says Mímir advises against the task with neither questions nor a refined task', () => {
+      expect(needsYouReason(review([saga([])]))).toBe('Mímir advises against this task');
     });
 
     it('treats missing questions on an old row as none', () => {
-      expect(needsYouReason(review([saga(undefined)]))).toBe('Saga advises against this task');
-      expect(needsYouReason(review([saga(undefined, refined)]))).toBe('Ready to hand to Thor');
+      expect(needsYouReason(review([saga(undefined)]))).toBe('Mímir advises against this task');
+      expect(needsYouReason(review([saga(undefined, refined)]))).toBe('Ready to hand to Eitri');
     });
 
-    it('advises against with no Saga reply at all', () => {
-      expect(needsYouReason(review([]))).toBe('Saga advises against this task');
-      expect(needsYouReason(review([owner]))).toBe('Saga advises against this task');
+    it('advises against with no Mímir reply at all', () => {
+      expect(needsYouReason(review([]))).toBe('Mímir advises against this task');
+      expect(needsYouReason(review([owner]))).toBe('Mímir advises against this task');
     });
   });
 

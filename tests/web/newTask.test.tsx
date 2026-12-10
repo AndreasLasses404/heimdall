@@ -17,7 +17,7 @@ const repoSelect = async () => {
   await waitFor(() => expect(repo.options).toHaveLength(3));
   return repo;
 };
-const startButton = () => screen.getByRole('button', { name: 'Start with Saga' }) as HTMLButtonElement;
+const startButton = () => screen.getByRole('button', { name: 'Start with Mímir' }) as HTMLButtonElement;
 const panel = (name: string) => screen.getByRole('heading', { level: 2, name }).closest('section')!;
 const refined = (title: string) => ({ title, goal: '', context: '', acceptanceCriteria: [], outOfScope: [], notesForThor: '' }) as unknown as Task['refined'];
 
@@ -47,7 +47,7 @@ describe('NewTask', () => {
   it('has an h1 next to a decorative rune tile, and a labelled tablist', async () => {
     const { container } = render(<NewTask />);
     await repoSelect();
-    expect(screen.getByRole('heading', { level: 1, name: 'Saga' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Mímir' })).toBeTruthy();
     expect(container.querySelector('.saga-tile')!.getAttribute('aria-hidden')).toBe('true');
     const tabs = screen.getByRole('tablist', { name: 'Task source' });
     const [prompt, issue] = within(tabs).getAllByRole('tab');
@@ -64,7 +64,7 @@ describe('NewTask', () => {
     expect(screen.getByText('Choose a repo to begin.')).toBeTruthy();
     fireEvent.change(repo, { target: { value: 'o/r' } });
     expect(repo.hasAttribute('data-missing')).toBe(false);
-    expect(screen.getByText('Starts a Saga run on your Pro usage.')).toBeTruthy();
+    expect(screen.getByText('Starts a Mímir run on your Pro usage.')).toBeTruthy();
     expect(screen.queryByText(/confirm/i)).toBeNull();
   });
 
@@ -87,13 +87,13 @@ describe('NewTask', () => {
     await waitFor(() => expect(api.createTask).toHaveBeenCalledWith({ repo: 'o/s', issueNumber: 9 }));
   });
 
-  it('lists only the tasks Saga is refining, as links, in "Saga is weaving"', async () => {
+  it('lists only the tasks Mímir is refining, as links, in "Mímir is pondering"', async () => {
     api.taskPage.mockResolvedValue({ items: [
       mkTask('a', { state: 'refining', repo: 'o/r', spend: 0.31, refined: refined('Paginate the log') }),
       mkTask('b', { state: 'building', repo: 'o/s' }),
     ] });
     render(<NewTask />);
-    const weaving = panel('Saga is weaving');
+    const weaving = panel('Mímir is pondering');
     const link = await within(weaving).findByRole('link', { name: /Paginate the log/ });
     expect(link.getAttribute('href')).toBe('#/task/a');
     expect(link.textContent).toContain('o/r');
@@ -101,10 +101,10 @@ describe('NewTask', () => {
     expect(within(weaving).getAllByRole('link')).toHaveLength(1);
   });
 
-  it('says so when Saga is weaving nothing, and says what Saga gives back', async () => {
+  it('says so when Mímir is pondering nothing, and says what Mímir gives back', async () => {
     render(<NewTask />);
     await repoSelect();
-    expect(within(panel('Saga is weaving')).getByText('Saga is not refining anything right now.')).toBeTruthy();
-    expect(within(panel('What Saga gives back')).getByText('You review it before anything is built.')).toBeTruthy();
+    expect(within(panel('Mímir is pondering')).getByText('Mímir is not refining anything right now.')).toBeTruthy();
+    expect(within(panel('What Mímir gives back')).getByText('You review it before anything is built.')).toBeTruthy();
   });
 });

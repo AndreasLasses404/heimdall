@@ -11,7 +11,7 @@ export function DecisionPanel({ onDecide, reason, detail, canThor = true }: {
   onDecide: (choice: Choice, notes?: string) => void;
   reason?: string;
   detail?: string;
-  canThor?: boolean;   // false when the task has no refined task for Thor to build
+  canThor?: boolean;   // false when the task has no refined task for Eitri to build
 }) {
   const [notes, setNotes] = useState('');
   const notesId = useId();
@@ -25,9 +25,9 @@ export function DecisionPanel({ onDecide, reason, detail, canThor = true }: {
       <label className="field-label" htmlFor={notesId}>Notes for the next run (optional)</label>
       <textarea id={notesId} className="needs-field" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Optional guidance for the next run" />
       <div className="action-row">
-        <button className="btn-saga" onClick={() => onDecide('saga', notes)}><span className="btn-rune" aria-hidden="true">ᚨ</span>Back to Saga</button>
-        <button className="btn-thor" disabled={!canThor} title={canThor ? undefined : 'No refined task yet: send it to Saga first'} onClick={() => onDecide('thor', notes)}>
-          <span className="btn-rune" aria-hidden="true">ᚦ</span>Send to Thor
+        <button className="btn-saga" onClick={() => onDecide('saga', notes)}><span className="btn-rune" aria-hidden="true">ᚨ</span>Back to Mímir</button>
+        <button className="btn-thor" disabled={!canThor} title={canThor ? undefined : 'No refined task yet: send it to Mímir first'} onClick={() => onDecide('thor', notes)}>
+          <span className="btn-rune" aria-hidden="true">ᚲ</span>Send to Eitri
         </button>
         <ConfirmDiscard className="btn-discard push-right" onDiscard={() => onDecide('discard')} />
       </div>
