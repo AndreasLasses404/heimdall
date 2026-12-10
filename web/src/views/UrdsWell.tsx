@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode, RefObject } from 'react';
 import { useDragAutoScroll } from '../useDragAutoScroll.ts';
 import { api } from '../api.ts';
-import type { BoardItem, Card, CardPatch, Task } from '../api.ts';
+import type { BoardItem, Card, CardPatch } from '../api.ts';
 import { useBoard } from '../useBoard.ts';
 import type { BoardSection } from '../useBoard.ts';
 import { DoneChip, SkuldCard, TaskCard } from '../components/BoardCard.tsx';
@@ -343,11 +343,7 @@ export function UrdsWell() {
             <SkuldCard key={`${card.id}:${card.updatedAt}`} card={card} actions={{
               onSave: (patch) => act(api.updateCard(card.id, patch)),
               onDelete: () => act(api.deleteCard(card.id)),
-              onSend: () => {
-                api.createTask({ cardId: card.id })
-                  .then((t: Task) => { location.hash = `#/task/${encodeURIComponent(t.id)}`; })
-                  .catch((e: Error) => setError(e.message));
-              },
+              onSend: () => act(api.createTask({ cardId: card.id })),
               onKeyMove: (d) => {
                 const to = i + d;
                 if (to < 0 || to >= skuld.length) return;
