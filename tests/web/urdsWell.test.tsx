@@ -299,12 +299,23 @@ describe('UrdsWell', () => {
     await waitFor(() => expect(api.deleteCard).toHaveBeenCalledWith('B'));
   });
 
-  it('Send to Mímir creates the task and opens its view', async () => {
+  it('Send to Mímir creates the task and stays on the board', async () => {
     render(<UrdsWell />);
     await screen.findByText('Alpha');
     fireEvent.click(within(skuldCard('Alpha')).getByRole('button', { name: 'Send to Mímir' }));
     await waitFor(() => expect(api.createTask).toHaveBeenCalledWith({ cardId: 'A' }));
-    await waitFor(() => expect(location.hash).toBe('#/task/task-9'));
+    await waitFor(() => expect(api.board).toHaveBeenCalledTimes(2));
+    expect(api.createTask).toHaveBeenCalledTimes(1);
+    expect(location.hash).toBe('#/well');
+  });
+
+  it('Send to Mímir shows the error and stays on the board when creation fails', async () => {
+    api.createTask.mockRejectedValueOnce(new Error('boom'));
+    render(<UrdsWell />);
+    await screen.findByText('Alpha');
+    fireEvent.click(within(skuldCard('Alpha')).getByRole('button', { name: 'Send to Mímir' }));
+    await screen.findByText('boom');
+    expect(location.hash).toBe('#/well');
   });
 
   it('Alt+ArrowUp and Alt+ArrowDown move a card one place', async () => {
