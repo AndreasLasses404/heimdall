@@ -480,10 +480,33 @@ export class Workspaces {
     await rm(join(this.home, 'tmp', `pr-${reviewId}`), { recursive: true, force: true });
   }
 
-  async remove(taskId: string): Promise<void> {
+  /**
+   * Move the task's base to where `<base>` stands on GitHub now, so Eitri can merge it into the branch and still
+   * pass importThorWork's "builds on the base" check. The one place BASE_REF moves (ensureTrusted never does).
+   * Fetches origin with the token in the trusted clone only; Eitri's workspace is not touched. The new base must
+   * contain the old one: a force-pushed base is refused with a readable error instead of guessed at.
+   */
+  async refreshBase(taskId: string, repo: string, base: string): Promise<void> {
+    const trusted = await this.requireTrusted(taskId);
+    const remoteRef = `refs/remotes/origin/${base}`;
+    // `+`: if upstream rewrote the base the remote-tracking ref follows it, and the check below refuses it.
+    await this.remote(trusted, ['fetch', '-q', '--no-tags', 'origin', `+refs/heads/${base}:${remoteRef}`]);
+    if (!(await this.hasRef(trusted, BASE_REF))) throw new Error(`task "${taskId}" has no base to refresh`);
+    if (!(await this.isAncestor(trusted, BASE_REF, remoteRef))) {
+      throw new Error(`${repo}'s ${base} no longer contains the commit this task was based on (it was probably force-pushed upstream), so Heimdall will not guess how to update the branch: send the task back to Mímir or discard it`);
+    }
+    await this.local(trusted, ['update-ref', BASE_REF, remoteRef]);
+  }
+
+  /** Delete only Eitri's workspace (and any half-built one); the trusted clone and the rest of the task's data stay. */
+  async removeWorkspace(taskId: string): Promise<void> {
     const dir = await this.findTaskDir(taskId);
     if (dir) await rm(dir, { recursive: true, force: true });
     for (const partial of await this.taskDirs(`${taskId}.partial`)) await rm(partial, { recursive: true, force: true });
+  }
+
+  async remove(taskId: string): Promise<void> {
+    await this.removeWorkspace(taskId);
     await rm(join(this.home, 'reviews', taskId), { recursive: true, force: true });
     await rm(join(this.home, 'import', taskId), { recursive: true, force: true });
     await rm(this.trustedDir(taskId), { recursive: true, force: true });

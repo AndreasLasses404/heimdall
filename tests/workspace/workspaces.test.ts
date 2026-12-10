@@ -128,6 +128,87 @@ describe('Workspaces', () => {
     expect(await ws.reviewDiff('t1')).not.toContain('rewritten');
   });
 
+  describe('refreshBase (sending an approved PR back to fix its merge)', () => {
+    /** Eitri's accepted work on the branch, then upstream's base moves on. */
+    const approvedThenBaseMoves = async (w: Workspaces) => {
+      const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await commit(dir, 'feature');
+      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      const accepted = await head(trustedOf(), 'refs/heads/heimdall/1-x');
+      const seed = join(root, 'seed');
+      await commit(seed, 'upstream');
+      await git(seed, ['push', bare, 'main']);
+      return { dir, accepted, newBase: await head(bare, 'main') };
+    };
+
+    it('moves the base to origin/<base> in the trusted clone, with the token, and runs no git in Eitri\'s workspace', async () => {
+      const calls: Array<{ cwd: string; args: string[]; token: boolean }> = [];
+      const w = mk((cwd, args, o) => { calls.push({ cwd, args, token: o?.token !== undefined }); return git(cwd, args, o); });
+      const { dir, newBase } = await approvedThenBaseMoves(w);
+      const oldBase = await head(trustedOf(), 'refs/heimdall/base');
+      expect(oldBase).not.toBe(newBase);
+      calls.length = 0;
+      await w.refreshBase('t1', 'acme/app', 'main');
+      expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(newBase);
+      expect(await head(trustedOf(), 'refs/remotes/origin/main')).toBe(newBase);
+      expect(calls.every((c) => c.cwd === trustedOf())).toBe(true);
+      expect(calls.filter((c) => c.token).map((c) => c.args[0])).toEqual(['fetch']);
+      expect(calls.some((c) => c.args.includes('--force') || c.args.includes('push'))).toBe(false);
+      expect(await exists(dir)).toBe(true); // refreshing the base alone leaves Eitri's workspace alone
+    });
+
+    it('a rebuilt workspace starts at the accepted branch and has the fresh origin/<base>; merging it in passes importThorWork and the review diff is against the new base', async () => {
+      const { dir, accepted, newBase } = await approvedThenBaseMoves(ws);
+      await ws.refreshBase('t1', 'acme/app', 'main');
+      await ws.removeWorkspace('t1');
+      expect(await exists(dir)).toBe(false);
+      expect(await exists(join(trustedOf(), '.git'))).toBe(true); // the trusted clone and its accepted work stay
+      expect(await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main')).toBe(dir);
+      expect(await head(dir)).toBe(accepted);
+      expect(await head(dir, 'origin/main')).toBe(newBase);
+      // Eitri's merge, with no network: origin/main is already there.
+      await git(dir, [...ID, 'merge', '--no-edit', 'origin/main']);
+      await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
+      await git(trustedOf(), ['merge-base', '--is-ancestor', newBase, 'refs/heads/heimdall/1-x']); // rejects unless it is an ancestor
+      const diff = await ws.reviewDiff('t1');
+      expect(diff).toContain('+feature');
+      expect(diff).not.toContain('upstream');
+    });
+
+    it('without the refresh, the review diff would still carry the base\'s newer changes (why the base moves)', async () => {
+      const { dir } = await approvedThenBaseMoves(ws);
+      await git(dir, [...ID, 'fetch', '-q', 'origin']);
+      await git(dir, [...ID, 'merge', '--no-edit', 'origin/main']);
+      await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+      expect(await ws.reviewDiff('t1')).toContain('upstream');
+    });
+
+    it('refuses a base that was force-pushed upstream, with a readable error, and leaves the base where it was', async () => {
+      await approvedThenBaseMoves(ws);
+      const before = await head(trustedOf(), 'refs/heimdall/base');
+      const seed = join(root, 'seed');
+      await git(seed, ['checkout', '-q', '--orphan', 'rewritten']);
+      await commit(seed, 'rewritten');
+      await git(seed, ['push', '--force', bare, 'rewritten:main']);
+      await expect(ws.refreshBase('t1', 'acme/app', 'main')).rejects.toThrow(/force-pushed upstream/);
+      expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(before);
+    });
+
+    it('needs the task\'s trusted clone', async () => {
+      await expect(ws.refreshBase('nope', 'acme/app', 'main')).rejects.toThrow(/no trusted clone/);
+    });
+
+    it('removeWorkspace also clears a leftover .partial, and nothing else', async () => {
+      const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await mkdir(`${dir}.partial`, { recursive: true });
+      await ws.removeWorkspace('t1');
+      expect(await exists(dir)).toBe(false);
+      expect(await exists(`${dir}.partial`)).toBe(false);
+      expect(await exists(join(trustedOf(), '.git'))).toBe(true);
+    });
+  });
+
   describe('sandbox placeholder files', () => {
     // A workspace made before ad4ea64 has no placeholder entries in .git/info/exclude.
     const legacyWorkspace = async () => {

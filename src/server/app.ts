@@ -272,6 +272,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     need(req.params.id);
     return orchestrator.merge(req.params.id);
   });
+  // "Send back to fix": the owner's press sends an approved PR that cannot be merged back to Eitri. The server re-checks
+  // the PR itself (409 with the reason when it is not fixable) and takes nothing from the request.
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/fix-merge', async (req) => {
+    need(req.params.id);
+    return orchestrator.fixMerge(req.params.id);
+  });
 
   app.get('/api/queue', async () =>
     store.list({ states: ['queued'] }).sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0)));

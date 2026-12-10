@@ -1411,6 +1411,230 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(task(id).state).toBe('approved');
     });
 
+    describe('send back to fix (owner-triggered)', () => {
+      const seed = () => join(root, 'seed');
+      const failing = [
+        { name: 'build', conclusion: 'failure', detailsUrl: 'https://ci.example/build/7', title: 'Build failed', summary: '2 type errors' },
+        { name: 'ci/legacy', conclusion: 'error' },
+      ];
+      /** Upstream's base moves on (a commit Eitri's branch does not have). */
+      const baseMovesOn = async () => {
+        await writeFile(join(seed(), 'upstream.txt'), 'upstream\n');
+        await git(seed(), ['add', '.']);
+        await git(seed(), [...ID, 'commit', '-m', 'upstream']);
+        await git(seed(), ['push', bare, 'main']);
+      };
+      const approvedWith = async (pr: { mergeableState?: string; mergeable?: boolean }, checks = failing) => {
+        const id = await approvedTask();
+        const t = task(id);
+        gh.seedPr(REPO, t.prNumber!, pr);
+        gh.seedFailingChecks(REPO, t.reviewedSha!, checks);
+        return id;
+      };
+      const wasRefused = async (id: string, reason: RegExp) => {
+        const err = await orch.fixMerge(id).then(() => undefined, (e: unknown) => e);
+        expect(err).toBeInstanceOf(MergeRefused);
+        expect((err as MergeRefused).statusCode).toBe(409);
+        expect((err as MergeRefused).message).toMatch(reason);
+        expect(task(id).state).toBe('approved');
+        expect(store.transitions(id).some((t) => t.event === 'owner_fix_merge')).toBe(false);
+      };
+
+      it.each([
+        // [mergeableState, mergeable, failing checks?, ok, fixable]
+        ['clean', true, false, true, false],
+        ['has_hooks', true, false, true, false],
+        ['unstable', true, false, true, false],
+        ['unstable', true, true, true, true],
+        ['dirty', false, false, false, true],
+        ['behind', true, false, false, true],
+        ['blocked', true, false, false, false],
+        ['blocked', true, true, false, true],
+        ['clean', true, true, true, true],
+      ] as const)('preview of a %s PR (mergeable %s, failing checks %s): ok %s, fixable %s', async (mergeableState, mergeable, hasFailing, ok, fixable) => {
+        const id = await approvedWith({ mergeableState, mergeable }, hasFailing ? failing : []);
+        const p = await orch.mergePreview(id);
+        expect(p.ok).toBe(ok);
+        expect(p.fixable).toBe(fixable);
+        expect(p.failingChecks).toEqual(hasFailing ? failing : []);
+        expect(p.checksError).toBeUndefined();
+        expect(callsOf('listFailingChecks').at(-1)!.args).toEqual([REPO, task(id).reviewedSha]);
+      });
+
+      it.each([
+        ['a task that is not approved', (id: string) => store.update({ ...task(id), state: 'reviewing' }), /not approved/],
+        ['a verdict that is not an approval', (id: string) => store.update({ ...task(id), lastVerdict: verdict('fix') }), /not an approval/],
+        ['no recorded reviewedSha', (id: string) => store.update({ ...task(id), reviewedSha: undefined }), /did not record which commit/],
+      ])('is never fixable for %s, even with a conflict and failing checks', async (_name, spoil, reason) => {
+        const id = await approvedWith({ mergeableState: 'dirty', mergeable: false });
+        spoil(id);
+        const p = await orch.mergePreview(id);
+        expect(p).toMatchObject({ ok: false, fixable: false, reason: expect.stringMatching(reason) });
+        expect(p.failingChecks).toEqual([]);
+      });
+
+      it.each([
+        ['a draft PR', { draft: true }, /is a draft/],
+        ['a closed PR', { __close: true }, /is closed/],
+        ['a merged PR', { __merge: true }, /already merged/],
+        ['a head that moved since the review', { headSha: 'c'.repeat(40) }, /head moved/],
+      ] as const)('is not fixable for %s', async (_name, change, reason) => {
+        const id = await approvedWith({ mergeableState: 'dirty', mergeable: false });
+        const n = task(id).prNumber!;
+        if ('__close' in change) gh.closePrExternally(REPO, n);
+        else if ('__merge' in change) gh.mergePr(REPO, n);
+        else gh.seedPr(REPO, n, change);
+        expect(await orch.mergePreview(id)).toMatchObject({ ok: false, fixable: false, reason: expect.stringMatching(reason) });
+        await wasRefused(id, reason);
+      });
+
+      it('a failed read of the checks (no Checks access: 403, or 404) leaves ok/reason as they were and says the checks could not be read', async () => {
+        const id = await approvedWith({ mergeableState: 'blocked', mergeable: true });
+        const before = await orch.mergePreview(id);
+        for (const status of [403, 404]) {
+          gh.failNext('listFailingChecks', Object.assign(new Error('Resource not accessible by personal access token'), { status }));
+          const p = await orch.mergePreview(id);
+          expect(p).toMatchObject({ ok: false, reason: before.reason, fixable: false, failingChecks: [] });
+          expect(p.checksError).toMatch(new RegExp(`could not be read \\(${status}\\).*Checks and Commit statuses`));
+        }
+        gh.failNext('listFailingChecks', new Error('socket hang up'));
+        expect((await orch.mergePreview(id)).checksError).toMatch(/could not be read: socket hang up/);
+      });
+
+      it('a failed read of the checks does not stop a conflict from being fixed', async () => {
+        const id = await approvedWith({ mergeableState: 'dirty', mergeable: false });
+        gh.failNext('listFailingChecks', Object.assign(new Error('forbidden'), { status: 403 }));
+        expect(await orch.mergePreview(id)).toMatchObject({
+          ok: false, fixable: true, failingChecks: [], checksError: expect.stringMatching(/could not be read/),
+        });
+      });
+
+      it('a failed read of the checks leaves a clean PR mergeable', async () => {
+        const id = await approvedTask();
+        gh.failNext('listFailingChecks', Object.assign(new Error('forbidden'), { status: 403 }));
+        expect(await orch.mergePreview(id)).toMatchObject({ ok: true, fixable: false, checksError: expect.stringMatching(/could not be read/) });
+        expect((await orch.merge(id)).state).toBe('merged');
+      });
+
+      it('merging never reads the checks (merge behaviour is unchanged)', async () => {
+        const id = await approvedWith({ mergeableState: 'unstable' });
+        expect((await orch.merge(id)).state).toBe('merged');
+        expect(callsOf('listFailingChecks')).toHaveLength(0);
+      });
+
+      it('answers 409 with the reason when the PR is not fixable, and changes nothing', async () => {
+        const clean = await approvedWith({ mergeableState: 'clean' }, []);
+        await wasRefused(clean, /nothing for Eitri to fix/);
+        const blocked = await approvedWith({ mergeableState: 'blocked' }, []);
+        await wasRefused(blocked, /blocked by branch protection or required checks/);
+        expect(prs().every((p) => p.state === 'open')).toBe(true);
+      });
+
+      it('refuses a task that is not approved', async () => {
+        await expect(orch.fixMerge('nope')).rejects.toThrow(/unknown task/);
+        const id = await approvedWith({ mergeableState: 'dirty', mergeable: false });
+        store.update({ ...task(id), state: 'awaiting_decision' });
+        await expect(orch.fixMerge(id)).rejects.toThrow(/not approved/);
+        expect(task(id).state).toBe('awaiting_decision');
+      });
+
+      it('approved → owner fix → queued → building → reviewing → approved: Eitri merges the new base, Forseti reviews again', async () => {
+        const id = await approvedWith({ mergeableState: 'dirty', mergeable: false });
+        const before = task(id);
+        await baseMovesOn();
+        const upstreamHead = (await git(root, ['ls-remote', bare, 'refs/heads/main'])).stdout.split('\t')[0]!;
+        // Something Eitri left in his old workspace must not survive: the workspace is rebuilt.
+        await writeFile(join(workspaceDir(id), 'stale.txt'), 'old\n');
+        let staleSeen: boolean | undefined;
+        let baseSeen: string | undefined;
+        thorWork = async (cwd) => {
+          staleSeen = await exists(join(cwd, 'stale.txt'));
+          baseSeen = (await git(cwd, ['rev-parse', 'origin/main'])).stdout.trim();
+          await git(cwd, [...ID, 'merge', '--no-edit', 'origin/main']); // no network: origin/main is already there
+        };
+        fake.script('thor', ok('thor-2', report)).script('forseti', ok('forseti-2', verdict('approve')));
+        const remoteBefore = (await git(root, ['ls-remote', bare, `refs/heads/${before.branch}`])).stdout.split('\t')[0];
+        expect(remoteBefore).toBe(before.reviewedSha);
+
+        await orch.fixMerge(id);
+        await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 2);
+
+        const t = task(id);
+        expect(store.transitions(id).map((x) => [x.event, x.fromState, x.toState]).slice(-5)).toEqual([
+          ['owner_fix_merge', 'approved', 'queued'],
+          ['thor_dispatched', 'queued', 'building'],
+          ['thor_finished', 'building', 'reviewing'],
+          ['pr_ready', 'reviewing', 'reviewing'],
+          ['forseti_verdict', 'reviewing', 'approved'],
+        ]);
+        expect(t.fixRound).toBe(0);
+        expect(t.fixContext).toBeUndefined();
+        // Eitri's workspace was rebuilt with the fresh base; his prompt carries the refined task, then the fix.
+        expect(staleSeen).toBe(false);
+        expect(baseSeen).toBe(upstreamHead);
+        const prompt = specs('thor')[1].prompt;
+        expect(prompt.startsWith(`# ${refined.title}`)).toBe(true);
+        expect(prompt).toContain('### The branch conflicts with `origin/main`');
+        expect(prompt).toContain('git merge origin/main');
+        expect(prompt).toContain('- **build** (failure): Build failed: 2 type errors (details: https://ci.example/build/7)');
+        expect(prompt).toContain('- **ci/legacy** (error)');
+        // Trusted side: base moved, the merge was imported and pushed on top of the old branch (no force), PR kept.
+        expect((await git(trustedDir(id), ['rev-parse', 'refs/heimdall/base'])).stdout.trim()).toBe(upstreamHead);
+        expect(t.reviewedSha).not.toBe(before.reviewedSha);
+        expect(t.reviewedSha).toBe(await trustedThorSha(id));
+        await git(trustedDir(id), ['merge-base', '--is-ancestor', before.reviewedSha!, t.reviewedSha!]);
+        await git(trustedDir(id), ['merge-base', '--is-ancestor', upstreamHead, t.reviewedSha!]);
+        expect((await git(root, ['ls-remote', bare, `refs/heads/${t.branch}`])).stdout.split('\t')[0]).toBe(t.reviewedSha);
+        const pushes = gitCalls.filter((c) => c.args[0] === 'push');
+        expect(pushes).toHaveLength(2); // the first work, then the fix: both plain pushes of the branch
+        expect(pushes.every((c) => c.args.every((a) => a !== '--force' && a !== '-f' && !a.startsWith('--force') && !a.startsWith('+')))).toBe(true);
+        expect(gitCalls.filter((c) => c.cwd === workspaceDir(id))).toEqual([]); // never git in Eitri's workspace
+        expect(gitCalls.some((c) => c.cwd === trustedDir(id) && c.token && c.args[0] === 'fetch' && c.args.includes('+refs/heads/main:refs/remotes/origin/main'))).toBe(true);
+        expect(prs()).toHaveLength(1);
+        // Forseti reviewed the diff against the new base: Eitri's work, not upstream's commit.
+        expect(specs('forseti')[1].prompt).toMatch(/work-\d+\.txt/);
+        expect(specs('forseti')[1].prompt).not.toContain('upstream.txt');
+        // And the preview of the updated PR is mergeable again.
+        gh.seedPr(REPO, t.prNumber!, { headSha: t.reviewedSha, mergeableState: 'clean', mergeable: true });
+        gh.seedFailingChecks(REPO, t.reviewedSha!, []);
+        expect(await orch.mergePreview(id)).toMatchObject({ ok: true, fixable: false });
+        expect(logs).toEqual([]);
+      });
+
+      it('a behind-only fix needs no failing checks: Eitri is told to merge the base and nothing else', async () => {
+        const id = await approvedWith({ mergeableState: 'behind', mergeable: true }, []);
+        fake.script('thor', ok('thor-2', report)).script('forseti', ok('forseti-2', verdict('approve')));
+        await orch.fixMerge(id);
+        await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 2);
+        const prompt = specs('thor')[1].prompt;
+        expect(prompt).toContain('is behind `origin/main`');
+        expect(prompt).not.toContain('Failing checks');
+        expect(task(id).fixRound).toBe(0);
+      });
+
+      it('a base that was force-pushed upstream fails with a readable error and Eitri never runs; the owner can see why', async () => {
+        const id = await approvedWith({ mergeableState: 'dirty', mergeable: false });
+        await git(seed(), ['checkout', '-q', '--orphan', 'rewritten']);
+        await writeFile(join(seed(), 'rewritten.txt'), 'x\n');
+        await git(seed(), ['add', '.']);
+        await git(seed(), [...ID, 'commit', '-m', 'rewritten']);
+        await git(seed(), ['push', '--force', bare, 'rewritten:main']);
+        await orch.fixMerge(id);
+        await inState(id, 'awaiting_decision');
+        expect(task(id)).toMatchObject({ decisionReason: 'error', decisionDetail: expect.stringMatching(/force-pushed upstream/) });
+        expect(specs('thor')).toHaveLength(1);
+        expect(await exists(workspaceDir(id))).toBe(true); // the old workspace is only removed once the base moved
+        expect(task(id).queuePosition).toBeUndefined();
+      });
+
+      it('a GitHub failure while reading the PR leaves the task approved', async () => {
+        const id = await approvedWith({ mergeableState: 'dirty', mergeable: false });
+        gh.failNext('prDetails', new Error('boom'));
+        await expect(orch.fixMerge(id)).rejects.toThrow(MergeRefused);
+        expect(task(id).state).toBe('approved');
+      });
+    });
+
     it('a merge racing a poll of the same PR ends merged exactly once', async () => {
       const id = await approvedTask();
       await Promise.all([orch.merge(id), orch.pollPrs()]);

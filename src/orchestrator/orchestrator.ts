@@ -15,7 +15,7 @@ import { estimateUsd } from '../budget/pricing.ts';
 import type { EventBus } from '../events/bus.ts';
 import { holdsThor, newTask, renderFindings, renderRefinedTask, transition } from '../tasks/stateMachine.ts';
 import { MergeRefused } from '../tasks/types.ts';
-import type { Effect, MergeMethod, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
+import type { Effect, FailingCheck, FixContext, MergeMethod, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
 import { MERGE_METHODS } from '../github/githubClient.ts';
 
 export type Deps = {
@@ -32,6 +32,12 @@ export type Deps = {
 export type MergePreview = {
   prNumber?: number; url?: string; title?: string; base?: string; head?: string;
   method?: MergeMethod; mergeableState?: string; ok: boolean; reason?: string;
+  /** The owner may send the PR back to Eitri to fix: it conflicts with or is behind its base, or checks on its head fail. */
+  fixable: boolean;
+  /** The failing checks on the PR's head commit (empty when none, or when they could not be read: see checksError). */
+  failingChecks: FailingCheck[];
+  /** Set when the checks could not be read (for example a token without Checks / Commit statuses access). */
+  checksError?: string;
 };
 
 // GitHub's mergeable_state values that mean the PR may be merged: unstable only has non-required checks failing or pending.
@@ -174,7 +180,29 @@ export class Orchestrator {
 
   /** Read-only: what a merge would do and whether it would be allowed right now. Never merges. */
   async mergePreview(taskId: string): Promise<MergePreview> {
-    return (await this.checkMerge(this.task(taskId))).preview;
+    return (await this.checkMerge(this.task(taskId), true)).preview;
+  }
+
+  /**
+   * The owner's "Send back to fix": an approved PR that conflicts with (or is behind) its base, or whose checks fail,
+   * goes back to Eitri, and Forseti reviews the result again. Nothing is trusted from the client: the PR is re-read
+   * and re-checked inside the task's serialization, and the fix context comes from that read.
+   * Throws MergeRefused (task stays approved) when the PR is not fixable.
+   */
+  fixMerge(taskId: string): Promise<Task> {
+    return this.serialize(taskId, async () => {
+      const task = this.task(taskId);
+      const { preview } = await this.checkMerge(task, true);
+      if (!preview.fixable) {
+        throw new MergeRefused(preview.reason ?? 'There is nothing for Eitri to fix: the PR has no conflicts, is not behind its base and has no failing checks');
+      }
+      const state = preview.mergeableState;
+      const fix: FixContext = {
+        base: preview.base!, failingChecks: preview.failingChecks,
+        ...(state === 'dirty' || state === 'behind' ? { branchState: state } : {}),
+      };
+      return this.apply(taskId, { type: 'owner_fix_merge', fix });
+    });
   }
 
   /**
@@ -201,8 +229,8 @@ export class Orchestrator {
   }
 
   /** The one place that decides whether a merge may happen: the preview and the merge itself both use it. */
-  private async checkMerge(task: Task): Promise<{ preview: MergePreview; reviewedSha?: string }> {
-    const preview: MergePreview = { ok: false, prNumber: task.prNumber };
+  private async checkMerge(task: Task, withChecks = false): Promise<{ preview: MergePreview; reviewedSha?: string }> {
+    const preview: MergePreview = { ok: false, prNumber: task.prNumber, fixable: false, failingChecks: [] };
     const refuse = (reason: string) => ({ preview: { ...preview, ok: false, reason }, reviewedSha: task.reviewedSha });
     if (task.prNumber === undefined) return refuse(`The task has no PR to merge (state: ${task.state})`);
     let pr;
@@ -233,6 +261,17 @@ export class Orchestrator {
     if (pr.headSha !== task.reviewedSha) {
       return refuse(`The PR's head moved since Forseti's review (reviewed ${task.reviewedSha.slice(0, 7)}, now ${pr.headSha.slice(0, 7)}): merge on GitHub or have it reviewed again`);
     }
+    // The PR is the commit Forseti approved: from here it may be sent back to Eitri if it cannot be merged as it is.
+    if (withChecks) {
+      try {
+        preview.failingChecks = await this.github.listFailingChecks(task.repo, pr.headSha);
+      } catch (e) {
+        // A token without Checks / Commit statuses access (403/404) must not break the preview: only the fix is affected.
+        const status = (e as { status?: number } | null)?.status;
+        preview.checksError = `The checks on ${pr.headSha.slice(0, 7)} could not be read${status ? ` (${status})` : ''}: ${message(e)}. Give the token read access to Checks and Commit statuses to see and fix failing checks.`;
+      }
+    }
+    preview.fixable = pr.mergeableState === 'dirty' || pr.mergeableState === 'behind' || preview.failingChecks.length > 0;
     if (pr.mergeable === null) return refuse('GitHub is still checking mergeability; try again');
     if (pr.mergeable !== true || !MERGEABLE_STATES.includes(pr.mergeableState)) {
       return refuse(mergeStateReason(pr.mergeableState, pr.base));
@@ -321,6 +360,10 @@ export class Orchestrator {
           // On failure the follow-up run_failed takes the task out of the queue; skip enqueue/dispatch.
           if (!(await this.recordHandoff(taskId))) return;
           break;
+        case 'refresh_base':
+          // On failure the follow-up run_failed takes the task out of the queue; skip enqueue/dispatch.
+          if (!(await this.refreshBase(taskId))) return;
+          break;
         case 'enqueue':
           this.store.enqueue(taskId, effect.front);
           this.requestDispatch();
@@ -351,6 +394,26 @@ export class Orchestrator {
     }
     if (task.prNumber !== undefined) {
       await this.bestEffort(taskId, 'PR note', () => this.github.comment(task.repo, task.prNumber!, PR_RE_REFINED_NOTE));
+    }
+    return true;
+  }
+
+  /**
+   * Before Eitri fixes a PR's merge: the trusted clone fetches origin and moves the task's base to the current
+   * `origin/<base>`, and Eitri's workspace is rebuilt from it (at the accepted branch, with the fresh origin/<base>).
+   * All of it is Heimdall's own git in the trusted clone; nothing runs inside Eitri's old workspace, which is only deleted.
+   */
+  private async refreshBase(taskId: string): Promise<boolean> {
+    const task = this.task(taskId);
+    try {
+      const base = task.fixContext?.base ?? (await this.defaultBranch(task.repo));
+      if (!task.branch) throw new Error('the task has no branch yet');
+      await this.workspaces.refreshBase(taskId, task.repo, base);
+      await this.workspaces.removeWorkspace(taskId);
+      await this.workspaces.taskWorkspace(taskId, task.repo, task.branch, base);
+    } catch (e) {
+      this.followUp(taskId, { type: 'run_failed', error: `Could not bring the branch up to date with its base: ${message(e)}` });
+      return false;
     }
     return true;
   }

@@ -1,6 +1,6 @@
 import { assertHeimdallBranch } from '../../src/github/githubClient.ts';
 import { MERGE_METHODS } from '../../src/github/githubClient.ts';
-import type { GitHubClient, Issue, MergeMethod, OpenPr, PrDetails, PrState } from '../../src/github/githubClient.ts';
+import type { FailingCheck, GitHubClient, Issue, MergeMethod, OpenPr, PrDetails, PrState } from '../../src/github/githubClient.ts';
 
 type FakePr = {
   number: number; branch: string; base: string; title: string; body: string; state: 'open' | 'closed'; merged: boolean; reviews: string[];
@@ -20,6 +20,7 @@ export class FakeGitHub implements GitHubClient {
   branches = new Map<string, Set<string>>();
   defaultBranches = new Map<string, string>();
   mergeMethods = new Map<string, MergeMethod[]>(); // per repo; default: all three allowed
+  failingChecks = new Map<string, FailingCheck[]>(); // by `${repo}@${sha}`; default: none fail
   private nextNumber = new Map<string, number>();
   private failures = new Map<string, Error[]>();
 
@@ -57,6 +58,10 @@ export class FakeGitHub implements GitHubClient {
   }
   allowMergeMethods(repo: string, methods: MergeMethod[]): void {
     this.mergeMethods.set(repo, methods);
+  }
+  /** Set the failing checks GitHub reports on a commit (an empty list: everything passes). */
+  seedFailingChecks(repo: string, sha: string, checks: FailingCheck[]): void {
+    this.failingChecks.set(`${repo}@${sha}`, checks.map((c) => ({ ...c })));
   }
   closePrExternally(repo: string, n: number): void {
     const pr = this.pr(repo, n);
@@ -129,6 +134,9 @@ export class FakeGitHub implements GitHubClient {
       p.merged = true;
       return { sha: fakeSha(0xabc000 + p.number) };
     });
+  }
+  async listFailingChecks(repo: string, sha: string): Promise<FailingCheck[]> {
+    return this.enter('listFailingChecks', [repo, sha], () => (this.failingChecks.get(`${repo}@${sha}`) ?? []).map((c) => ({ ...c })));
   }
   async closePr(repo: string, pr: number) { return this.enter('closePr', [repo, pr], () => { this.pr(repo, pr).state = 'closed'; }); }
   async deleteBranch(repo: string, branch: string) {

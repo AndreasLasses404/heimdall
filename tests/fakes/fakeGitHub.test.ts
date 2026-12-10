@@ -54,6 +54,20 @@ describe('FakeGitHub', () => {
     expect((await gh.prDetails('o/r', n)).mergeable).toBe(true);
   });
 
+  it('listFailingChecks reports the seeded failures per commit, a copy each time, and nothing by default', async () => {
+    const gh = new FakeGitHub();
+    const sha = 'a'.repeat(40);
+    expect(await gh.listFailingChecks('o/r', sha)).toEqual([]);
+    gh.seedFailingChecks('o/r', sha, [{ name: 'build', conclusion: 'failure', detailsUrl: 'https://ci/1', summary: 'boom' }]);
+    const got = await gh.listFailingChecks('o/r', sha);
+    expect(got).toEqual([{ name: 'build', conclusion: 'failure', detailsUrl: 'https://ci/1', summary: 'boom' }]);
+    got[0]!.name = 'changed';
+    expect((await gh.listFailingChecks('o/r', sha))[0]!.name).toBe('build');
+    expect(await gh.listFailingChecks('o/r', 'b'.repeat(40))).toEqual([]);
+    gh.failNext('listFailingChecks', Object.assign(new Error('forbidden'), { status: 403 }));
+    await expect(gh.listFailingChecks('o/r', sha)).rejects.toMatchObject({ status: 403 });
+  });
+
   it('deleteBranch refuses non-heimdall branches', async () => {
     const gh = new FakeGitHub();
     await expect(gh.deleteBranch('o/r', 'main')).rejects.toThrow(/heimdall\//);

@@ -31,6 +31,17 @@ describe('buildDialogue', () => {
     expect(e).toMatchObject({ from: 'owner', to: 'saga', body: 'also dark mode' });
   });
 
+  it('owner_fix_merge goes owner to Eitri and lists what he is to fix; a bare event still shows', () => {
+    const fix = { base: 'main', branchState: 'dirty', failingChecks: [{ name: 'build', conclusion: 'failure' }] };
+    const [e, bare] = buildDialogue(mk(), [tr('owner_fix_merge', { type: 'owner_fix_merge', fix }), tr('owner_fix_merge', { type: 'owner_fix_merge' })]);
+    expect(e).toMatchObject({
+      from: 'owner', to: 'thor', kind: 'owner_fix_merge', title: 'Sent back to Eitri to fix the PR',
+      items: ['The branch conflicts with its base', 'Failing check: build (failure)'],
+    });
+    expect(bare).toMatchObject({ from: 'owner', to: 'thor', kind: 'owner_fix_merge' });
+    expect(bare!.items).toBeUndefined();
+  });
+
   it('saga_replied goes Mímir to owner with the first paragraph of findings and questions as items', () => {
     const reply = { findings: 'Found auth code', questions: ['OAuth?', 'Which provider?'], refinedTask: refined };
     const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);

@@ -11,6 +11,7 @@ Your working directory is your task workspace: a clone of the repository already
 - Never touch git remotes or credentials: do not add, change or remove remotes, do not fetch from or push to them, do not read or write tokens, SSH keys or credential files.
 - Do not switch to or rewrite other branches, and do not force-reset history you did not create in this task.
 - Network access is limited to package registries (for installing dependencies). Do not try to reach anything else.
+- If the task asks you to merge `origin/<base>` into your branch (the owner sent a PR back to fix conflicts or failing checks), do it locally with `git merge origin/<base>`: that ref is already in your workspace, so there is nothing to fetch. Use a merge commit; never rebase, reset or force anything.
 - If you are continuing after review findings or owner notes, address each finding on the same branch and keep the earlier good work.
 
 ## Sub-agents
