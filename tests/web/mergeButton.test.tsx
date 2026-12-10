@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
-const api = vi.hoisted(() => ({ mergePreview: vi.fn(), merge: vi.fn() }));
+const api = vi.hoisted(() => ({ mergePreview: vi.fn(), merge: vi.fn(), fixMerge: vi.fn() }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 const { MergeButton } = await import('../../web/src/components/MergeButton.tsx');
 
@@ -160,6 +160,89 @@ describe('MergeButton', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm merge' }));
     await screen.findByText(/still checking mergeability/);
     expect(onMerged).not.toHaveBeenCalled();
+  });
+
+  describe('Send back to fix', () => {
+    const buttons = () => screen.getAllByRole('button').filter((b) => b.closest('[role=alertdialog]')).map((b) => b.textContent);
+    const failing = [
+      { name: 'build', conclusion: 'failure', detailsUrl: 'https://ci.example/build/1' },
+      { name: 'ci/legacy', conclusion: 'error' },
+    ];
+
+    it('is not shown when the PR is not fixable (also when the fields are missing)', async () => {
+      await open(preview({ ok: false, reason: 'A required approval is missing', mergeableState: 'blocked', fixable: false, failingChecks: [] }));
+      expect(screen.queryByRole('button', { name: 'Send back to fix' })).toBeNull();
+      expect(buttons()).toEqual(['Cancel']);
+      cleanup();
+      await open(preview());
+      expect(screen.queryByRole('button', { name: 'Send back to fix' })).toBeNull();
+      expect(buttons()).toEqual(['Cancel', 'Confirm merge']);
+      expect(screen.getByRole('alertdialog').querySelector('.merge-fix')).toBeNull();
+    });
+
+    it('a conflicting PR lists the conflict and offers the button next to Cancel; no Confirm merge', async () => {
+      await open(preview({ ok: false, reason: 'The PR has merge conflicts with main; resolve them first', mergeableState: 'dirty', fixable: true, failingChecks: [] }));
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog.textContent).toContain('The branch conflicts with main');
+      expect(buttons()).toEqual(['Cancel', 'Send back to fix']);
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    });
+
+    it('a PR that is behind says so', async () => {
+      await open(preview({ ok: false, reason: 'behind', mergeableState: 'behind', fixable: true, failingChecks: [] }));
+      expect(screen.getByRole('alertdialog').textContent).toContain('The branch is behind main');
+      expect(screen.queryByRole('button', { name: 'Send back to fix' })).toBeTruthy();
+    });
+
+    it('lists the failing checks, linking those with a details URL', async () => {
+      await open(preview({ ok: false, reason: 'blocked by a required check', mergeableState: 'blocked', fixable: true, failingChecks: failing }));
+      expect(screen.getByRole('link', { name: 'build' }).getAttribute('href')).toBe('https://ci.example/build/1');
+      expect(screen.getByText('ci/legacy').closest('a')).toBeNull();
+      expect(screen.getByRole('alertdialog').textContent).toContain('(failure)');
+      expect(screen.getByRole('alertdialog').textContent).toContain('(error)');
+      expect(buttons()).toEqual(['Cancel', 'Send back to fix']);
+    });
+
+    it('an unstable PR with failing non-required checks offers both Confirm merge and Send back to fix', async () => {
+      await open(preview({ mergeableState: 'unstable', fixable: true, failingChecks: failing }));
+      expect(buttons()).toEqual(['Cancel', 'Send back to fix', 'Confirm merge']);
+      expect(screen.getByRole('link', { name: 'build' })).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm merge' }));
+    });
+
+    it('pressing it calls the fix endpoint only (no merge), closes the dialog and refreshes the parent', async () => {
+      const refresh = await open(preview({ ok: false, reason: 'conflicts', mergeableState: 'dirty', fixable: true, failingChecks: failing }));
+      api.fixMerge.mockResolvedValue({});
+      fireEvent.click(screen.getByRole('button', { name: 'Send back to fix' }));
+      await waitFor(() => expect(api.fixMerge).toHaveBeenCalledWith('t1'));
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(api.merge).not.toHaveBeenCalled();
+    });
+
+    it('Cancel sends nothing', async () => {
+      const refresh = await open(preview({ ok: false, reason: 'conflicts', mergeableState: 'dirty', fixable: true, failingChecks: [] }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(api.fixMerge).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it('an error is shown in the dialog\'s error notice, the dialog stays open and the parent is not refreshed', async () => {
+      const refresh = await open(preview({ ok: false, reason: 'conflicts', mergeableState: 'dirty', fixable: true, failingChecks: [] }));
+      api.fixMerge.mockRejectedValue(new Error('The PR\'s head moved since Forseti\'s review'));
+      fireEvent.click(screen.getByRole('button', { name: 'Send back to fix' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('head moved');
+      expect(alert.className).toContain('danger');
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it('shows that the checks could not be read, without a fix button when nothing else is fixable', async () => {
+      await open(preview({ ok: false, reason: 'blocked', mergeableState: 'blocked', fixable: false, failingChecks: [], checksError: 'The checks on abc1234 could not be read (403): forbidden' }));
+      expect(screen.getByRole('alertdialog').textContent).toContain('could not be read (403)');
+      expect(screen.queryByRole('button', { name: 'Send back to fix' })).toBeNull();
+    });
   });
 
   it('a failed preview request shows the error and no panel', async () => {

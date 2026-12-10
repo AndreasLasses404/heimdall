@@ -37,6 +37,7 @@ describe('http api', () => {
   let sent: Array<{ id: string; event: TaskEvent }>;
   let merged: string[];
   let previews: string[];
+  let fixed: Array<{ id: string; extra: unknown[] }>;
   let saved: HeimdallConfig[];
   let failWith: Error | undefined;
   let rateLimits: Array<Record<string, unknown>>;
@@ -48,7 +49,7 @@ describe('http api', () => {
     dir = mkdtempSync(join(tmpdir(), 'heimdall-app-'));
     store = new TaskStore(openDb(join(dir, 'h.db')));
     bus = new EventBus();
-    sent = []; merged = []; previews = []; saved = []; failWith = undefined; rateLimits = []; env = {};
+    sent = []; merged = []; previews = []; fixed = []; saved = []; failWith = undefined; rateLimits = []; env = {};
     cfg = {
       home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription', anthropicApiKey: 'sk-SECRET',
       agents: {
@@ -70,6 +71,11 @@ describe('http api', () => {
       merge: async (id: string) => {
         if (failWith) throw failWith;
         merged.push(id);
+        return store.get(id)!;
+      },
+      fixMerge: async (id: string, ...rest: unknown[]) => {
+        if (failWith) throw failWith;
+        fixed.push({ id, extra: rest });
         return store.get(id)!;
       },
       rateLimits: () => rateLimits,
@@ -128,6 +134,30 @@ describe('http api', () => {
     expect(forbidden.statusCode).toBe(403);
     expect(forbidden.json().error).toContain('Contents and Pull requests');
     expect(merged).toEqual([]);
+  });
+
+  it('POST /fix-merge asks the orchestrator to send the task back, trusting nothing from the request; unknown task is 404', async () => {
+    store.insert(mkTask('t1', 'approved', { prNumber: 7 }));
+    const r = await app.inject({
+      method: 'POST', url: '/api/tasks/t1/fix-merge', headers: HOST,
+      payload: { fixable: true, failingChecks: [{ name: 'x' }], fix: { base: 'evil' } },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().id).toBe('t1');
+    expect(fixed).toEqual([{ id: 't1', extra: [] }]); // only the task id reaches the orchestrator
+    expect(merged).toEqual([]);
+    expect(sent).toEqual([]);
+    expect((await app.inject({ method: 'POST', url: '/api/tasks/nope/fix-merge', headers: HOST })).statusCode).toBe(404);
+    expect(fixed).toHaveLength(1);
+  });
+
+  it('POST /fix-merge answers 409 with the reason when the PR is not fixable', async () => {
+    store.insert(mkTask('t1', 'approved'));
+    failWith = new MergeRefused('The merge is blocked by branch protection or required checks');
+    const r = await app.inject({ method: 'POST', url: '/api/tasks/t1/fix-merge', headers: HOST });
+    expect(r.statusCode).toBe(409);
+    expect(r.json()).toEqual({ error: 'The merge is blocked by branch protection or required checks' });
+    expect(fixed).toEqual([]);
   });
 
   it('invalid transition returns 409 and unknown task 404', async () => {

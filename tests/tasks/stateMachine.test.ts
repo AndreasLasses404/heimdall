@@ -129,6 +129,102 @@ describe('transition table', () => {
     expect(r.task.ownerNotes).toBeUndefined();
   });
 
+  describe('owner_fix_merge (sending an approved PR back to fix its merge)', () => {
+    const failing = [
+      { name: 'build', conclusion: 'failure', detailsUrl: 'https://ci/1', title: 'Build failed', summary: '2 type errors' },
+      { name: 'ci/legacy', conclusion: 'error' },
+    ];
+    const approved = (extra: Partial<Task> = {}) => base('approved', { refined, handoffCount: 1, fixRound: 2, prNumber: 9, issueNumber: 7, branch: 'heimdall/7-x', ...extra });
+
+    it('approved → queued with fixRound 0, refreshing the base and enqueueing at the front', () => {
+      const fix = { base: 'main', branchState: 'dirty' as const, failingChecks: failing };
+      const r = run(approved(), { type: 'owner_fix_merge', fix });
+      expect(r.task.state).toBe('queued');
+      expect(r.task.fixRound).toBe(0);
+      expect(r.task.fixContext).toEqual(fix);
+      expect(r.effects).toEqual([{ kind: 'refresh_base' }, { kind: 'enqueue', front: true }]);
+    });
+
+    it('is accepted without a context too', () => {
+      const r = run(approved(), { type: 'owner_fix_merge' });
+      expect(r.task.state).toBe('queued');
+      expect(r.task.fixContext).toBeUndefined();
+      expect(kinds(r)).toEqual(['refresh_base', 'enqueue']);
+    });
+
+    it.each(['refining', 'refinement_review', 'queued', 'building', 'reviewing', 'awaiting_decision', 'paused_budget', 'merged', 'closed', 'discarded'] as const)(
+      'is not allowed in %s', (state) => {
+        expect(() => run(base(state, { refined }), { type: 'owner_fix_merge', fix: { base: 'main', failingChecks: [] } })).toThrow(InvalidTransition);
+      });
+
+    it('Eitri\'s prompt is the refined task followed by the merge fix: a conflict', () => {
+      const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', branchState: 'dirty', failingChecks: [] } }).task;
+      const r = run(queued, { type: 'thor_dispatched' });
+      const p = (r.effects[0] as { prompt: string }).prompt;
+      expect(p.startsWith(renderRefinedTask(refined))).toBe(true);
+      expect(p.indexOf('conflicts with `origin/main`')).toBeGreaterThan(renderRefinedTask(refined).length);
+      expect(p).toContain('git merge origin/main');
+      expect(p).toMatch(/merge commit/);
+      expect(p).toMatch(/Do not rebase/);
+      expect(p).toMatch(/force/);
+      expect(p).toMatch(/Resolve every conflict/);
+      expect(p).toMatch(/acceptance criterion above met/);
+      expect(p).not.toContain('Failing checks');
+      expect(r.task.state).toBe('building');
+      expect(r.task.fixContext).toBeUndefined(); // rendered once, then cleared
+    });
+
+    it('says "behind" for a branch that is behind its base', () => {
+      const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'develop', branchState: 'behind', failingChecks: [] } }).task;
+      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      expect(p).toContain('is behind `origin/develop`');
+      expect(p).toContain('git merge origin/develop');
+    });
+
+    it('lists each failing check with its name, conclusion, summary and details URL, and says to fix the cause', () => {
+      const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', failingChecks: failing } }).task;
+      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      expect(p).toContain('### Failing checks');
+      expect(p).toContain('- **build** (failure): Build failed: 2 type errors (details: https://ci/1)');
+      expect(p).toContain('- **ci/legacy** (error)');
+      expect(p).toMatch(/fix it in the code/);
+      expect(p).not.toContain('git merge');
+    });
+
+    it('both problems, and the owner notes after them', () => {
+      const queued = { ...run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', branchState: 'dirty' as const, failingChecks: failing } }).task, ownerNotes: 'careful' };
+      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      expect(p.indexOf('conflicts with')).toBeLessThan(p.indexOf('### Failing checks'));
+      expect(p.indexOf('### Failing checks')).toBeLessThan(p.indexOf('Notes from the owner'));
+    });
+
+    it('a failed base refresh (queued → awaiting_decision) can be retried: choosing Eitri refreshes the base again', () => {
+      const fix = { base: 'main', branchState: 'behind' as const, failingChecks: [] };
+      const queued = run(approved(), { type: 'owner_fix_merge', fix }).task;
+      const failed = run(queued, { type: 'run_failed', error: 'could not fetch' }).task;
+      expect(failed.state).toBe('awaiting_decision');
+      expect(failed.fixContext).toEqual(fix);
+      const retry = run(failed, { type: 'owner_decision', choice: 'thor' });
+      expect(retry.task.state).toBe('queued');
+      expect(retry.effects).toEqual([{ kind: 'refresh_base' }, { kind: 'enqueue', front: true }]);
+    });
+
+    it('a normal Eitri retry (no merge fix pending) does not refresh the base', () => {
+      const t = base('awaiting_decision', { decisionReason: 'error', refined, issueNumber: 7 });
+      expect(run(t, { type: 'owner_decision', choice: 'thor' }).effects).toEqual([{ kind: 'enqueue', front: true }]);
+    });
+
+    it('the usual flow follows: building → reviewing → approved again, with fixRound reset (not counted against the cap)', () => {
+      let t = run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', failingChecks: failing } }).task;
+      t = run(t, { type: 'thor_dispatched' }).task;
+      t = run(t, { type: 'thor_finished', report, sessionId: 'T' }).task;
+      t = run(t, { type: 'pr_ready', prNumber: 9 }).task;
+      const r = run(t, { type: 'forseti_verdict', verdict: { verdict: 'approve', summary: 's', findings: [] }, sessionId: 'F' });
+      expect(r.task.state).toBe('approved');
+      expect(r.task.fixRound).toBe(0);
+    });
+  });
+
   it('building + thor_finished → reviewing', () => {
     const r = run(base('building'), { type: 'thor_finished', report, sessionId: 'T1' });
     expect(r.task.state).toBe('reviewing');
