@@ -76,9 +76,9 @@ export type Task = {
 
 export type TaskEvent =
   | { type: 'owner_message'; text: string }
-  | { type: 'saga_replied'; reply: SagaReply; sessionId: string }
+  | { type: 'mimír_replied'; reply: SagaReply; sessionId: string }
   | { type: 'handoff' }
-  | { type: 'thor_dispatched' }
+  | { type: 'eitri_dispatched' }
   // The owner sends an approved PR back to Eitri to fix its merge conflicts, being behind its base, or failing checks.
   | { type: 'owner_fix_merge'; fix?: FixContext }
   | { type: 'thor_finished'; report: ThorReport; sessionId: string }

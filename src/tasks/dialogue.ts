@@ -54,7 +54,7 @@ function verdictEntry(ts: string, verdict: Verdict | undefined): DialogueEntry {
 }
 
 function sagaEntry(ts: string, reply: SagaReply | undefined): DialogueEntry {
-  const base = { ts, from: 'saga', to: 'owner', kind: 'saga_replied', title: 'Mímir replied' } as const;
+  const base = { ts, from: 'saga', to: 'owner', kind: 'mimír_replied', title: 'Mímir replied' } as const;
   return reply ? { ...base, body: nonEmpty(sagaSummary(reply)), items: reply.questions } : base;
 }
 
@@ -94,7 +94,7 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
       case 'owner_message':
         entries.push({ ts, from: 'owner', to: 'saga', kind: 'owner_message', title: 'Message to Mímir', body: typeof p?.text === 'string' ? p.text : undefined });
         break;
-      case 'saga_replied': {
+      case 'mimír_replied': {
         const reply = p?.reply as SagaReply | undefined;
         if (reply?.refinedTask) lastRefined = reply.refinedTask;
         entries.push(sagaEntry(ts, reply));
@@ -176,7 +176,7 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
           ? { ts, from: 'heimdall', kind: t.event, title: 'PR merged', tone: 'ok' }
           : { ts, from: 'heimdall', kind: t.event, title: 'PR closed without merging', tone: 'warn' });
         break;
-      default: // thor_dispatched, ...: nothing to say
+      default: // eitri_dispatched, ...: nothing to say
         break;
     }
   });

@@ -4,7 +4,7 @@
 When Saga's reply has a refined task **and** open questions, and the owner agrees with her proposals, the owner should be able to click Hand to Thor directly. There should be no extra Saga round just to say "yes, go with your defaults". Thor builds with her proposals as the chosen answers.
 
 ## Why a prompt change and not a code change
-Only the refined task carries forward. It is Thor's prompt (`thor_dispatched` in `src/tasks/stateMachine.ts`), the criteria Forseti reviews against, and the body of the issue and the PR. Saga's `questions` stay in the conversation. So a choice only counts if it is written into the draft.
+Only the refined task carries forward. It is Thor's prompt (`eitri_dispatched` in `src/tasks/stateMachine.ts`), the criteria Forseti reviews against, and the body of the issue and the PR. Saga's `questions` stay in the conversation. So a choice only counts if it is written into the draft.
 
 ## Approaches
 - **Saga writes her defaults into the draft (chosen).** The draft becomes the single contract, Forseti checks the defaults through the acceptance criteria, and the issue and PR show them. No schema or state machine changes.

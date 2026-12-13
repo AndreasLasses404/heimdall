@@ -566,7 +566,7 @@ export class Orchestrator {
       case 'success': {
         const sessionId = outcome.sessionId;
         const event: TaskEvent =
-          agent === 'saga' ? { type: 'saga_replied', reply: sagaReply(outcome.structured), sessionId }
+          agent === 'saga' ? { type: 'mimír_replied', reply: sagaReply(outcome.structured), sessionId }
           : agent === 'thor' ? { type: 'thor_finished', report: outcome.structured as ThorReport, sessionId }
           : { type: 'forseti_verdict', verdict: outcome.structured as Verdict, sessionId };
         this.followUp(taskId, event);
@@ -707,7 +707,7 @@ export class Orchestrator {
   /** A queue head Eitri cannot start leaves the queue as an error, so it never blocks the tasks behind it. */
   private async dispatchTo(taskId: string): Promise<void> {
     try {
-      await this.send(taskId, { type: 'thor_dispatched' });
+      await this.send(taskId, { type: 'eitri_dispatched' });
     } catch (e) {
       this.log(`dispatch: task ${taskId}: ${message(e)}`);
       await this.send(taskId, { type: 'run_failed', error: `Could not start Eitri: ${message(e)}` })

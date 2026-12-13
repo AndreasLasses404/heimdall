@@ -22,7 +22,7 @@ export type BuildCtx = {
 
 const loadPrompt = (name: string): string => readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), 'utf8');
 
-const SAGA_PROMPT = loadPrompt('saga');
+const mimír_PROMPT = loadPrompt('saga');
 const THOR_PROMPT = loadPrompt('thor');
 const THOR_HELPER_PROMPT = loadPrompt('thor-helper');
 const FORSETI_PROMPT = loadPrompt('forseti');
@@ -96,7 +96,7 @@ export function buildSagaRun(ctx: BuildCtx & { issueContext?: string; openIssueT
     prompt = parts.join('\n\n');
   }
   return buildRun(ctx, {
-    agent: 'saga', systemPrompt: SAGA_PROMPT, schema: sagaReplySchema,
+    agent: 'saga', systemPrompt: mimír_PROMPT, schema: sagaReplySchema,
     allowedTools: ['Read', 'Glob', 'Grep'], readOnly: true, bashWritable: false, maxSubagents: 0,
   }, prompt);
 }

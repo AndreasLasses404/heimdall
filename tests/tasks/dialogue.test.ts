@@ -42,33 +42,33 @@ describe('buildDialogue', () => {
     expect(bare!.items).toBeUndefined();
   });
 
-  it('saga_replied goes Mímir to owner with the first paragraph of findings and questions as items', () => {
+  it('mimír_replied goes Mímir to owner with the first paragraph of findings and questions as items', () => {
     const reply = { findings: 'Found auth code', questions: ['OAuth?', 'Which provider?'], refinedTask: refined };
-    const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
+    const [e] = buildDialogue(mk(), [tr('mimír_replied', { type: 'mimír_replied', reply })]);
     expect(e).toMatchObject({ from: 'saga', to: 'owner', body: 'Found auth code', items: ['OAuth?', 'Which provider?'] });
   });
 
-  it('saga_replied shows her summary as the body when she wrote one', () => {
+  it('mimír_replied shows her summary as the body when she wrote one', () => {
     const reply = { findings: 'Long findings.\n\nMore detail.', summary: 'Short version', questions: ['OAuth?'] };
-    const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
+    const [e] = buildDialogue(mk(), [tr('mimír_replied', { type: 'mimír_replied', reply })]);
     expect(e).toMatchObject({ body: 'Short version', items: ['OAuth?'] });
   });
 
-  it('saga_replied without a summary falls back to the first paragraph of the findings', () => {
+  it('mimír_replied without a summary falls back to the first paragraph of the findings', () => {
     const reply = { findings: 'First paragraph.\n\nSecond paragraph.', questions: [] };
-    const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
+    const [e] = buildDialogue(mk(), [tr('mimír_replied', { type: 'mimír_replied', reply })]);
     expect(e!.body).toBe('First paragraph.');
   });
 
-  it('saga_replied with blank findings and no summary has no body', () => {
+  it('mimír_replied with blank findings and no summary has no body', () => {
     const reply = { findings: '  ', questions: [] };
-    const [e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply })]);
+    const [e] = buildDialogue(mk(), [tr('mimír_replied', { type: 'mimír_replied', reply })]);
     expect(e!.body).toBeUndefined();
   });
 
   it('handoff is the brief: title, goal, notes, acceptance criteria as items', () => {
     const reply = { findings: 'f', questions: [], refinedTask: refined };
-    const [, e] = buildDialogue(mk(), [tr('saga_replied', { type: 'saga_replied', reply }), tr('handoff', { type: 'handoff' })]);
+    const [, e] = buildDialogue(mk(), [tr('mimír_replied', { type: 'mimír_replied', reply }), tr('handoff', { type: 'handoff' })]);
     expect(e).toMatchObject({ from: 'saga', to: 'thor', title: 'Brief for Eitri', items: ['form works', 'errors shown'] });
     expect(e!.body).toContain('Add login');
     expect(e!.body).toContain('Users can log in');
@@ -77,10 +77,10 @@ describe('buildDialogue', () => {
 
   it('each handoff shows the refinedTask of the Mímir reply before it, even after a re-refine', () => {
     const second: RefinedTask = { ...refined, title: 'Add SSO login', goal: 'SSO', acceptanceCriteria: ['sso works'] };
-    const reply = (r: RefinedTask) => ({ type: 'saga_replied', reply: { findings: 'f', questions: [], refinedTask: r } });
+    const reply = (r: RefinedTask) => ({ type: 'mimír_replied', reply: { findings: 'f', questions: [], refinedTask: r } });
     const out = buildDialogue(mk({ refined: second }), [
-      tr('saga_replied', reply(refined)), tr('handoff', { type: 'handoff' }),
-      tr('saga_replied', reply(second)), tr('handoff', { type: 'handoff' }),
+      tr('mimír_replied', reply(refined)), tr('handoff', { type: 'handoff' }),
+      tr('mimír_replied', reply(second)), tr('handoff', { type: 'handoff' }),
     ]).filter((e) => e.kind === 'handoff');
     expect(out.map((e) => e.items)).toEqual([['form works', 'errors shown'], ['sso works']]);
     expect(out[0]!.body).toContain('Add login');
@@ -145,9 +145,9 @@ describe('buildDialogue', () => {
     expect(out[0]!.body).toBe('boom');
   });
 
-  it('omits thor_dispatched and keeps chronological order', () => {
+  it('omits eitri_dispatched and keeps chronological order', () => {
     const out = buildDialogue(mk(), [
-      tr('created'), tr('thor_dispatched', { type: 'thor_dispatched' }), tr('pr_ready', { type: 'pr_ready', prNumber: 1 }),
+      tr('created'), tr('eitri_dispatched', { type: 'eitri_dispatched' }), tr('pr_ready', { type: 'pr_ready', prNumber: 1 }),
     ]);
     expect(out.map((e) => e.kind)).toEqual(['created', 'pr_ready']);
     expect(out[0]!.ts < out[1]!.ts).toBe(true);

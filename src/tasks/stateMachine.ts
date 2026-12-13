@@ -90,7 +90,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (s !== 'refinement_review') return bad();
       return to({ state: 'refining', conversation: [...task.conversation, { role: 'owner', text: event.text, ts: now() }] }, [{ kind: 'run_saga', prompt: event.text }]);
 
-    case 'saga_replied':
+    case 'mimír_replied':
       if (s !== 'refining') return bad();
       return to({ state: 'refinement_review', refined: event.reply.refinedTask, conversation: [...task.conversation, { role: 'saga', reply: event.reply, ts: now() }], sessions: { ...task.sessions, saga: event.sessionId } });
 
@@ -102,7 +102,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         [{ kind: 'record_handoff' }, { kind: 'enqueue', front: false }],
       );
 
-    case 'thor_dispatched': {
+    case 'eitri_dispatched': {
       if (s !== 'queued' || !task.refined) return bad();
       const parts = [renderRefinedTask(task.refined)];
       if (task.handoffCount > 1) {

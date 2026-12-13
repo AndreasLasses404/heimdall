@@ -35,8 +35,8 @@ describe('conversation', () => {
     const r = run(base('refinement_review'), { type: 'owner_message', text: 'also X' });
     expect(r.task.conversation).toEqual([{ role: 'owner', text: 'also X', ts: LATER }]);
   });
-  it('saga_replied appends a saga entry', () => {
-    const r = run(base('refining'), { type: 'saga_replied', reply, sessionId: 's' });
+  it('mimír_replied appends a saga entry', () => {
+    const r = run(base('refining'), { type: 'mimír_replied', reply, sessionId: 's' });
     expect(r.task.conversation).toEqual([{ role: 'saga', reply, ts: LATER }]);
   });
   it('owner_decision saga appends the rendered re-refinement prompt', () => {
@@ -60,8 +60,8 @@ describe('newTask', () => {
 });
 
 describe('transition table', () => {
-  it('refining + saga_replied → refinement_review', () => {
-    const r = run(base('refining'), { type: 'saga_replied', reply, sessionId: 'S1' });
+  it('refining + mimír_replied → refinement_review', () => {
+    const r = run(base('refining'), { type: 'mimír_replied', reply, sessionId: 'S1' });
     expect(r.task.state).toBe('refinement_review');
     expect(r.task.refined).toEqual(refined);
     expect(r.task.sessions.saga).toBe('S1');
@@ -75,8 +75,8 @@ describe('transition table', () => {
     expect(r.effects).toEqual([{ kind: 'run_saga', prompt: 'more' }]);
   });
 
-  it('saga_replied without a refined task clears the earlier draft (F2/F6: questions only, or a decline)', () => {
-    const r = run(base('refining', { refined }), { type: 'saga_replied', reply: { findings: 'not worth doing', questions: [] }, sessionId: 'S1' });
+  it('mimír_replied without a refined task clears the earlier draft (F2/F6: questions only, or a decline)', () => {
+    const r = run(base('refining', { refined }), { type: 'mimír_replied', reply: { findings: 'not worth doing', questions: [] }, sessionId: 'S1' });
     expect(r.task.state).toBe('refinement_review');
     expect(r.task.refined).toBeUndefined();
   });
@@ -105,8 +105,8 @@ describe('transition table', () => {
     expect(r.effects).toEqual([{ kind: 'record_handoff' }, { kind: 'enqueue', front: false }]);
   });
 
-  it('queued + thor_dispatched → building', () => {
-    const r = run(base('queued', { refined, handoffCount: 1, queuePosition: 0 }), { type: 'thor_dispatched' });
+  it('queued + eitri_dispatched → building', () => {
+    const r = run(base('queued', { refined, handoffCount: 1, queuePosition: 0 }), { type: 'eitri_dispatched' });
     expect(r.task.state).toBe('building');
     expect(kinds(r)).toEqual(['run_thor']);
     const p = (r.effects[0] as { prompt: string }).prompt;
@@ -114,15 +114,15 @@ describe('transition table', () => {
     expect(p).not.toContain('revised');
   });
 
-  it('queued + thor_dispatched with handoffCount>1 mentions revision and existing branch', () => {
-    const r = run(base('queued', { refined, handoffCount: 2, branch: 'heimdall/1-x' }), { type: 'thor_dispatched' });
+  it('queued + eitri_dispatched with handoffCount>1 mentions revision and existing branch', () => {
+    const r = run(base('queued', { refined, handoffCount: 2, branch: 'heimdall/1-x' }), { type: 'eitri_dispatched' });
     const p = (r.effects[0] as { prompt: string }).prompt;
     expect(p).toMatch(/revised/);
     expect(p).toMatch(/existing branch/);
   });
 
-  it('queued + thor_dispatched includes owner notes and clears them', () => {
-    const r = run(base('queued', { refined, handoffCount: 1, ownerNotes: 'watch out' }), { type: 'thor_dispatched' });
+  it('queued + eitri_dispatched includes owner notes and clears them', () => {
+    const r = run(base('queued', { refined, handoffCount: 1, ownerNotes: 'watch out' }), { type: 'eitri_dispatched' });
     const p = (r.effects[0] as { prompt: string }).prompt;
     expect(p).toContain('Notes from the owner');
     expect(p).toContain('watch out');
@@ -159,7 +159,7 @@ describe('transition table', () => {
 
     it('Eitri\'s prompt is the refined task followed by the merge fix: a conflict', () => {
       const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', branchState: 'dirty', failingChecks: [] } }).task;
-      const r = run(queued, { type: 'thor_dispatched' });
+      const r = run(queued, { type: 'eitri_dispatched' });
       const p = (r.effects[0] as { prompt: string }).prompt;
       expect(p.startsWith(renderRefinedTask(refined))).toBe(true);
       expect(p.indexOf('conflicts with `origin/main`')).toBeGreaterThan(renderRefinedTask(refined).length);
@@ -176,14 +176,14 @@ describe('transition table', () => {
 
     it('says "behind" for a branch that is behind its base', () => {
       const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'develop', branchState: 'behind', failingChecks: [] } }).task;
-      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      const p = (run(queued, { type: 'eitri_dispatched' }).effects[0] as { prompt: string }).prompt;
       expect(p).toContain('is behind `origin/develop`');
       expect(p).toContain('git merge origin/develop');
     });
 
     it('lists each failing check with its name, conclusion, summary and details URL, and says to fix the cause', () => {
       const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', failingChecks: failing } }).task;
-      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      const p = (run(queued, { type: 'eitri_dispatched' }).effects[0] as { prompt: string }).prompt;
       expect(p).toContain('### Failing checks');
       expect(p).toContain('- **build** (failure): Build failed: 2 type errors (details: https://ci/1)');
       expect(p).toContain('- **ci/legacy** (error)');
@@ -193,7 +193,7 @@ describe('transition table', () => {
 
     it('both problems, and the owner notes after them', () => {
       const queued = { ...run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', branchState: 'dirty' as const, failingChecks: failing } }).task, ownerNotes: 'careful' };
-      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      const p = (run(queued, { type: 'eitri_dispatched' }).effects[0] as { prompt: string }).prompt;
       expect(p.indexOf('conflicts with')).toBeLessThan(p.indexOf('### Failing checks'));
       expect(p.indexOf('### Failing checks')).toBeLessThan(p.indexOf('Notes from the owner'));
     });
@@ -216,7 +216,7 @@ describe('transition table', () => {
 
     it('the usual flow follows: building → reviewing → approved again, with fixRound reset (not counted against the cap)', () => {
       let t = run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', failingChecks: failing } }).task;
-      t = run(t, { type: 'thor_dispatched' }).task;
+      t = run(t, { type: 'eitri_dispatched' }).task;
       t = run(t, { type: 'thor_finished', report, sessionId: 'T' }).task;
       t = run(t, { type: 'pr_ready', prNumber: 9 }).task;
       const r = run(t, { type: 'forseti_verdict', verdict: { verdict: 'approve', summary: 's', findings: [] }, sessionId: 'F' });
@@ -439,9 +439,9 @@ describe('scenarios', () => {
   it('full happy path', () => {
     let r = newTask({ id: 't1', repo: 'o/r', source: { kind: 'prompt' }, prompt: 'p', now: NOW });
     const steps: TaskEvent[] = [
-      { type: 'saga_replied', reply, sessionId: 'S' },
+      { type: 'mimír_replied', reply, sessionId: 'S' },
       { type: 'handoff' },
-      { type: 'thor_dispatched' },
+      { type: 'eitri_dispatched' },
       { type: 'thor_finished', report, sessionId: 'T' },
       { type: 'pr_ready', prNumber: 5 },
       { type: 'forseti_verdict', verdict: verdict('approve'), sessionId: 'F' },
@@ -473,7 +473,7 @@ describe('scenarios', () => {
     expect(r.task.state).toBe('refining');
     expect(r.task.prNumber).toBe(7);
     expect(r.task.branch).toBe('heimdall/3-x');
-    r = run(r.task, { type: 'saga_replied', reply, sessionId: 'S2' });
+    r = run(r.task, { type: 'mimír_replied', reply, sessionId: 'S2' });
     r = run(r.task, { type: 'handoff' });
     expect(r.task.handoffCount).toBe(2);
     expect(r.task.fixRound).toBe(0);
@@ -497,7 +497,7 @@ describe('scenarios', () => {
   });
 
   it('default now produces an ISO timestamp', () => {
-    const r = transition(base('refining'), { type: 'saga_replied', reply, sessionId: 'S' });
+    const r = transition(base('refining'), { type: 'mimír_replied', reply, sessionId: 'S' });
     expect(new Date(r.task.updatedAt).toISOString()).toBe(r.task.updatedAt);
     expect(r.task.updatedAt).not.toBe(NOW);
   });

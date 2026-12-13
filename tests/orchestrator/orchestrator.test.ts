@@ -1562,7 +1562,7 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
         const t = task(id);
         expect(store.transitions(id).map((x) => [x.event, x.fromState, x.toState]).slice(-5)).toEqual([
           ['owner_fix_merge', 'approved', 'queued'],
-          ['thor_dispatched', 'queued', 'building'],
+          ['eitri_dispatched', 'queued', 'building'],
           ['thor_finished', 'building', 'reviewing'],
           ['pr_ready', 'reviewing', 'reviewing'],
           ['forseti_verdict', 'reviewing', 'approved'],

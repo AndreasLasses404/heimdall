@@ -138,7 +138,7 @@ describe('TaskView', () => {
     it('has a Timeline aside and a Live stream section, and the verdict only when there is one', async () => {
       api.task.mockResolvedValue(detail({
         state: 'building', fixRound: 1, prNumber: 7,
-        transitions: [{ ts: '2026-01-01T10:00:00Z', event: 'saga_done', fromState: 'refining', toState: 'refinement_review' }, { ts: '2026-01-01T11:00:00Z', event: 'handoff', fromState: 'refinement_review', toState: 'building' }],
+        transitions: [{ ts: '2026-01-01T10:00:00Z', event: 'mimír_done', fromState: 'refining', toState: 'refinement_review' }, { ts: '2026-01-01T11:00:00Z', event: 'handoff', fromState: 'refinement_review', toState: 'building' }],
         lastVerdict: { verdict: 'fix', summary: 'Needs work', findings: [{ severity: 'major', file: 'a.ts', line: 3, explanation: 'Bad key', suggestion: 'Use the header' }] },
       }));
       render(<TaskView id="t1" />);
