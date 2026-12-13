@@ -1,6 +1,6 @@
 import { assertHeimdallBranch } from '../../src/github/githubClient.ts';
-import { MERGE_METHODS } from '../../src/github/githubClient.ts';
-import type { FailingCheck, GitHubClient, Issue, MergeMethod, OpenPr, PrDetails, PrState } from '../../src/github/githubClient.ts';
+import { MERGE_METHODS, overallCiState, tailLog } from '../../src/github/githubClient.ts';
+import type { CiCheck, CiJobLog, CiStatus, FailingCheck, GitHubClient, Issue, MergeMethod, OpenPr, PrDetails, PrState } from '../../src/github/githubClient.ts';
 
 type FakePr = {
   number: number; branch: string; base: string; title: string; body: string; state: 'open' | 'closed'; merged: boolean; reviews: string[];
@@ -21,6 +21,8 @@ export class FakeGitHub implements GitHubClient {
   defaultBranches = new Map<string, string>();
   mergeMethods = new Map<string, MergeMethod[]>(); // per repo; default: all three allowed
   failingChecks = new Map<string, FailingCheck[]>(); // by `${repo}@${sha}`; default: none fail
+  ciChecks = new Map<string, CiCheck[][]>(); // by `${repo}@${sha}`: what successive ciStatus calls see (the last one repeats)
+  jobLogs = new Map<string, string | { reason: string }>(); // by `${repo}#${checkRunId}`
   private nextNumber = new Map<string, number>();
   private failures = new Map<string, Error[]>();
 
@@ -62,6 +64,18 @@ export class FakeGitHub implements GitHubClient {
   /** Set the failing checks GitHub reports on a commit (an empty list: everything passes). */
   seedFailingChecks(repo: string, sha: string, checks: FailingCheck[]): void {
     this.failingChecks.set(`${repo}@${sha}`, checks.map((c) => ({ ...c })));
+  }
+  /**
+   * Set the check runs and commit statuses GitHub reports on a commit. Several lists simulate CI progressing: each
+   * ciStatus call sees the next list, and the last one stays. Takes precedence over seedFailingChecks.
+   * sha '*' applies to every commit of the repo that has no seed of its own.
+   */
+  seedCi(repo: string, sha: string, ...steps: CiCheck[][]): void {
+    this.ciChecks.set(`${repo}@${sha}`, steps.map((s) => s.map((c) => ({ ...c }))));
+  }
+  /** The log of a GitHub Actions job (check run id), or the reason it cannot be downloaded. */
+  seedJobLog(repo: string, checkRunId: number, log: string | { reason: string }): void {
+    this.jobLogs.set(`${repo}#${checkRunId}`, log);
   }
   closePrExternally(repo: string, n: number): void {
     const pr = this.pr(repo, n);
@@ -137,6 +151,33 @@ export class FakeGitHub implements GitHubClient {
   }
   async listFailingChecks(repo: string, sha: string): Promise<FailingCheck[]> {
     return this.enter('listFailingChecks', [repo, sha], () => (this.failingChecks.get(`${repo}@${sha}`) ?? []).map((c) => ({ ...c })));
+  }
+  async ciStatus(repo: string, sha: string): Promise<CiStatus> {
+    return this.enter('ciStatus', [repo, sha], () => {
+      const steps = this.ciChecks.get(`${repo}@${sha}`) ?? this.ciChecks.get(`${repo}@*`);
+      let checks: CiCheck[];
+      if (steps) {
+        checks = (steps.length > 1 ? steps.shift()! : steps[0] ?? []).map((c) => ({ ...c }));
+      } else {
+        // Without a CI seed, the commit's failing checks (if any) are its only checks.
+        checks = (this.failingChecks.get(`${repo}@${sha}`) ?? []).map((f): CiCheck => ({
+          kind: 'check_run', name: f.name, status: 'completed', conclusion: f.conclusion,
+          ...(f.detailsUrl ? { detailsUrl: f.detailsUrl } : {}), ...(f.title ? { title: f.title } : {}), ...(f.summary ? { summary: f.summary } : {}),
+        }));
+      }
+      return { sha, state: overallCiState(checks), checks };
+    });
+  }
+  async ciJobLog(repo: string, check: CiCheck, opts: { maxBytes?: number } = {}): Promise<CiJobLog> {
+    return this.enter('ciJobLog', [repo, check.name], () => {
+      if (check.kind !== 'check_run' || check.app !== 'github-actions' || check.id === undefined) {
+        return { available: false, reason: 'not a GitHub Actions job, so its log cannot be downloaded (see the details link)' };
+      }
+      const log = this.jobLogs.get(`${repo}#${check.id}`);
+      if (log === undefined) return { available: false, reason: 'GitHub has no log for this job (404)' };
+      if (typeof log !== 'string') return { available: false, reason: log.reason };
+      return { available: true, ...tailLog(log, opts.maxBytes) };
+    });
   }
   async closePr(repo: string, pr: number) { return this.enter('closePr', [repo, pr], () => { this.pr(repo, pr).state = 'closed'; }); }
   async deleteBranch(repo: string, branch: string) {

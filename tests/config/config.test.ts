@@ -120,6 +120,30 @@ describe('config', () => {
     });
   });
 
+  describe('ci.waitMinutes', () => {
+    it('defaults to 15 when the key is missing, and a config built without it is valid', () => {
+      writeCfg({ githubToken: 't' });
+      expect(loadConfig(env).ci).toEqual({ waitMinutes: 15 });
+      writeCfg({ githubToken: 't', ci: {} });
+      expect(loadConfig(env).ci).toEqual({ waitMinutes: 15 });
+    });
+
+    it('takes a number from 0 up, and survives a save/load round trip', () => {
+      writeCfg({ githubToken: 't', ci: { waitMinutes: 0 } });
+      expect(loadConfig(env).ci).toEqual({ waitMinutes: 0 });
+      writeCfg({ githubToken: 't', ci: { waitMinutes: 30 } });
+      saveConfig(loadConfig(env));
+      expect(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).ci).toEqual({ waitMinutes: 30 });
+      expect(loadConfig(env).ci).toEqual({ waitMinutes: 30 });
+    });
+
+    it.each([-1, 'ten', 100_000, null])('rejects %j with a ConfigError that names the key', (value) => {
+      writeCfg({ githubToken: 't', ci: { waitMinutes: value } });
+      expect(() => loadConfig(env)).toThrow(ConfigError);
+      expect(() => loadConfig(env)).toThrow(/ci\.waitMinutes/);
+    });
+  });
+
   describe('auth', () => {
     it('defaults to subscription and needs no API key', () => {
       writeCfg({ githubToken: 't', repos: [] });

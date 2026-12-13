@@ -20,7 +20,13 @@ export type HeimdallConfig = {
   network: { defaultAllowedDomains: string[]; perRepo: Record<string, string[]> };
   // Top level, not under network: PUT /api/settings replaces cfg.network wholesale. Edited in the file only.
   git: { inheritNetworkEnv: boolean };
+  // Edited in the file only. How long Heimdall waits for a task PR's CI to finish before Forseti reviews it (0: do not wait).
+  // Optional in the type so a config built in code may leave it out: readers fall back to DEFAULT_CI_WAIT_MINUTES.
+  ci?: { waitMinutes: number };
 };
+
+export const DEFAULT_CI_WAIT_MINUTES = 15;
+export const MAX_CI_WAIT_MINUTES = 240;
 
 export class ConfigError extends Error {}
 
@@ -43,6 +49,7 @@ const fileSchema = z.object({
     perRepo: z.record(z.string(), z.array(z.string())),
   }).partial().optional(),
   git: z.object({ inheritNetworkEnv: z.boolean().optional() }).optional(),
+  ci: z.object({ waitMinutes: z.number().min(0).max(MAX_CI_WAIT_MINUTES).optional() }).optional(),
 });
 
 function defaults() {
@@ -54,6 +61,7 @@ function defaults() {
       defaultAllowedDomains: [...DEFAULT_ALLOWED_DOMAINS],
       perRepo: {} as Record<string, string[]>,
     },
+    ci: { waitMinutes: DEFAULT_CI_WAIT_MINUTES },
   };
 }
 
@@ -107,6 +115,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig
     agents,
     network: { ...d.network, ...f.network },
     git: { inheritNetworkEnv: f.git?.inheritNetworkEnv ?? false },
+    ci: { waitMinutes: f.ci?.waitMinutes ?? d.ci.waitMinutes },
   };
 }
 

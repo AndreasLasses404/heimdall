@@ -5,6 +5,7 @@ import type { Budget } from '../budget/budget.ts';
 import { UNKNOWN_RESET_RETRY_MS, resetTime } from '../budget/usageLimits.ts';
 import type { RateLimitSnapshot, UsageLimits } from '../budget/usageLimits.ts';
 import type { GitHubClient, Issue } from '../github/githubClient.ts';
+import { CI_LOG_MAX_BYTES, CI_LOG_MAX_JOBS, CI_LOG_MAX_TOTAL_BYTES, isActionsJob, isFailingCheck } from '../github/githubClient.ts';
 import { branchName } from '../workspace/workspaces.ts';
 import type { Workspaces } from '../workspace/workspaces.ts';
 import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../agents/runner.ts';
@@ -15,8 +16,9 @@ import { estimateUsd } from '../budget/pricing.ts';
 import type { EventBus } from '../events/bus.ts';
 import { holdsThor, newTask, renderFindings, renderRefinedTask, transition } from '../tasks/stateMachine.ts';
 import { MergeRefused } from '../tasks/types.ts';
-import type { Effect, FailingCheck, FixContext, MergeMethod, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
+import type { CiJobLog, CiReport, CiStatus, CiSummary, Effect, FailingCheck, FixContext, MergeMethod, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
 import { MERGE_METHODS } from '../github/githubClient.ts';
+import { DEFAULT_CI_WAIT_MINUTES } from '../config/config.ts';
 
 export type Deps = {
   cfg: HeimdallConfig; store: TaskStore; budget: Budget; usage: UsageLimits; github: GitHubClient; workspaces: Workspaces;
@@ -61,6 +63,16 @@ export type { RateLimitSnapshot } from '../budget/usageLimits.ts';
 type Agent = RunSpec['agent'];
 type RunHandle = ReturnType<AgentRunner['run']>;
 type EmitEvent = Parameters<EmitFn>[0];
+/** A CI wait in progress: `stopped` settles when it is cancelled, so its sleep does not outlive a Stop. */
+type CiWait = { cancelled: boolean; stopped: Promise<void>; cancel: () => void };
+
+const ciError = (e: unknown): string => {
+  const status = (e as { status?: number } | null)?.status;
+  const hint = status === 401 || status === 403 || status === 404 ? ' (give the token read access to Checks and Commit statuses)' : '';
+  return `${message(e)}${status ? ` [${status}]` : ''}${hint}`;
+};
+/** Errors a retry cannot fix: the token lacks access, or the commit is unknown. */
+const ciErrorIsFinal = (e: unknown): boolean => [401, 403, 404, 422].includes((e as { status?: number } | null)?.status ?? 0);
 
 const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
 // Mímir's schema requires only findings; questions default to none.
@@ -72,6 +84,16 @@ function sagaReply(structured: unknown): SagaReply {
 const TERMINAL: readonly TaskState[] = ['merged', 'closed', 'discarded'];
 const HEIMDALL_RUN = 'heimdall';
 const FORSETI_PROMPT = "Review this pull request against the refined task's acceptance criteria.";
+const FORSETI_CI_PROMPT = [
+  "The CI of this pull request turned red after you approved it. Review it again, focusing on the CI failure: the failing checks and their log excerpts are in the CI results section below.",
+  "Find the cause of each failing check (read the code and, where useful, reproduce the failure in the review worktree), then decide: if the cause is in the code, give verdict fix with findings that name the file and line and the concrete change; if it is an environment or infrastructure problem, say so explicitly in the summary and approve again.",
+  "The refined task's acceptance criteria still apply, but the CI failure is the reason for this review.",
+].join('\n\n');
+/** CI is re-read this often while Heimdall waits for it to finish, and the commit counts as having no CI if nothing shows up in 2 minutes. */
+const CI_POLL_MS = 20_000;
+const CI_APPEAR_MS = 2 * 60_000;
+/** Consecutive reads that may fail for a reason that can pass (a network blip) before the CI counts as unreadable. */
+const CI_READ_RETRIES = 2;
 const PR_RE_REFINED_NOTE = 'Task was re-refined; Eitri will update this PR.';
 const ABANDONED_LABEL = 'heimdall:abandoned';
 const VERDICT_LABEL: Record<Verdict['verdict'], string> = { approve: 'APPROVE', fix: 'FIX', re_refine: 'RE-REFINE' };
@@ -120,6 +142,8 @@ export class Orchestrator {
 
   private chains = new Map<string, Promise<unknown>>();
   private runs = new Map<string, RunHandle>();
+  // The CI wait before a task's Forseti run, running detached from the task's serialized chain.
+  private ciWaits = new Map<string, CiWait>();
   private finishing = new Set<Promise<void>>();
   private shuttingDown = false;
   private defaultBranches = new Map<string, string>();
@@ -324,7 +348,11 @@ export class Orchestrator {
       await this.send(t.id, { type: 'pr_closed', merged: pr.merged });
       return;
     }
-    if (pr.state !== 'open' || pr.mergeable !== false || pr.mergeableState !== 'dirty') return;
+    if (pr.state !== 'open') return;
+    if (pr.mergeable !== false || pr.mergeableState !== 'dirty') {
+      await this.pollApprovedCi(t, pr.headSha);
+      return;
+    }
     if (pr.headSha !== t.reviewedSha) {
       this.log(`pollPrs: task ${t.id} PR #${prNumber} conflicts with ${pr.base} but its head ${pr.headSha.slice(0, 7)} is not the reviewed commit ${t.reviewedSha?.slice(0, 7) ?? '(none)'}: not fixing it automatically`);
       return;
@@ -334,12 +362,41 @@ export class Orchestrator {
   }
 
   /**
+   * An approved PR whose head is still the commit Forseti reviewed: read its CI (the task's CI summary follows it). When
+   * the CI is failing, no automatic CI review has run for this SHA and Eitri's slot is free, Forseti reviews the
+   * failure (ci_failed). With the slot busy nothing happens and the next poll tries again. A SHA is reviewed once,
+   * so a red commit Forseti approved as an environment failure is not reviewed again. A read error is logged by the caller.
+   */
+  private async pollApprovedCi(t: Task, headSha: string): Promise<void> {
+    if (!t.reviewedSha || headSha !== t.reviewedSha) return;
+    let status: CiStatus;
+    try {
+      status = await this.github.ciStatus(t.repo, headSha);
+    } catch (e) {
+      this.noteCi(t.id, { sha: headSha, state: 'unavailable', checks: [], checkedAt: this.iso(), error: ciError(e) });
+      throw new Error(`could not read the CI of ${headSha.slice(0, 7)}: ${ciError(e)}`);
+    }
+    this.noteCi(t.id, this.ciSummary(status));
+    if (status.state !== 'failing' || t.ciReviewedSha === headSha) return;
+    // Checked again inside the task's serialization, with no await before the transition: the task may have moved on
+    // while GitHub was read, and the slot may have been taken since.
+    await this.serialize(t.id, async () => {
+      const cur = this.task(t.id);
+      if (cur.state !== 'approved' || cur.reviewedSha !== headSha || cur.ciReviewedSha === headSha) return;
+      if (this.store.list().some((x) => holdsThor(x.state, x.pausedFrom))) return;
+      await this.apply(t.id, { type: 'ci_failed', sha: headSha });
+    });
+  }
+
+  /**
    * Shutdown: abort every active run and wait until each has recorded its cost. The tasks keep
    * their running state, so the next boot marks them interrupted.
    */
   async abortAll(): Promise<void> {
     this.shuttingDown = true;
     this.cancelResume?.();
+    for (const w of [...this.ciWaits.values()]) w.cancel();
+    this.ciWaits.clear();
     for (const h of this.runs.values()) h.abort();
     await Promise.allSettled([...this.finishing]);
   }
@@ -388,7 +445,7 @@ export class Orchestrator {
       switch (effect.kind) {
         case 'run_saga': await this.startRun(taskId, 'saga', effect.prompt); break;
         case 'run_thor': await this.startRun(taskId, 'thor', effect.prompt); break;
-        case 'run_forseti': await this.startRun(taskId, 'forseti', FORSETI_PROMPT); break;
+        case 'run_forseti': await this.startReview(taskId, effect); break;
         case 'record_handoff':
           // On failure the follow-up run_failed takes the task out of the queue; skip enqueue/dispatch.
           if (!(await this.recordHandoff(taskId))) return;
@@ -407,7 +464,10 @@ export class Orchestrator {
           break;
         case 'push_and_open_pr': await this.pushAndOpenPr(taskId); break;
         case 'post_review': await this.postReview(taskId, effect.verdict); break;
-        case 'abort_run': this.runs.get(taskId)?.abort(); break;
+        case 'abort_run':
+          this.cancelCiWait(taskId);
+          this.runs.get(taskId)?.abort();
+          break;
         case 'discard_cleanup': await this.discardCleanup(taskId); break;
         case 'release_thor': this.requestDispatch(); break;
         case 'notify_owner': this.emitHeimdall(taskId, { kind: 'state', payload: { taskId, message: effect.message } }); break;
@@ -550,9 +610,158 @@ export class Orchestrator {
     }
   }
 
+  // ---- CI before a review ----
+
+  /**
+   * Forseti's run, after the CI of the commit he reviews has been read. This runs inside the task's serialization, so
+   * it only starts the wait: the wait itself is detached (an owner Stop, a PR close or a shutdown cancel it), and the
+   * run starts from reviewAfterCi. The task stays `reviewing`, so it keeps holding Eitri's slot meanwhile.
+   */
+  private async startReview(taskId: string, effect: { ciFocus?: boolean; resumed?: boolean }): Promise<void> {
+    if (this.shuttingDown) return;
+    this.cancelCiWait(taskId);
+    let sha: string;
+    try {
+      sha = await this.workspaces.reviewedSha(taskId);
+    } catch (e) {
+      if (this.shuttingDown) {
+        this.log(`task ${taskId}: review interrupted by shutdown: ${message(e)}`);
+        return;
+      }
+      this.followUp(taskId, { type: 'run_failed', error: message(e) });
+      return;
+    }
+    let cancel!: () => void;
+    const stopped = new Promise<void>((resolve) => { cancel = resolve; });
+    const wait: CiWait = { cancelled: false, stopped, cancel: () => { wait.cancelled = true; cancel(); } };
+    this.ciWaits.set(taskId, wait);
+    void this.reviewAfterCi(taskId, sha, wait, effect);
+  }
+
+  private cancelCiWait(taskId: string): void {
+    this.ciWaits.get(taskId)?.cancel();
+    this.ciWaits.delete(taskId);
+  }
+
+  private async reviewAfterCi(taskId: string, sha: string, wait: CiWait, effect: { ciFocus?: boolean; resumed?: boolean }): Promise<void> {
+    let ci: CiReport;
+    try {
+      // A usage-limit resume reads the CI once: it never waits a second time.
+      const minutes = effect.resumed ? 0 : (this.cfg.ci?.waitMinutes ?? DEFAULT_CI_WAIT_MINUTES);
+      ci = await this.gatherCi(taskId, sha, wait, minutes);
+    } catch (e) {
+      ci = { sha, state: 'unavailable', checks: [], logs: [], logsOmitted: [], error: ciError(e) };
+    }
+    if (wait.cancelled) return;
+    // Back in the task's chain: the task may have been stopped, closed or replaced while the wait was running.
+    this.serialize(taskId, async () => {
+      if (this.ciWaits.get(taskId) !== wait || wait.cancelled) return;
+      this.ciWaits.delete(taskId);
+      if (this.shuttingDown || this.task(taskId).state !== 'reviewing') return;
+      await this.startRun(taskId, 'forseti', effect.ciFocus ? FORSETI_CI_PROMPT : FORSETI_PROMPT, ci);
+    }).catch((e) => this.log(`task ${taskId}: forseti run: ${message(e)}`));
+  }
+
+  /**
+   * Read the CI of `sha` until nothing is pending, for at most `minutes` (0: read once). If no check or status shows up
+   * within 2 minutes, the commit has no CI. Every read updates the task's CI summary. A read that fails does not throw: the
+   * report is `unavailable` with the reason, and Forseti still reviews. Stops early when `wait` is cancelled.
+   */
+  private async gatherCi(taskId: string, sha: string, wait: CiWait, minutes: number): Promise<CiReport> {
+    const repo = this.task(taskId).repo;
+    const waitMs = minutes * 60_000;
+    const startedAt = this.now().getTime();
+    let slept = 0;
+    let failures = 0;
+    let status: CiStatus;
+    let timedOut = false;
+    for (;;) {
+      try {
+        status = await this.github.ciStatus(repo, sha);
+        failures = 0;
+      } catch (e) {
+        if (ciErrorIsFinal(e) || ++failures > CI_READ_RETRIES || wait.cancelled) {
+          const error = ciError(e);
+          this.log(`task ${taskId}: could not read the CI of ${sha.slice(0, 7)}: ${error}`);
+          this.noteCi(taskId, { sha, state: 'unavailable', checks: [], checkedAt: this.iso(), error });
+          return { sha, state: 'unavailable', checks: [], logs: [], logsOmitted: [], error };
+        }
+        await this.ciPause(wait, CI_POLL_MS);
+        slept += CI_POLL_MS;
+        continue;
+      }
+      if (wait.cancelled) return { sha, state: status.state, checks: status.checks, logs: [], logsOmitted: [] };
+      if (status.state === 'passing' || status.state === 'failing') break;
+      const elapsed = Math.max(slept, this.now().getTime() - startedAt);
+      const limit = status.state === 'none' ? Math.min(CI_APPEAR_MS, waitMs) : waitMs;
+      if (elapsed >= limit) {
+        timedOut = status.state === 'pending' && minutes > 0;
+        break;
+      }
+      this.noteCi(taskId, this.ciSummary(status));
+      const delay = Math.min(CI_POLL_MS, limit - elapsed);
+      await this.ciPause(wait, delay);
+      slept += delay;
+      if (wait.cancelled) return { sha, state: status.state, checks: status.checks, logs: [], logsOmitted: [] };
+    }
+    this.noteCi(taskId, this.ciSummary(status, timedOut));
+    const { logs, logsOmitted } = await this.failingLogs(repo, status, wait);
+    return { sha, state: status.state, checks: status.checks, logs, logsOmitted, ...(timedOut ? { timedOut, waitedMinutes: minutes } : {}) };
+  }
+
+  private async ciPause(wait: CiWait, ms: number): Promise<void> {
+    await Promise.race([this.sleep(ms), wait.stopped]);
+  }
+
+  /** The log tails of the failing checks, within the per-review limits (5 Actions jobs, 64 KB). */
+  private async failingLogs(repo: string, status: CiStatus, wait: CiWait): Promise<{ logs: CiReport['logs']; logsOmitted: string[] }> {
+    const logs: CiReport['logs'] = [];
+    const logsOmitted: string[] = [];
+    let jobs = 0;
+    let bytes = 0;
+    for (const c of status.checks.filter(isFailingCheck)) {
+      if (wait.cancelled) break;
+      if (isActionsJob(c) && (jobs >= CI_LOG_MAX_JOBS || bytes >= CI_LOG_MAX_TOTAL_BYTES)) {
+        logsOmitted.push(c.name);
+        continue;
+      }
+      if (isActionsJob(c)) jobs++;
+      let log: CiJobLog;
+      try {
+        log = await this.github.ciJobLog(repo, c, { maxBytes: Math.min(CI_LOG_MAX_BYTES, CI_LOG_MAX_TOTAL_BYTES - bytes) });
+      } catch (e) {
+        log = { available: false, reason: message(e) };
+      }
+      if (log.available) bytes += Buffer.byteLength(log.text);
+      logs.push({ name: c.name, log });
+    }
+    return { logs, logsOmitted };
+  }
+
+  private ciSummary(status: CiStatus, timedOut = false): CiSummary {
+    return {
+      sha: status.sha, state: status.state, checkedAt: this.iso(),
+      checks: status.checks.map((c) => ({ name: c.name, conclusion: c.conclusion ?? null })),
+      ...(timedOut ? { timedOut } : {}),
+    };
+  }
+
+  /** Store the CI summary on the task (no logs), and tell the UI when it changed. Never throws. */
+  private noteCi(taskId: string, ci: CiSummary): void {
+    try {
+      const t = this.task(taskId);
+      const { checkedAt: _a, ...next } = ci;
+      const { checkedAt: _b, ...prev } = t.ci ?? ({} as CiSummary);
+      this.store.update({ ...t, ci });
+      if (JSON.stringify(prev) !== JSON.stringify(next)) this.publishState(this.task(taskId));
+    } catch (e) {
+      this.log(`task ${taskId}: could not store the CI summary: ${message(e)}`);
+    }
+  }
+
   // ---- runs ----
 
-  private async startRun(taskId: string, agent: Agent, prompt: string): Promise<void> {
+  private async startRun(taskId: string, agent: Agent, prompt: string, ci?: CiReport): Promise<void> {
     // Shutting down: start nothing new. The task keeps its running state and boot marks it interrupted.
     if (this.shuttingDown) return;
     let cleanup: (() => Promise<void>) | undefined;
@@ -593,6 +802,7 @@ export class Orchestrator {
         // Every review starts a fresh Forseti session.
         spec = buildForsetiRun({
           ...ctx(review.path, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff, readPaths: [review.gitDir],
+          ...(ci ? { ci } : {}),
         });
       }
 
