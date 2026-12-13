@@ -117,6 +117,7 @@ export type Effect =
   | { kind: 'record_handoff' }              // create issue or post comment (+PR note if prNumber)
   | { kind: 'enqueue'; front: boolean }
   | { kind: 'refresh_base' }                // move the task's base to the current origin/<base> and rebuild Eitri's workspace
+  | { kind: 'prepare_thor_workspace' }      // on dispatch: with no accepted work yet, rebuild Eitri's workspace from current main with a fresh session
   | { kind: 'run_thor'; prompt: string }
   | { kind: 'push_and_open_pr' }
   | { kind: 'run_forseti' }

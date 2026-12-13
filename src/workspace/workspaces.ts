@@ -237,7 +237,7 @@ export class Workspaces {
     return dir;
   }
 
-  /** Created once per task; its base stays fixed for the task's life. */
+  /** Created once per task; its base stays fixed unless refreshBase or rebuildIfNoAcceptedWork moves it. */
   private async ensureTrusted(taskId: string, repo: string, base: string): Promise<string> {
     const dir = this.trustedDir(taskId);
     if (await exists(join(dir, '.git'))) return dir;
@@ -482,7 +482,8 @@ export class Workspaces {
 
   /**
    * Move the task's base to where `<base>` stands on GitHub now, so Eitri can merge it into the branch and still
-   * pass importThorWork's "builds on the base" check. The one place BASE_REF moves (ensureTrusted never does).
+   * pass importThorWork's "builds on the base" check. BASE_REF moves only here (the fix-a-merge flow) and in
+   * rebuildIfNoAcceptedWork (a task with no accepted work); ensureTrusted never moves it.
    * Fetches origin with the token in the trusted clone only; Eitri's workspace is not touched. The new base must
    * contain the old one: a force-pushed base is refused with a readable error instead of guessed at.
    */
@@ -531,6 +532,34 @@ export class Workspaces {
       if ((e as { exitCode?: number } | null)?.exitCode === 1 && stderr === '') return false;
       throw e;
     }
+  }
+
+  /**
+   * For a task with no accepted work yet (no commit on `refs/heads/<branch>` beyond BASE_REF; the ref itself may
+   * exist, since importThorWork writes it even for a run without commits): move BASE_REF to where `<base>` stands
+   * on GitHub now, drop the branch and THOR_REF, and delete Eitri's workspace so the next `taskWorkspace` builds
+   * a fresh one from it. Returns true when it rebuilt. Returns false, touching nothing, when there is no trusted
+   * clone yet or the branch has accepted commits (those keep their fixed base). Unlike refreshBase the old base
+   * need not be an ancestor: there is no work to keep. Eitri's unimported commits in the workspace are discarded.
+   * Git runs only in the trusted clone (the fetch carries the token); the workspace is only deleted.
+   */
+  async rebuildIfNoAcceptedWork(taskId: string, repo: string, branch: string, base: string): Promise<boolean> {
+    const dir = this.trustedDir(taskId);
+    if (!(await exists(join(dir, '.git')))) return false;
+    const accepted = `refs/heads/${branch}`;
+    if (await this.hasRef(dir, accepted) && await this.hasRef(dir, BASE_REF)) {
+      const { stdout } = await this.local(dir, ['rev-list', '--count', `${BASE_REF}..${accepted}`]);
+      if (Number(stdout.trim()) > 0) return false;
+    }
+    await this.remote(dir, ['fetch', '-q', '--no-tags', '--prune', 'origin']);
+    const remoteRef = `refs/remotes/origin/${base}`;
+    if (!(await this.hasRef(dir, remoteRef))) throw new Error(`${repo} has no branch "${base}" to base the task on`);
+    await this.local(dir, ['update-ref', BASE_REF, remoteRef]);
+    for (const ref of [accepted, THOR_REF]) {
+      if (await this.hasRef(dir, ref)) await this.local(dir, ['update-ref', '-d', ref]);
+    }
+    await this.removeWorkspace(taskId);
+    return true;
   }
 
   /** Delete only Eitri's workspace (and any half-built one); the trusted clone and the rest of the task's data stay. */
