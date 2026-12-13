@@ -103,6 +103,18 @@ describe('http api', () => {
     expect(other.statusCode).toBe(400);
   });
 
+  it('POST /decision passes the selected findings through and rejects bad ones', async () => {
+    store.insert(mkTask('t1', 'awaiting_decision'));
+    const post = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/tasks/t1/decision', headers: HOST, payload });
+    expect((await post({ choice: 'thor', notes: 'n', findings: [0, 2] })).statusCode).toBe(200);
+    expect(sent.at(-1)).toEqual({ id: 't1', event: { type: 'owner_decision', choice: 'thor', notes: 'n', findings: [0, 2] } });
+    expect((await post({ choice: 'thor' })).statusCode).toBe(200);
+    expect(sent.at(-1)!.event).toMatchObject({ type: 'owner_decision', choice: 'thor', findings: undefined });
+    const before = sent.length;
+    for (const findings of [[-1], [1.5], ['0'], 'all']) expect((await post({ choice: 'thor', findings })).statusCode).toBe(400);
+    expect(sent).toHaveLength(before);
+  });
+
   it('GET /merge returns the orchestrator preview without merging; unknown task is 404', async () => {
     store.insert(mkTask('t1', 'approved', { prNumber: 7 }));
     const r = await app.inject({ method: 'GET', url: '/api/tasks/t1/merge', headers: HOST });

@@ -97,7 +97,8 @@ export function TaskView({ id }: { id: string }) {
             reason={task.decisionReason}
             detail={task.decisionDetail}
             canThor={!!task.refined}
-            onDecide={(choice, notes) => act(api.decide(id, choice, notes))}
+            verdict={task.decisionReason === 'fix_cap_reached' || task.decisionReason === 're_refine' ? task.lastVerdict : undefined}
+            onDecide={(choice, notes, findings) => act(api.decide(id, choice, notes, findings))}
           />
         )}
 

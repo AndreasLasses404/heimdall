@@ -68,6 +68,7 @@ export type Task = {
   queuePosition?: number;
   decisionReason?: DecisionReason; decisionDetail?: string;
   ownerNotes?: string;                    // owner notes for the next Eitri run
+  ownerFindings?: Verdict;                // Forseti's findings the owner picked for the next Eitri run (his summary kept)
   fixContext?: FixContext;                // the merge problems Eitri's next run must fix; cleared when he is dispatched
   pausedFrom?: 'refining' | 'building' | 'reviewing';
   pausedPrompt?: string;                  // prompt of a run the usage limit stopped before it started
@@ -88,7 +89,7 @@ export type TaskEvent =
   | { type: 'thor_finished'; report: ThorReport; sessionId: string }
   | { type: 'pr_ready'; prNumber: number }
   | { type: 'forseti_verdict'; verdict: Verdict; sessionId: string }
-  | { type: 'owner_decision'; choice: 'saga' | 'thor' | 'discard'; notes?: string }
+  | { type: 'owner_decision'; choice: 'saga' | 'thor' | 'discard'; notes?: string; findings?: number[] }
   // The subscription's usage window stopped a run. resumeAt: when to resend it (ISO). unstartedPrompt: the
   // run never started, so the resume needs the run's own prompt rather than "continue".
   | { type: 'budget_exceeded'; resumeAt?: string; unstartedPrompt?: string }
