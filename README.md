@@ -28,6 +28,7 @@ Create a **fine-grained personal access token** with exactly these permissions, 
 | Issues | Read and write |
 | Checks | Read-only |
 | Commit statuses | Read-only |
+| Actions | Read-only |
 | Metadata | Read |
 
 **The token's repository list is Heimdall's repo list.** Heimdall works on exactly the repos the token can reach, and on nothing else. To add or remove a repo, edit the token's repository access on GitHub (Settings → Developer settings → Fine-grained tokens → your token → Edit); the token string stays the same. Heimdall fetches the list at start and every 5 minutes, and the Settings page has a Refresh button. The list is cached in `heimdall.db`, so `heimdall well add` works without the server and a GitHub outage keeps the last list. Never give Heimdall a token with "All repositories": Heimdall cannot tell the difference, and would then work on every repo you own.
@@ -35,6 +36,8 @@ Create a **fine-grained personal access token** with exactly these permissions, 
 Reviewing PRs that Heimdall did not open (the Pull requests section of the Forseti tab) needs read access to **Contents** and **Pull requests** on that repo, which the permissions above already include. Heimdall fetches the PR head (`refs/pull/<n>/head`) and its base branch into its own clone under `~/.heimdall/pr-trusted/<owner>-<repo>`, and Forseti reads a throwaway worktree of it in the read-only sandbox. Standalone reviews post nothing to GitHub: no comment, review, label or status check, and nothing is pushed. The verdict and findings stay in Heimdall.
 
 The Merge button merges with Contents and Pull requests (both write). Heimdall picks the first merge method the repo allows (squash, merge, rebase). When an approved PR has merge conflicts, is behind its base branch, or has failing checks, the Merge dialog lists the problems and offers **Send back to fix** next to Cancel (for a mergeable PR whose non-required checks fail it appears next to Confirm merge as well). Pressing it sends the task back to Eitri: Heimdall fetches the base branch into its own clone and moves the task's base to it, gives Eitri a fresh workspace on the PR branch that has the new base, and tells him what to fix: merge the base into the branch with a merge commit (no rebase, no force-push), resolve the conflicts, and fix each failing check (name, conclusion, summary and link; not the CI logs). Then the usual flow runs: push, update the PR, and Forseti reviews it again. A send-back round does not count against the fix-round limit, and Heimdall never polls CI or starts a fix on its own. Reading the checks needs the read-only **Checks** and **Commit statuses** permissions in the table above; without them the dialog only reports that the checks could not be read (conflicts and being behind can still be fixed, and merging is unaffected).
+
+**CI and Forseti.** The token needs read access to **Checks**, **Commit statuses** and **Actions** on every managed repo. Before Forseti reviews a task PR, Heimdall waits for the CI of the pushed commit: it re-reads the checks every 20 seconds until none is pending, for at most `ci.waitMinutes` (default 15; a commit with no check or status after 2 minutes counts as having no CI). Forseti is then given every check run and commit status, and for each failing GitHub Actions job the last 200 lines (at most 16 KB; at most 5 jobs and 64 KB per review) of its log, with colour codes removed. The logs are only put in his prompt and are never stored. Forseti treats a failing check like a failing test and does not approve while one fails, unless he concludes the failure is an environment problem (runner outage, missing secret, flaky service) and says so. Without Checks or Commit statuses access Forseti still reviews, and is told the CI could not be read; without Actions access he gets the check results but no job logs. Every minute Heimdall also reads the CI of each approved PR whose head is still the commit Forseti reviewed: when it turns red, and no one holds Eitri's slot, Forseti reviews that failure once per commit (a fix he asks for goes to Eitri, an environment failure he approves again). Heimdall only reads CI: it never re-runs or cancels a workflow. The Forseti tab shows each task's CI status.
 
 Recommended: enable branch protection on each repo's default branch (require a PR, no force pushes) so nothing lands without you. Note that Forseti's review is a COMMENT review, which GitHub does not count as an approval, and you cannot approve your own PR: a rule requiring approving reviews will make GitHub report the PR as blocked, so Heimdall will refuse to merge it (merge it on GitHub instead, or drop that rule). Required status checks work as usual: Heimdall merges only when GitHub reports the PR `clean`, `has_hooks` or `unstable` (only non-required checks failing or pending).
 
@@ -57,7 +60,8 @@ Create `~/.heimdall/config.json` and lock it down. Heimdall refuses to start if 
     "forseti": { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 60 }
   },
   "network": { "defaultAllowedDomains": ["registry.npmjs.org"], "perRepo": {} },
-  "git": { "inheritNetworkEnv": false }
+  "git": { "inheritNetworkEnv": false },
+  "ci": { "waitMinutes": 15 }
 }
 ```
 
@@ -66,7 +70,7 @@ mkdir -p ~/.heimdall && chmod 700 ~/.heimdall
 chmod 600 ~/.heimdall/config.json
 ```
 
-Only `githubToken` is required; there is no repos setting (see [GitHub token](#github-token)). An older config's `repos` key is ignored and dropped the next time Settings saves. `auth` defaults to `"subscription"`, which needs no API key. `git.inheritNetworkEnv` (default `false`, optional, edited in the file only, not on the Settings page) lets Heimdall's own git use your proxy and CA environment variables; see [GitHub token](#github-token). `HEIMDALL_HOME` overrides `~/.heimdall`.
+Only `githubToken` is required; there is no repos setting (see [GitHub token](#github-token)). An older config's `repos` key is ignored and dropped the next time Settings saves. `auth` defaults to `"subscription"`, which needs no API key. `git.inheritNetworkEnv` (default `false`, optional, edited in the file only, not on the Settings page) lets Heimdall's own git use your proxy and CA environment variables; see [GitHub token](#github-token). `ci.waitMinutes` (default `15`, from 0 to 240, optional, edited in the file only, not on the Settings page) is how long Heimdall waits for a task PR's CI to finish before Forseti reviews it; `0` reads the CI once without waiting; see [GitHub token](#github-token). `HEIMDALL_HOME` overrides `~/.heimdall`.
 
 ## Authentication
 
