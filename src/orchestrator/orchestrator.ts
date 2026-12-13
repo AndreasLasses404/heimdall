@@ -78,6 +78,15 @@ const VERDICT_LABEL: Record<Verdict['verdict'], string> = { approve: 'APPROVE', 
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** Why a run ended with no commits: Eitri's own account of it goes to the owner's decision panel. */
+function noCommitsMessage(report: ThorReport | undefined): string {
+  if (!report) return 'Eitri made no commits';
+  const lines = [`Eitri made no commits. Eitri's report: ${report.summary}`];
+  const concerns = (report.concerns ?? []).filter(Boolean);
+  if (concerns.length > 0) lines.push('Concerns:', ...concerns.map((c) => `- ${c}`));
+  return lines.join('\n');
+}
+
 function prBody(task: Task): string {
   const parts = [renderRefinedTask(task.refined!)];
   const r = task.lastReport;
@@ -364,6 +373,10 @@ export class Orchestrator {
           // On failure the follow-up run_failed takes the task out of the queue; skip enqueue/dispatch.
           if (!(await this.refreshBase(taskId))) return;
           break;
+        case 'prepare_thor_workspace':
+          // On failure the follow-up run_failed ends the run; skip run_thor.
+          if (!(await this.prepareThorWorkspace(taskId))) return;
+          break;
         case 'enqueue':
           this.store.enqueue(taskId, effect.front);
           this.requestDispatch();
@@ -418,6 +431,27 @@ export class Orchestrator {
     return true;
   }
 
+  /**
+   * On every dispatch of Eitri (not on fix rounds or usage-limit resumes): a task with no accepted commits beyond
+   * its base moves the base to the current default branch, gets a fresh workspace and a fresh Eitri session.
+   * A task with accepted work keeps its base, workspace and session.
+   */
+  private async prepareThorWorkspace(taskId: string): Promise<boolean> {
+    try {
+      const task = this.task(taskId);
+      const branch = this.ensureBranch(task);
+      const rebuilt = await this.workspaces.rebuildIfNoAcceptedWork(taskId, task.repo, branch, await this.defaultBranch(task.repo));
+      if (rebuilt) {
+        const t = this.task(taskId);
+        this.store.update({ ...t, sessions: { ...t.sessions, thor: undefined } });
+      }
+    } catch (e) {
+      this.followUp(taskId, { type: 'run_failed', error: `Could not prepare Eitri's workspace: ${message(e)}` });
+      return false;
+    }
+    return true;
+  }
+
   private async pushAndOpenPr(taskId: string): Promise<void> {
     try {
       const task = this.task(taskId);
@@ -426,7 +460,7 @@ export class Orchestrator {
       // Eitri's workspace is untrusted: his HEAD is imported into the trusted clone, which alone is pushed.
       await this.workspaces.importThorWork(taskId, branch, base);
       if (!(await this.workspaces.hasNewCommits(taskId))) {
-        this.followUp(taskId, { type: 'run_failed', error: 'Eitri made no commits' });
+        this.followUp(taskId, { type: 'run_failed', error: noCommitsMessage(this.task(taskId).lastReport) });
         return;
       }
       await this.workspaces.push(taskId, branch);
@@ -669,13 +703,17 @@ export class Orchestrator {
     return { issueContext, openIssueTitles };
   }
 
+  /** The task's branch; computed from its issue and refined title and persisted when it has none yet. */
+  private ensureBranch(task: Task): string {
+    if (task.branch) return task.branch;
+    if (task.issueNumber === undefined || !task.refined) throw new Error('Eitri needs an issue number and a refined task');
+    const branch = branchName(task.issueNumber, task.refined.title);
+    this.patch(task.id, { branch });
+    return branch;
+  }
+
   private async thorWorkspace(task: Task): Promise<string> {
-    let branch = task.branch;
-    if (!branch) {
-      if (task.issueNumber === undefined || !task.refined) throw new Error('Eitri needs an issue number and a refined task');
-      branch = branchName(task.issueNumber, task.refined.title);
-      this.patch(task.id, { branch });
-    }
+    const branch = this.ensureBranch(task);
     return this.workspaces.taskWorkspace(task.id, task.repo, branch, await this.defaultBranch(task.repo));
   }
 
