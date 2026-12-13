@@ -9,6 +9,7 @@ import type { RunSpec } from './runner.ts';
 import { sagaReplySchema, thorReportSchema, verdictSchema } from './schemas.ts';
 
 export { sagaReplySchema, thorReportSchema, verdictSchema };
+export { renderInFlight } from './inFlight.ts';
 
 export type BuildCtx = {
   task: Task;
@@ -16,6 +17,7 @@ export type BuildCtx = {
   cwd: string;            // the agent's workspace; also the guardrail path-jail root
   tmpDir: string;
   prompt: string;
+  inFlight?: string;      // the rendered "Other work in progress" section (see renderInFlight); empty or unset: none
   readPaths?: string[];   // extra paths the agent's Bash may read (e.g. a worktree's git dir)
   onBlocked: GuardrailOptions['onBlocked'];
 };
@@ -92,6 +94,7 @@ export function buildSagaRun(ctx: BuildCtx & { issueContext?: string; openIssueT
     if (ctx.openIssueTitles.length > 0) {
       parts.push(`## Open issues in ${ctx.task.repo}\n\n${ctx.openIssueTitles.map((t) => `- ${t}`).join('\n')}`);
     }
+    if (ctx.inFlight) parts.push(ctx.inFlight);
     parts.push(`## Owner's request\n\n${ctx.prompt}`);
     prompt = parts.join('\n\n');
   }
@@ -113,7 +116,7 @@ export function buildThorRun(ctx: BuildCtx): RunSpec {
         tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash'],
       },
     },
-  }, ctx.prompt);
+  }, ctx.inFlight ? `${ctx.prompt}\n\n${ctx.inFlight}` : ctx.prompt);
 }
 
 export function truncateDiff(diff: string): string {
@@ -130,6 +133,7 @@ export function buildForsetiRun(ctx: BuildCtx & { diff: string }): RunSpec {
     `## Refined task\n\n${task.refined ? JSON.stringify(task.refined, null, 2) : '(none recorded)'}`,
     `## Eitri's report\n\n${task.lastReport ? JSON.stringify(task.lastReport, null, 2) : '(none recorded)'}`,
     `## Diff\n\n${truncateDiff(ctx.diff)}`,
+    ...(ctx.inFlight ? [ctx.inFlight] : []),
   ].join('\n\n');
   return buildRun(ctx, {
     agent: 'forseti', systemPrompt: FORSETI_PROMPT, schema: verdictSchema,

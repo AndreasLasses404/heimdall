@@ -21,6 +21,7 @@ export class FakeGitHub implements GitHubClient {
   defaultBranches = new Map<string, string>();
   mergeMethods = new Map<string, MergeMethod[]>(); // per repo; default: all three allowed
   failingChecks = new Map<string, FailingCheck[]>(); // by `${repo}@${sha}`; default: none fail
+  prFiles = new Map<string, string[]>(); // by `${repo}#${n}`; default: no changed files
   private nextNumber = new Map<string, number>();
   private failures = new Map<string, Error[]>();
 
@@ -55,6 +56,10 @@ export class FakeGitHub implements GitHubClient {
       nullReads: nullReads ?? 0, ...rest,
     });
     return n;
+  }
+  /** Set the changed files GitHub reports on a PR. */
+  seedPrFiles(repo: string, n: number, files: string[]): void {
+    this.prFiles.set(`${repo}#${n}`, [...files]);
   }
   allowMergeMethods(repo: string, methods: MergeMethod[]): void {
     this.mergeMethods.set(repo, methods);
@@ -121,6 +126,12 @@ export class FakeGitHub implements GitHubClient {
       number: p.number, title: p.title, body: p.body, author: p.author, url: `https://github.com/${repo}/pull/${p.number}`,
       headRef: p.branch, headSha: p.headSha, base: p.base, draft: p.draft, isFork: p.isFork,
     })));
+  }
+  async listPrFiles(repo: string, pr: number, limit: number): Promise<{ files: string[]; total: number }> {
+    return this.enter('listPrFiles', [repo, pr, limit], () => {
+      const all = this.prFiles.get(`${repo}#${pr}`) ?? [];
+      return { files: all.slice(0, Math.max(0, limit)), total: all.length };
+    });
   }
   async allowedMergeMethods(repo: string): Promise<MergeMethod[]> {
     return this.enter('allowedMergeMethods', [repo], () => MERGE_METHODS.filter((m) => (this.mergeMethods.get(repo) ?? MERGE_METHODS).includes(m)));

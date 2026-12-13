@@ -138,7 +138,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (task.ownerFindings) parts.push(`## Forseti's findings the owner wants addressed\n${renderFindings(task.ownerFindings)}`);
       if (task.ownerNotes) parts.push(`## Notes from the owner\n${task.ownerNotes}`);
       const { ownerNotes: _drop, fixContext: _fix, ownerFindings: _findings, ...rest } = task;
-      return { task: { ...rest, state: 'building', testRetries: 0, queuePosition: undefined, updatedAt: now() }, effects: [{ kind: 'prepare_thor_workspace' }, { kind: 'run_thor', prompt: parts.join('\n\n') }] };
+      return { task: { ...rest, state: 'building', testRetries: 0, queuePosition: undefined, updatedAt: now() }, effects: [{ kind: 'prepare_thor_workspace' }, { kind: 'run_thor', prompt: parts.join('\n\n'), withInFlight: true }] };
     }
 
     // Approved means Forseti accepted the work, so a PR sent back to be fixed starts a fresh round (not counted against MAX_FIX_ROUNDS).

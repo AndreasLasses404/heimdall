@@ -415,6 +415,32 @@ describe('transition table', () => {
     expect(kinds(r)).toEqual(['post_review', 'release_thor', 'notify_owner']);
   });
 
+  describe('the in-flight flag on run_thor', () => {
+    const thorEffect = (r: ReturnType<typeof run>) => r.effects.find((e) => e.kind === 'run_thor') as { kind: 'run_thor'; withInFlight?: true };
+    const failingReport: ThorReport = { summary: 's', filesChanged: [], testsRun: 'npm test', testsPassed: false, concerns: [] };
+
+    it('thor_dispatched sets it', () => {
+      expect(thorEffect(run(base('queued', { refined, handoffCount: 1 }), { type: 'thor_dispatched' })).withInFlight).toBe(true);
+    });
+    it('a test retry does not', () => {
+      const r = run(base('building'), { type: 'thor_finished', report: failingReport, sessionId: 'T1' });
+      expect(thorEffect(r)).toBeDefined();
+      expect(thorEffect(r).withInFlight).toBeUndefined();
+    });
+    it('a fix round does not', () => {
+      const r = run(base('reviewing'), { type: 'forseti_verdict', verdict: verdict('fix'), sessionId: 'F1' });
+      expect(thorEffect(r)).toBeDefined();
+      expect(thorEffect(r).withInFlight).toBeUndefined();
+    });
+    it('budget_raised does not, whether the run had started or not', () => {
+      for (const pausedPrompt of [undefined, 'Build the thing']) {
+        const r = run(base('paused_budget', { pausedFrom: 'building', pausedPrompt }), { type: 'budget_raised' });
+        expect(thorEffect(r)).toBeDefined();
+        expect(thorEffect(r).withInFlight).toBeUndefined();
+      }
+    });
+  });
+
   it('reviewing + fix at fixRound 0 → building', () => {
     const v = verdict('fix');
     const r = run(base('reviewing'), { type: 'forseti_verdict', verdict: v, sessionId: 'F1' });

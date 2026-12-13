@@ -39,6 +39,11 @@ export interface GitHubClient {
   prDetails(repo: string, pr: number): Promise<PrDetails>;
   /** All open PRs of the repo (paginated), whoever opened them. Read-only. */
   listOpenPrs(repo: string): Promise<OpenPr[]>;
+  /**
+   * The first page of the PR's changed file paths (at most `limit`, up to 100) and the PR's total number of changed files.
+   * Read-only; one request for the page and one for the PR's `changed_files`.
+   */
+  listPrFiles(repo: string, pr: number, limit: number): Promise<{ files: string[]; total: number }>;
   /** The merge methods the repo allows, in preference order (squash, merge, rebase). */
   allowedMergeMethods(repo: string): Promise<MergeMethod[]>;
   /** PUT /pulls/{n}/merge. GitHub refuses (409) when the PR head is no longer `sha`. Returns the merge commit's SHA. */
@@ -164,6 +169,16 @@ export function createGitHubClient(token: string, opts: { fetch?: typeof fetch }
         // A PR whose fork was deleted has no head repo: that is a fork PR too.
         isFork: (p.head.repo?.full_name ?? '') !== repo,
       }));
+    },
+    async listPrFiles(repo, pr, limit) {
+      const r = { ...split(repo), pull_number: pr };
+      const perPage = Math.max(1, Math.min(Math.floor(limit), 100));
+      const [page, details] = await Promise.all([
+        limit > 0 ? octokit.rest.pulls.listFiles({ ...r, per_page: perPage, page: 1 }) : Promise.resolve(undefined),
+        octokit.rest.pulls.get(r),
+      ]);
+      const files = (page?.data ?? []).slice(0, Math.max(0, limit)).map((f) => f.filename);
+      return { files, total: Math.max(details.data.changed_files, files.length) };
     },
     async allowedMergeMethods(repo) {
       const { data } = await octokit.rest.repos.get(split(repo));

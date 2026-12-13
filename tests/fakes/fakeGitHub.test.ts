@@ -74,6 +74,19 @@ describe('FakeGitHub', () => {
     await gh.deleteBranch('o/r', 'heimdall/1-a');
   });
 
+  it('listPrFiles returns at most `limit` seeded paths and the total; failNext makes it throw', async () => {
+    const gh = new FakeGitHub();
+    const n = gh.seedForeignPr('o/r');
+    expect(await gh.listPrFiles('o/r', n, 5)).toEqual({ files: [], total: 0 });
+    gh.seedPrFiles('o/r', n, ['a', 'b', 'c']);
+    expect(await gh.listPrFiles('o/r', n, 2)).toEqual({ files: ['a', 'b'], total: 3 });
+    expect(await gh.listPrFiles('o/r', n, 10)).toEqual({ files: ['a', 'b', 'c'], total: 3 });
+    gh.failNext('listPrFiles', new Error('nope'));
+    await expect(gh.listPrFiles('o/r', n, 2)).rejects.toThrow('nope');
+    gh.failNext('listOpenPrs', new Error('down'));
+    await expect(gh.listOpenPrs('o/r')).rejects.toThrow('down');
+  });
+
   it('failNext makes only the next call of that method throw', async () => {
     const gh = new FakeGitHub();
     gh.failNext('comment', new Error('boom'));
