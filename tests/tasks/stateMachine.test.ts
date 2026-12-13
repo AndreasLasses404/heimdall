@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { transition, newTask, holdsThor, renderFindings, renderRefinedTask } from '../../src/tasks/stateMachine.ts';
-import { InvalidTransition } from '../../src/tasks/types.ts';
+import { InvalidTransition, MAX_CONFLICT_ROUNDS } from '../../src/tasks/types.ts';
 import type { Task, TaskEvent, TaskState, Verdict, SagaReply, ThorReport, RefinedTask } from '../../src/tasks/types.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -127,6 +127,83 @@ describe('transition table', () => {
     expect(p).toContain('Notes from the owner');
     expect(p).toContain('watch out');
     expect(r.task.ownerNotes).toBeUndefined();
+  });
+
+  describe('merge_conflict (Heimdall found the branch conflicts with its base)', () => {
+    const expectedFix = { base: 'main', branchState: 'dirty', failingChecks: [], automatic: true };
+    const inState = (state: TaskState, extra: Partial<Task> = {}) =>
+      base(state, { refined, handoffCount: 1, prNumber: 9, issueNumber: 7, branch: 'heimdall/7-x', ...extra });
+
+    it.each(['reviewing', 'approved'] as const)('%s → queued while rounds remain: automatic dirty fixContext, counter up, refresh then enqueue at the front', (state) => {
+      const r = run(inState(state), { type: 'merge_conflict', base: 'main' });
+      expect(r.task.state).toBe('queued');
+      expect(r.task.fixContext).toEqual(expectedFix);
+      expect(r.task.conflictRounds).toBe(1);
+      expect(r.effects).toEqual([{ kind: 'refresh_base' }, { kind: 'enqueue', front: true }]);
+    });
+
+    it('a missing counter reads as 0, and the second round is still automatic', () => {
+      expect(inState('reviewing').conflictRounds).toBeUndefined();
+      const r = run(inState('approved', { conflictRounds: MAX_CONFLICT_ROUNDS - 1 }), { type: 'merge_conflict', base: 'develop' });
+      expect(r.task.state).toBe('queued');
+      expect(r.task.conflictRounds).toBe(MAX_CONFLICT_ROUNDS);
+      expect(r.task.fixContext).toEqual({ ...expectedFix, base: 'develop' });
+    });
+
+    it.each(['reviewing', 'approved'] as const)('%s → awaiting_decision (conflict_cap_reached) at the cap, keeping the fixContext', (state) => {
+      const r = run(inState(state, { conflictRounds: MAX_CONFLICT_ROUNDS }), { type: 'merge_conflict', base: 'main' });
+      expect(r.task.state).toBe('awaiting_decision');
+      expect(r.task.decisionReason).toBe('conflict_cap_reached');
+      expect(r.task.fixContext).toEqual(expectedFix);
+      expect(r.task.conflictRounds).toBe(MAX_CONFLICT_ROUNDS);
+      expect(kinds(r)).toEqual(['release_thor', 'notify_owner']);
+    });
+
+    it('MAX_CONFLICT_ROUNDS is 2', () => {
+      expect(MAX_CONFLICT_ROUNDS).toBe(2);
+    });
+
+    it.each(['refining', 'refinement_review', 'queued', 'building', 'awaiting_decision', 'paused_budget', 'merged', 'closed', 'discarded'] as const)(
+      'is not allowed in %s', (state) => {
+        expect(() => run(inState(state), { type: 'merge_conflict', base: 'main' })).toThrow(InvalidTransition);
+      });
+
+    it('Eitri\'s prompt says Heimdall found the conflicts, and carries the merge instructions', () => {
+      const queued = run(inState('reviewing'), { type: 'merge_conflict', base: 'main' }).task;
+      const r = run(queued, { type: 'thor_dispatched' });
+      const p = (r.effects[0] as { prompt: string }).prompt;
+      expect(p).toContain('Heimdall found that this branch no longer merges cleanly into its base');
+      expect(p).not.toContain('The owner sent this PR back');
+      expect(p).toContain('### The branch conflicts with `origin/main`');
+      expect(p).toContain('git merge origin/main');
+      expect(p).toContain('Do not rebase');
+      expect(p).toContain('must not fetch');
+      expect(r.task.fixContext).toBeUndefined();
+      expect(r.task.conflictRounds).toBe(1); // dispatch keeps the count
+    });
+
+    it('the owner-triggered prompt keeps its wording', () => {
+      const queued = run(inState('approved'), { type: 'owner_fix_merge', fix: { base: 'main', branchState: 'dirty', failingChecks: [] } }).task;
+      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      expect(p).toContain('The owner sent this PR back because it cannot be merged as it is.');
+      expect(p).not.toContain('Heimdall found');
+    });
+
+    it('owner_fix_merge keeps its fixContext unchanged (no automatic marker)', () => {
+      const fix = { base: 'main', branchState: 'dirty' as const, failingChecks: [] };
+      expect(run(inState('approved'), { type: 'owner_fix_merge', fix }).task.fixContext).toEqual(fix);
+    });
+
+    it('the counter resets on handoff, owner_decision thor and owner_fix_merge', () => {
+      expect(run(base('refinement_review', { refined, conflictRounds: 2 }), { type: 'handoff' }).task.conflictRounds).toBe(0);
+      const capped = run(inState('approved', { conflictRounds: MAX_CONFLICT_ROUNDS }), { type: 'merge_conflict', base: 'main' }).task;
+      const retried = run(capped, { type: 'owner_decision', choice: 'thor' });
+      expect(retried.task.conflictRounds).toBe(0);
+      expect(retried.task.state).toBe('queued');
+      expect(kinds(retried)).toEqual(['refresh_base', 'enqueue']); // the fixContext is kept, so the base is refreshed again
+      expect(run(inState('approved', { conflictRounds: 2 }), { type: 'owner_fix_merge' }).task.conflictRounds).toBe(0);
+      expect(run(inState('approved', { conflictRounds: 2 }), { type: 'owner_fix_merge', fix: { base: 'main', failingChecks: [] } }).task.conflictRounds).toBe(0);
+    });
   });
 
   describe('owner_fix_merge (sending an approved PR back to fix its merge)', () => {

@@ -209,6 +209,77 @@ describe('Workspaces', () => {
     });
   });
 
+  describe('merge check against the base (fetchBase, mergesCleanly)', () => {
+    const seed = () => join(root, 'seed');
+    const pushUpstream = async (file: string, body: string) => {
+      await writeFile(join(seed(), file), body);
+      await git(seed(), ['add', '.']);
+      await git(seed(), [...ID, 'commit', '-m', `upstream ${file}`]);
+      await git(seed(), ['push', bare, 'main']);
+    };
+    /** Eitri's accepted work edits a.txt (or adds a file). */
+    const work = async (w: Workspaces, file = 'feature.txt', body = 'feature\n') => {
+      const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await writeFile(join(dir, file), body);
+      await git(dir, ['add', '.']);
+      await git(dir, [...ID, 'commit', '-m', 'work']);
+      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      return dir;
+    };
+
+    it('fetchBase moves origin/<base> in the trusted clone with the token, never refs/heimdall/base, and runs no git in Eitri\'s workspace', async () => {
+      const calls: Array<{ cwd: string; args: string[]; token: boolean }> = [];
+      const w = mk((cwd, args, o) => { calls.push({ cwd, args, token: o?.token !== undefined }); return git(cwd, args, o); });
+      const dir = await work(w);
+      const oldBase = await head(trustedOf(), 'refs/heimdall/base');
+      await pushUpstream('upstream.txt', 'u\n');
+      const newBase = await head(bare, 'main');
+      calls.length = 0;
+      await w.fetchBase('t1', 'main');
+      expect(await head(trustedOf(), 'refs/remotes/origin/main')).toBe(newBase);
+      expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(oldBase);
+      expect(calls.every((c) => c.cwd === trustedOf())).toBe(true);
+      expect(calls.filter((c) => c.token).map((c) => c.args[0])).toEqual(['fetch']);
+      expect(await exists(dir)).toBe(true);
+    });
+
+    it('mergesCleanly is true when the base moved on in other files', async () => {
+      await work(ws);
+      await pushUpstream('upstream.txt', 'u\n');
+      await ws.fetchBase('t1', 'main');
+      expect(await ws.mergesCleanly('t1', 'main')).toBe(true);
+    });
+
+    it('mergesCleanly is true when the base did not move', async () => {
+      await work(ws);
+      await ws.fetchBase('t1', 'main');
+      expect(await ws.mergesCleanly('t1', 'main')).toBe(true);
+    });
+
+    it('mergesCleanly is false when the base changed the same lines, and touches no ref or working tree', async () => {
+      const dir = await work(ws, 'a.txt', 'mine\n');
+      await pushUpstream('a.txt', 'theirs\n');
+      await ws.fetchBase('t1', 'main');
+      const refs = async () => (await git(trustedOf(), ['for-each-ref', '--format=%(refname) %(objectname)'])).stdout;
+      const before = await refs();
+      const workspaceHead = await head(dir);
+      expect(await ws.mergesCleanly('t1', 'main')).toBe(false);
+      expect(await refs()).toBe(before);
+      expect(await head(dir)).toBe(workspaceHead);
+      expect((await git(dir, ['status', '--porcelain'])).stdout).toBe('');
+    });
+
+    it('mergesCleanly throws (not false) when the check cannot run, e.g. a missing ref', async () => {
+      await work(ws);
+      await expect(ws.mergesCleanly('t1', 'nope')).rejects.toThrow();
+    });
+
+    it('both need the task\'s trusted clone', async () => {
+      await expect(ws.fetchBase('nope', 'main')).rejects.toThrow(/no trusted clone/);
+      await expect(ws.mergesCleanly('nope', 'main')).rejects.toThrow(/no trusted clone/);
+    });
+  });
+
   describe('sandbox placeholder files', () => {
     // A workspace made before ad4ea64 has no placeholder entries in .git/info/exclude.
     const legacyWorkspace = async () => {

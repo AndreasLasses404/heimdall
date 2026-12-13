@@ -11,9 +11,12 @@ export type TaskState =
 /** Autonomous fix rounds Eitri gets after a `fix` verdict before the owner is asked. */
 export const MAX_FIX_ROUNDS = 2;
 
+/** Automatic merge-conflict runs Eitri gets (started by Heimdall, not the owner) before the owner is asked. */
+export const MAX_CONFLICT_ROUNDS = 2;
+
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
 
-export type DecisionReason = 'fix_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted';
+export type DecisionReason = 'fix_cap_reached' | 'conflict_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted';
 
 export type RefinedTask = {
   title: string; goal: string; context: string;
@@ -47,6 +50,8 @@ export type FixContext = {
   /** `dirty`: the PR conflicts with the base; `behind`: it is behind it. Absent when only checks are failing. */
   branchState?: 'dirty' | 'behind';
   failingChecks: FailingCheck[];
+  /** Heimdall found the conflicts and started this fix itself; absent when the owner sent the PR back. */
+  automatic?: boolean;
 };
 
 export type ConversationEntry =
@@ -61,6 +66,7 @@ export type Task = {
   /** Full SHA of refs/heimdall/thor in the trusted clone when the latest Forseti run started: what Forseti reviewed. */
   reviewedSha?: string;
   fixRound: number;                       // 0..2
+  conflictRounds?: number;                // automatic merge-conflict runs so far (missing reads as 0), up to MAX_CONFLICT_ROUNDS
   queuePosition?: number;
   decisionReason?: DecisionReason; decisionDetail?: string;
   ownerNotes?: string;                    // owner notes for the next Eitri run
@@ -81,6 +87,8 @@ export type TaskEvent =
   | { type: 'thor_dispatched' }
   // The owner sends an approved PR back to Eitri to fix its merge conflicts, being behind its base, or failing checks.
   | { type: 'owner_fix_merge'; fix?: FixContext }
+  // Heimdall found that the branch no longer merges cleanly into `base` (before the push, or on the approved PR).
+  | { type: 'merge_conflict'; base: string }
   | { type: 'thor_finished'; report: ThorReport; sessionId: string }
   | { type: 'pr_ready'; prNumber: number }
   | { type: 'forseti_verdict'; verdict: Verdict; sessionId: string }

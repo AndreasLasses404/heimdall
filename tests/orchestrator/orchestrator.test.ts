@@ -1139,11 +1139,29 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     store.save({ ...base, id: 'x', prNumber: p1 }, { type: 'created' });
     store.save({ ...base, id: 'y', prNumber: p2 }, { type: 'created' });
     gh.mergePr(REPO, p2);
-    gh.failNext('prState', new Error('boom'));
+    gh.failNext('prDetails', new Error('boom')); // approved tasks are polled with prDetails
     await orch.pollPrs();
     await inState('y', 'merged');
     expect(task('x').state).toBe('approved');
     expect(logs.join('\n')).toContain('boom');
+  });
+
+  it('pollPrs swallows prState errors of tasks that are not approved too', async () => {
+    const base = {
+      repo: REPO, source: { kind: 'prompt' as const }, fixRound: 0, sessions: {}, handoffCount: 1, conversation: [],
+      createdAt: '2026-11-26T00:00:00.000Z', updatedAt: '2026-11-26T00:00:00.000Z', state: 'awaiting_decision' as const,
+    };
+    const p1 = await gh.openPr(REPO, { branch: 'heimdall/1-a', base: 'main', title: 'a', body: '' });
+    const p2 = await gh.openPr(REPO, { branch: 'heimdall/2-b', base: 'main', title: 'b', body: '' });
+    store.save({ ...base, id: 'x', prNumber: p1 }, { type: 'created' });
+    store.save({ ...base, id: 'y', prNumber: p2 }, { type: 'created' });
+    gh.mergePr(REPO, p2);
+    gh.failNext('prState', new Error('boom'));
+    await orch.pollPrs();
+    await inState('y', 'merged');
+    expect(task('x').state).toBe('awaiting_decision');
+    expect(logs.join('\n')).toContain('boom');
+    expect(callsOf('prDetails')).toHaveLength(0);
   });
 
   it('preflight failure blocks Eitri with install message', async () => {
@@ -1632,6 +1650,254 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
         gh.failNext('prDetails', new Error('boom'));
         await expect(orch.fixMerge(id)).rejects.toThrow(MergeRefused);
         expect(task(id).state).toBe('approved');
+      });
+    });
+
+    describe('automatic merge-conflict fixes', () => {
+      const seed = () => join(root, 'seed');
+      const pushUpstream = async (file: string, body: string) => {
+        await writeFile(join(seed(), file), body);
+        await git(seed(), ['add', '.']);
+        await git(seed(), [...ID, 'commit', '-m', `upstream ${file}`]);
+        await git(seed(), ['push', bare, 'main']);
+      };
+      const upstreamHead = async () => (await git(root, ['ls-remote', bare, 'refs/heads/main'])).stdout.split('\t')[0]!;
+      const pushes = () => gitCalls.filter((c) => c.args[0] === 'push');
+      const conflictEvents = (id: string) => store.transitions(id).filter((t) => t.event === 'merge_conflict');
+      const polled = async (id: string, pr: { mergeable?: boolean | null; mergeableState?: string; headSha?: string }) => {
+        gh.seedPr(REPO, task(id).prNumber!, pr);
+        await orch.pollPrs();
+      };
+
+      describe('before the push', () => {
+        /** Eitri's first run edits README.md while upstream edits it too; his second run merges origin/main and resolves. */
+        const conflictingFirstRun = () => {
+          let run = 0;
+          thorWork = async (cwd) => {
+            run += 1;
+            if (run === 1) {
+              await pushUpstream('README.md', 'theirs\n');
+              await commitWork(cwd, { 'README.md': 'mine\n' });
+              return;
+            }
+            await git(cwd, [...ID, 'merge', '--no-edit', 'origin/main']).catch(() => {}); // conflicts, no network needed
+            await writeFile(join(cwd, 'README.md'), 'mine and theirs\n');
+            await git(cwd, ['add', '.']);
+            await git(cwd, [...ID, 'commit', '--no-edit']);
+          };
+        };
+
+        it('a conflict with the default branch pushes nothing, opens no PR, and re-queues Eitri at the front with the fixContext', async () => {
+          conflictingFirstRun();
+          fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-2', report), [], { hold: true });
+          const a = await handOff({ prompt: 'A' }, 'saga-a');
+          // B waits behind A for Eitri.
+          fake.script('thor', ok('thor-b', report));
+          const b = await handOff({ prompt: 'B' }, 'saga-b');
+          expect(task(b).state).toBe('queued');
+          await until(() => specs('thor').length === 2 && orch.activeRun(a) !== undefined);
+
+          expect(pushes()).toHaveLength(0);
+          expect(callsOf('openPr')).toHaveLength(0);
+          expect(callsOf('updatePrBody')).toHaveLength(0);
+          expect(prs()).toHaveLength(0);
+          expect(task(a).prNumber).toBeUndefined();
+          // Front of the queue: A's second run starts before B's first.
+          expect(specs('thor')[1].taskId).toBe(a);
+          expect(task(b).state).toBe('queued');
+          expect(store.transitions(a).map((x) => [x.event, x.fromState, x.toState]).slice(-3)).toEqual([
+            ['thor_finished', 'building', 'reviewing'],
+            ['merge_conflict', 'reviewing', 'queued'],
+            ['thor_dispatched', 'queued', 'building'],
+          ]);
+          expect(conflictEvents(a)[0]!.payload).toEqual({ type: 'merge_conflict', base: 'main' });
+          expect(task(a).conflictRounds).toBe(1);
+          expect(task(a).fixRound).toBe(0);
+          const prompt = specs('thor')[1].prompt;
+          expect(prompt).toContain('Heimdall found that this branch no longer merges cleanly');
+          expect(prompt).toContain('git merge origin/main');
+          expect(prompt).not.toContain('The owner sent this PR back');
+          // The base was moved only to hand Eitri the fresh one (refresh_base), to the upstream head.
+          expect((await git(trustedDir(a), ['rev-parse', 'refs/heimdall/base'])).stdout.trim()).toBe(await upstreamHead());
+          expect(await exists(join(root, 'remote.git', 'refs', 'heads', task(a).branch!))).toBe(false);
+          expect((await git(root, ['ls-remote', bare, `refs/heads/${task(a).branch}`])).stdout).toBe('');
+        });
+
+        it('after Eitri resolves the merge, import accepts it (builds on the new base), the push, PR and a new review follow', async () => {
+          conflictingFirstRun();
+          fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-2', report)).script('forseti', ok('forseti-1', verdict('approve')));
+          const id = await handOff();
+          await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+
+          const t = task(id);
+          expect(store.transitions(id).map((x) => x.event)).toEqual([
+            'created', 'saga_replied', 'handoff', 'thor_dispatched', 'thor_finished', 'merge_conflict',
+            'thor_dispatched', 'thor_finished', 'pr_ready', 'forseti_verdict',
+          ]);
+          expect(t.conflictRounds).toBe(1);
+          expect(t.fixContext).toBeUndefined();
+          expect(pushes()).toHaveLength(1);
+          expect(prs()).toHaveLength(1);
+          const upstream = await upstreamHead();
+          expect((await git(trustedDir(id), ['rev-parse', 'refs/heimdall/base'])).stdout.trim()).toBe(upstream);
+          await git(trustedDir(id), ['merge-base', '--is-ancestor', upstream, t.reviewedSha!]);
+          expect((await git(root, ['ls-remote', bare, `refs/heads/${t.branch}`])).stdout.split('\t')[0]).toBe(t.reviewedSha);
+          expect(specs('forseti')).toHaveLength(1);
+          expect(gitCalls.filter((c) => c.cwd === workspaceDir(id))).toEqual([]);
+          expect(logs).toEqual([]);
+        });
+
+        it('a base that moved on without conflicts pushes as before and does not move refs/heimdall/base', async () => {
+          thorWork = async (cwd) => {
+            await pushUpstream('upstream.txt', 'u\n');
+            await commitWork(cwd);
+          };
+          fake.script('thor', ok('thor-1', report)).script('forseti', ok('forseti-1', verdict('approve')));
+          const id = await handOff();
+          await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+          expect(conflictEvents(id)).toHaveLength(0);
+          expect(pushes()).toHaveLength(1);
+          const baseRef = (await git(trustedDir(id), ['rev-parse', 'refs/heimdall/base'])).stdout.trim();
+          expect(baseRef).not.toBe(await upstreamHead()); // only refresh_base moves it
+          // The fetch fed the check: origin/main is current in the trusted clone, with the token.
+          expect((await git(trustedDir(id), ['rev-parse', 'refs/remotes/origin/main'])).stdout.trim()).toBe(await upstreamHead());
+          expect(gitCalls.some((c) => c.cwd === trustedDir(id) && c.token && c.args[0] === 'fetch' && c.args.includes('+refs/heads/main:refs/remotes/origin/main'))).toBe(true);
+        });
+
+        it.each([
+          ['the fetch', 'fetchBase'],
+          ['the merge check', 'mergesCleanly'],
+        ] as const)('a failure of %s is logged and the push and PR go ahead', async (_name, method) => {
+          vi.spyOn(workspaces, method).mockRejectedValue(new Error('net down'));
+          fake.script('thor', ok('thor-1', report)).script('forseti', ok('forseti-1', verdict('approve')));
+          const id = await handOff();
+          await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 1);
+          expect(pushes()).toHaveLength(1);
+          expect(conflictEvents(id)).toHaveLength(0);
+          expect(logs.join('\n')).toContain('net down');
+        });
+
+        it('at the cap, a conflict after the run sends the task to the owner (conflict_cap_reached) without pushing', async () => {
+          // Every run merges what origin/main has (resolving), edits README.md, and upstream edits it again meanwhile.
+          let run = 0;
+          thorWork = async (cwd) => {
+            run += 1;
+            if (run > 1) {
+              await git(cwd, [...ID, 'merge', '--no-edit', 'origin/main']).catch(() => {});
+              await writeFile(join(cwd, 'README.md'), `resolved ${run}\n`);
+              await git(cwd, ['add', '.']);
+              await git(cwd, [...ID, 'commit', '--no-edit', '-m', `merge ${run}`]);
+            }
+            await commitWork(cwd, { 'README.md': `mine ${run}\n` });
+            await pushUpstream('README.md', `theirs ${run}\n`);
+          };
+          fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-2', report)).script('thor', ok('thor-3', report));
+          const id = await handOff();
+          // The third run conflicts again: the 2 automatic attempts are used up.
+          await until(() => task(id).state === 'awaiting_decision');
+          expect(task(id).decisionReason).toBe('conflict_cap_reached');
+          expect(task(id).conflictRounds).toBe(2);
+          expect(task(id).fixContext).toMatchObject({ base: 'main', branchState: 'dirty', automatic: true });
+          expect(specs('thor')).toHaveLength(3);
+          expect(pushes()).toHaveLength(0);
+          expect(prs()).toHaveLength(0);
+          expect(conflictEvents(id)).toHaveLength(3);
+        });
+      });
+
+      describe('polling an approved PR', () => {
+        it('a dirty PR at the reviewed commit goes back to Eitri automatically: prDetails is used, the prompt says Heimdall found it, and Forseti reviews again', async () => {
+          const id = await approvedTask();
+          const before = task(id);
+          fake.script('thor', ok('thor-2', report)).script('forseti', ok('forseti-2', verdict('approve')));
+          await polled(id, { mergeable: false, mergeableState: 'dirty' });
+          await until(() => task(id).state === 'approved' && prs()[0]?.reviews.length === 2);
+
+          expect(callsOf('prState')).toHaveLength(0);
+          expect(callsOf('prDetails').length).toBeGreaterThan(0);
+          expect(conflictEvents(id)).toHaveLength(1);
+          expect(conflictEvents(id)[0]!.payload).toEqual({ type: 'merge_conflict', base: 'main' });
+          expect(store.transitions(id).map((x) => [x.event, x.fromState, x.toState]).slice(-5)).toEqual([
+            ['merge_conflict', 'approved', 'queued'],
+            ['thor_dispatched', 'queued', 'building'],
+            ['thor_finished', 'building', 'reviewing'],
+            ['pr_ready', 'reviewing', 'reviewing'],
+            ['forseti_verdict', 'reviewing', 'approved'],
+          ]);
+          const prompt = specs('thor')[1].prompt;
+          expect(prompt).toContain('Heimdall found that this branch no longer merges cleanly');
+          expect(prompt).toContain('git merge origin/main');
+          expect(prompt).toContain('must not fetch');
+          expect(task(id).conflictRounds).toBe(1);
+          expect(task(id).reviewedSha).not.toBe(before.reviewedSha);
+          expect(prs()).toHaveLength(1);
+        });
+
+        it.each([
+          ['mergeable is still unknown', { mergeable: null }],
+          ['the state is behind', { mergeable: true, mergeableState: 'behind' }],
+          ['the state is blocked', { mergeable: false, mergeableState: 'blocked' }],
+          ['the state is clean', { mergeable: true, mergeableState: 'clean' }],
+          ['the state is dirty but mergeable is not false', { mergeable: true, mergeableState: 'dirty' }],
+        ] as const)('does nothing when %s', async (_name, pr) => {
+          const id = await approvedTask();
+          sleeps.length = 0;
+          await polled(id, pr);
+          expect(task(id).state).toBe('approved');
+          expect(conflictEvents(id)).toHaveLength(0);
+          expect(task(id).conflictRounds ?? 0).toBe(0);
+          expect(sleeps).toEqual([]); // no waiting for GitHub in the poll
+          expect(specs('thor')).toHaveLength(1);
+        });
+
+        it('does nothing, and logs it, when the PR head is not the commit Forseti reviewed', async () => {
+          const id = await approvedTask();
+          await polled(id, { mergeable: false, mergeableState: 'dirty', headSha: 'f'.repeat(40) });
+          expect(task(id).state).toBe('approved');
+          expect(conflictEvents(id)).toHaveLength(0);
+          expect(logs.join('\n')).toMatch(new RegExp(`task ${id} PR #${task(id).prNumber}.*not the reviewed commit`));
+          expect(specs('thor')).toHaveLength(1);
+        });
+
+        it('a closed PR still ends the task, and so does a merged one', async () => {
+          const a = await approvedTask();
+          gh.closePrExternally(REPO, task(a).prNumber!);
+          await orch.pollPrs();
+          expect(task(a).state).toBe('closed');
+          expect(conflictEvents(a)).toHaveLength(0);
+        });
+
+        it('a merged PR that GitHub still reports as dirty ends merged, with no conflict run', async () => {
+          const id = await approvedTask();
+          gh.seedPr(REPO, task(id).prNumber!, { mergeable: false, mergeableState: 'dirty' });
+          gh.mergePr(REPO, task(id).prNumber!);
+          await orch.pollPrs();
+          expect(task(id).state).toBe('merged');
+          expect(conflictEvents(id)).toHaveLength(0);
+        });
+
+        it('at the cap the owner is asked instead (conflict_cap_reached) and Eitri does not run again', async () => {
+          const id = await approvedTask();
+          store.update({ ...task(id), conflictRounds: 2 });
+          await polled(id, { mergeable: false, mergeableState: 'dirty' });
+          expect(task(id)).toMatchObject({ state: 'awaiting_decision', decisionReason: 'conflict_cap_reached', conflictRounds: 2 });
+          expect(task(id).fixContext).toMatchObject({ base: 'main', branchState: 'dirty', failingChecks: [], automatic: true });
+          expect(specs('thor')).toHaveLength(1);
+          expect(published.some((e) => e.kind === 'state' && JSON.stringify(e.payload).includes('automatic attempts'))).toBe(true);
+        });
+
+        it.each(['awaiting_decision', 'queued', 'building', 'reviewing', 'paused_budget'] as const)(
+          'leaves a %s task alone (only prState is read)', async (state) => {
+            const id = await approvedTask();
+            store.update({ ...task(id), state });
+            gh.seedPr(REPO, task(id).prNumber!, { mergeable: false, mergeableState: 'dirty' });
+            gh.calls.length = 0;
+            await orch.pollPrs();
+            expect(task(id).state).toBe(state);
+            expect(callsOf('prDetails')).toHaveLength(0);
+            expect(callsOf('prState')).toHaveLength(1);
+            expect(conflictEvents(id)).toHaveLength(0);
+          });
       });
     });
 

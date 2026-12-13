@@ -498,6 +498,41 @@ export class Workspaces {
     await this.local(trusted, ['update-ref', BASE_REF, remoteRef]);
   }
 
+  /**
+   * Fetch `<base>` from origin into `refs/remotes/origin/<base>` of the trusted clone (with the token), and nothing
+   * else: unlike refreshBase it never moves BASE_REF, so work built on the task's current base stays importable.
+   * Eitri's workspace is not touched.
+   */
+  async fetchBase(taskId: string, base: string): Promise<void> {
+    const trusted = await this.requireTrusted(taskId);
+    await this.remote(trusted, ['fetch', '-q', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`]);
+  }
+
+  /**
+   * Would Eitri's imported work (THOR_REF) merge cleanly with `refs/remotes/origin/<base>`? Computed in the trusted
+   * clone with `git merge-tree --write-tree`, which touches no working tree and no ref (it only writes tree objects).
+   * Exit 0 is clean, exit 1 is a conflict; anything else (old git, missing ref) throws.
+   */
+  async mergesCleanly(taskId: string, base: string): Promise<boolean> {
+    const trusted = await this.requireTrusted(taskId);
+    const theirs = `refs/remotes/origin/${base}`;
+    // merge-tree also exits 1 for a ref it cannot resolve: make sure both sides exist, so exit 1 can only mean a conflict.
+    for (const ref of [THOR_REF, theirs]) {
+      await this.local(trusted, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).catch(() => {
+        throw new Error(`cannot check the merge: ${ref} does not exist in the trusted clone`);
+      });
+    }
+    try {
+      await this.local(trusted, ['merge-tree', '--write-tree', '--no-messages', THOR_REF, theirs]);
+      return true;
+    } catch (e) {
+      // A conflict exits 1 and prints nothing on stderr (the conflicted paths go to stdout); any other failure says why.
+      const stderr = e instanceof Error ? e.message.split('\n').slice(1).join('\n').trim() : 'unknown';
+      if ((e as { exitCode?: number } | null)?.exitCode === 1 && stderr === '') return false;
+      throw e;
+    }
+  }
+
   /** Delete only Eitri's workspace (and any half-built one); the trusted clone and the rest of the task's data stay. */
   async removeWorkspace(taskId: string): Promise<void> {
     const dir = await this.findTaskDir(taskId);

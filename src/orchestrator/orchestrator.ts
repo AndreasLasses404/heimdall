@@ -292,12 +292,36 @@ export class Orchestrator {
     for (const t of this.store.list()) {
       if (t.prNumber === undefined || TERMINAL.includes(t.state)) continue;
       try {
+        if (t.state === 'approved') {
+          await this.pollApproved(t, t.prNumber);
+          continue;
+        }
         const pr = await this.github.prState(t.repo, t.prNumber);
         if (pr.state === 'closed') await this.send(t.id, { type: 'pr_closed', merged: pr.merged });
       } catch (e) {
         this.log(`pollPrs: task ${t.id} PR #${t.prNumber}: ${message(e)}`);
       }
     }
+  }
+
+  /**
+   * An approved task's PR: closed or merged ends the task; one that GitHub reports as conflicting (dirty) at the very
+   * commit Forseti approved goes back to Eitri automatically. Unknown mergeability, other states ('behind' stays with
+   * the owner) and a moved head do nothing.
+   */
+  private async pollApproved(t: Task, prNumber: number): Promise<void> {
+    const pr = await this.github.prDetails(t.repo, prNumber);
+    if (pr.state === 'closed' || pr.merged) {
+      await this.send(t.id, { type: 'pr_closed', merged: pr.merged });
+      return;
+    }
+    if (pr.state !== 'open' || pr.mergeable !== false || pr.mergeableState !== 'dirty') return;
+    if (pr.headSha !== t.reviewedSha) {
+      this.log(`pollPrs: task ${t.id} PR #${prNumber} conflicts with ${pr.base} but its head ${pr.headSha.slice(0, 7)} is not the reviewed commit ${t.reviewedSha?.slice(0, 7) ?? '(none)'}: not fixing it automatically`);
+      return;
+    }
+    // The task may have moved on while GitHub was read: the event is rejected unless it is still approved.
+    await this.send(t.id, { type: 'merge_conflict', base: pr.base });
   }
 
   /**
@@ -429,6 +453,11 @@ export class Orchestrator {
         this.followUp(taskId, { type: 'run_failed', error: 'Eitri made no commits' });
         return;
       }
+      // Does the work still merge cleanly with the default branch? If not, Eitri merges it in first: nothing is pushed.
+      if (await this.conflictsWithBase(taskId, base)) {
+        this.followUp(taskId, { type: 'merge_conflict', base });
+        return;
+      }
       await this.workspaces.push(taskId, branch);
       const body = prBody(task);
       const existing = await this.github.findOpenPr(task.repo, branch);
@@ -450,6 +479,22 @@ export class Orchestrator {
       }
       // The workspace is deliberately kept so the owner can inspect or retry.
       this.followUp(taskId, { type: 'run_failed', error: message(e) });
+    }
+  }
+
+  /**
+   * Best effort: true only when the imported work certainly conflicts with the current `origin/<base>`. Any other
+   * outcome (a failed fetch or check included) is logged and answers false, so the push and PR go ahead as before.
+   * Moves no base ref: only refresh_base does, when Eitri is actually asked to merge.
+   */
+  private async conflictsWithBase(taskId: string, base: string): Promise<boolean> {
+    if (this.shuttingDown) return false;
+    try {
+      await this.workspaces.fetchBase(taskId, base);
+      return !(await this.workspaces.mergesCleanly(taskId, base));
+    } catch (e) {
+      this.log(`task ${taskId}: merge check against ${base} skipped: ${message(e)}`);
+      return false;
     }
   }
 

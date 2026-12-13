@@ -1,4 +1,4 @@
-import { InvalidTransition, MAX_FIX_ROUNDS } from './types.ts';
+import { InvalidTransition, MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS } from './types.ts';
 import type { Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, TransitionResult, Verdict } from './types.ts';
 
 const CONTINUE_PROMPT = 'Continue where you left off.';
@@ -34,7 +34,10 @@ export function renderFindings(v: Verdict): string {
 
 /** The section of Eitri's prompt that says what the owner wants fixed on the PR. */
 export function renderFixContext(fix: FixContext): string {
-  const parts = ['## Fix the pull request so it can be merged\nThe owner sent this PR back because it cannot be merged as it is. Fix the problems below, keeping every acceptance criterion above met.'];
+  const why = fix.automatic
+    ? 'Heimdall found that this branch no longer merges cleanly into its base, so it cannot be merged as it is.'
+    : 'The owner sent this PR back because it cannot be merged as it is.';
+  const parts = [`## Fix the pull request so it can be merged\n${why} Fix the problems below, keeping every acceptance criterion above met.`];
   const remote = `origin/${fix.base}`;
   if (fix.branchState) {
     const state = fix.branchState === 'dirty' ? `conflicts with \`${remote}\`` : `is behind \`${remote}\``;
@@ -98,7 +101,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (s !== 'refinement_review') return bad();
       if (!task.refined) throw new InvalidTransition('Eitri needs a refined task: ask Mímir to revise, or discard the task');
       return to(
-        { state: 'queued', handoffCount: task.handoffCount + 1, fixRound: 0 },
+        { state: 'queued', handoffCount: task.handoffCount + 1, fixRound: 0, conflictRounds: 0 },
         [{ kind: 'record_handoff' }, { kind: 'enqueue', front: false }],
       );
 
@@ -117,9 +120,22 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
     // Approved means Forseti accepted the work, so a PR sent back to be fixed starts a fresh round (not counted against MAX_FIX_ROUNDS).
     case 'owner_fix_merge': {
       if (s !== 'approved') return bad();
-      const changes: Partial<Task> = { state: 'queued', fixRound: 0 };
+      const changes: Partial<Task> = { state: 'queued', fixRound: 0, conflictRounds: 0 };
       if (event.fix) changes.fixContext = event.fix;
       return to(changes, [{ kind: 'refresh_base' }, { kind: 'enqueue', front: true }]);
+    }
+
+    // Heimdall's own check (before the push, or the poll of an approved PR) found conflicts with the base: Eitri
+    // merges the base in, up to MAX_CONFLICT_ROUNDS times; then the owner is asked.
+    case 'merge_conflict': {
+      if (s !== 'reviewing' && s !== 'approved') return bad();
+      const rounds = task.conflictRounds ?? 0;
+      const fixContext: FixContext = { base: event.base, branchState: 'dirty', failingChecks: [], automatic: true };
+      if (rounds < MAX_CONFLICT_ROUNDS) {
+        return to({ state: 'queued', fixContext, conflictRounds: rounds + 1 }, [{ kind: 'refresh_base' }, { kind: 'enqueue', front: true }]);
+      }
+      const note = `Task ${task.id} still conflicts with ${event.base} after ${MAX_CONFLICT_ROUNDS} automatic attempts; your decision is needed.`;
+      return decide('conflict_cap_reached', [{ kind: 'release_thor' }, { kind: 'notify_owner', message: note }], { fixContext });
     }
 
     case 'thor_finished':
@@ -160,7 +176,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         if (!task.refined) {
           throw new InvalidTransition('Eitri needs a refined task: send this task back to Mímir or discard it');
         }
-        const changes: Partial<Task> = { state: 'queued', fixRound: 0, ...cleared };
+        const changes: Partial<Task> = { state: 'queued', fixRound: 0, conflictRounds: 0, ...cleared };
         if (event.notes) changes.ownerNotes = event.notes;
         // A handoff whose issue failed to record left no issue; record it now, or Eitri cannot run.
         const record: Effect[] = task.issueNumber === undefined ? [{ kind: 'record_handoff' }] : [];
