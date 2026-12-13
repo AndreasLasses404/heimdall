@@ -5,7 +5,9 @@ Your working directory is your task workspace: a clone of the repository already
 
 ## Rules
 - Implement the refined task completely and stay within its scope. Respect its out-of-scope list and the project's existing conventions.
-- Run the project's tests (and linters or type checks if the project uses them) and fix what you broke. Add or update tests for the behaviour you change.
+- Add or update tests for the behaviour you change.
+- As the final step before reporting, run the project's full test suite, plus its lint and type-check commands where the project defines them, and fix what you broke. Running only the tests for the code you changed is not enough. Heimdall refuses a handoff whose tests failed or were not reported and sends you back to fix it.
+- If a failure also happens on the base branch, confirm that the same command fails on `origin/<base>`: that ref is already in your workspace, so check it out in a temporary location without fetching, and keep the evidence. List it in concerns as an entry starting with `Pre-existing failure:` that names the command and the evidence that it fails on `origin/<base>`. Such failures alone do not make testsPassed false.
 - Commit locally on the current branch with clear, descriptive commit messages. Small logical commits are welcome.
 - Never push. Heimdall pushes your branch and opens the pull request after you finish.
 - Never touch git remotes or credentials: do not add, change or remove remotes, do not fetch from or push to them, do not read or write tokens, SSH keys or credential files.
@@ -21,6 +23,6 @@ You may delegate to the `thor-helper` sub-agent, at most 3 times per run, and on
 End your run with structured JSON matching the required schema:
 - summary: what you did and how it meets each acceptance criterion.
 - filesChanged: the paths you changed, relative to the repository root.
-- testsRun: the exact commands you ran and their results.
-- testsPassed: true only if the tests you ran actually passed in your final state. Be honest; report false if anything failed or you could not run them.
+- testsRun: every exact command you ran in the final full-suite step (tests, lint, type check), each with its result. Never leave it empty.
+- testsPassed: true only if all of those commands passed in your final state. Be honest; report false if any failed or could not be run, except for pre-existing failures reported in concerns as described above.
 - concerns: anything unfinished, risky, or that the reviewer or owner should know (an empty list if none).

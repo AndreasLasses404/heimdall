@@ -1,5 +1,5 @@
-import { InvalidTransition, MAX_FIX_ROUNDS } from './types.ts';
-import type { Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, TransitionResult, Verdict } from './types.ts';
+import { InvalidTransition, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
+import type { Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, ThorReport, TransitionResult, Verdict } from './types.ts';
 
 const CONTINUE_PROMPT = 'Continue where you left off.';
 const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
@@ -57,6 +57,29 @@ export function renderFixContext(fix: FixContext): string {
   return parts.join('\n\n');
 }
 
+/** Eitri's handoff is accepted only when he reports passing tests and says what he ran. */
+export function reportGatePasses(report: ThorReport): boolean {
+  return report.testsPassed !== false && report.testsRun.trim() !== '';
+}
+
+const FULL_SUITE_INSTRUCTIONS = [
+  "Run the project's full test suite, plus its lint and type-check commands where the project defines them: running only the tests for the code you changed is not enough.",
+  'Report every exact command you ran in that final step, with its result, in testsRun, and set testsPassed to false if any of them failed or could not be run.',
+  "If a failure also happens on the base branch, confirm it by checking it on `origin/<base>` (already in your workspace, do not fetch), and list it in concerns as an entry starting with `Pre-existing failure:` that names the command and the evidence that it fails on `origin/<base>`. Such failures alone do not make testsPassed false.",
+].join('\n');
+
+/** The prompt that sends Eitri back after a handoff with failing or unreported tests. */
+export function renderTestsRefused(report: ThorReport): string {
+  const concerns = report.concerns.length ? report.concerns.map((c) => `- ${c}`).join('\n') : '- (none)';
+  return [
+    '# Handoff refused: the tests failed or were not reported',
+    'Heimdall will not push your work or start the review until you report passing tests.',
+    `## Your last report\n**testsPassed:** ${report.testsPassed}\n**testsRun:** ${report.testsRun.trim() || '(empty)'}\n**Concerns:**\n${concerns}`,
+    FULL_SUITE_INSTRUCTIONS,
+    'Fix what is failing, commit, then run everything again and report.',
+  ].join('\n\n');
+}
+
 function without<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<T, K> {
   const c = { ...o };
   for (const k of keys) delete c[k];
@@ -111,20 +134,32 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (task.fixContext) parts.push(renderFixContext(task.fixContext));
       if (task.ownerNotes) parts.push(`## Notes from the owner\n${task.ownerNotes}`);
       const { ownerNotes: _drop, fixContext: _fix, ...rest } = task;
-      return { task: { ...rest, state: 'building', queuePosition: undefined, updatedAt: now() }, effects: [{ kind: 'run_thor', prompt: parts.join('\n\n') }] };
+      return { task: { ...rest, state: 'building', testRetries: 0, queuePosition: undefined, updatedAt: now() }, effects: [{ kind: 'run_thor', prompt: parts.join('\n\n') }] };
     }
 
     // Approved means Forseti accepted the work, so a PR sent back to be fixed starts a fresh round (not counted against MAX_FIX_ROUNDS).
     case 'owner_fix_merge': {
       if (s !== 'approved') return bad();
-      const changes: Partial<Task> = { state: 'queued', fixRound: 0 };
+      const changes: Partial<Task> = { state: 'queued', fixRound: 0, testRetries: 0 };
       if (event.fix) changes.fixContext = event.fix;
       return to(changes, [{ kind: 'refresh_base' }, { kind: 'enqueue', front: true }]);
     }
 
-    case 'thor_finished':
+    case 'thor_finished': {
       if (s !== 'building') return bad();
-      return to({ state: 'reviewing', lastReport: event.report, sessions: { ...task.sessions, thor: event.sessionId } }, [{ kind: 'push_and_open_pr' }]);
+      const saved = { lastReport: event.report, sessions: { ...task.sessions, thor: event.sessionId } };
+      if (reportGatePasses(event.report)) return to({ state: 'reviewing', ...saved }, [{ kind: 'push_and_open_pr' }]);
+      const retries = task.testRetries ?? 0;
+      if (retries < MAX_TEST_RETRIES) {
+        return to({ state: 'building', testRetries: retries + 1, ...saved }, [{ kind: 'run_thor', prompt: renderTestsRefused(event.report) }]);
+      }
+      const detail = [`Tests run: ${event.report.testsRun.trim() || '(none reported)'}`];
+      if (event.report.concerns.length) detail.push(`Concerns:\n${event.report.concerns.map((c) => `- ${c}`).join('\n')}`);
+      return decide('tests_failed', [
+        { kind: 'release_thor' },
+        { kind: 'notify_owner', message: `Task ${task.id}: Eitri's tests still fail after ${MAX_TEST_RETRIES} automatic retries; your decision is needed.` },
+      ], { ...saved, decisionDetail: detail.join('\n\n') });
+    }
 
     case 'pr_ready':
       if (s !== 'reviewing') return bad();
@@ -139,7 +174,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         return to({ state: 'approved', ...common }, [review, { kind: 'release_thor' }, { kind: 'notify_owner', message: `Task ${task.id} approved by Forseti: ${v.summary}` }]);
       }
       if (v.verdict === 'fix' && task.fixRound < MAX_FIX_ROUNDS) {
-        return to({ state: 'building', fixRound: task.fixRound + 1, ...common }, [review, { kind: 'run_thor', prompt: renderFindings(v) }]);
+        return to({ state: 'building', fixRound: task.fixRound + 1, testRetries: 0, ...common }, [review, { kind: 'run_thor', prompt: renderFindings(v) }]);
       }
       const reason = v.verdict === 'fix' ? 'fix_cap_reached' : 're_refine';
       const message = reason === 'fix_cap_reached'

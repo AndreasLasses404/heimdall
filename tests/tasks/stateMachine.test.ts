@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { transition, newTask, holdsThor, renderFindings, renderRefinedTask } from '../../src/tasks/stateMachine.ts';
-import { InvalidTransition } from '../../src/tasks/types.ts';
+import { InvalidTransition, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
 import type { Task, TaskEvent, TaskState, Verdict, SagaReply, ThorReport, RefinedTask } from '../../src/tasks/types.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -231,6 +231,95 @@ describe('transition table', () => {
     expect(r.task.lastReport).toEqual(report);
     expect(r.task.sessions.thor).toBe('T1');
     expect(kinds(r)).toEqual(['push_and_open_pr']);
+  });
+
+  describe('the test gate on thor_finished', () => {
+    const failing: ThorReport = { summary: 's', filesChanged: ['a.ts'], testsRun: 'npm test (2 failed)', testsPassed: false, concerns: ['flaky db test'] };
+
+    it('a failing report under the limit keeps building and sends Eitri back in his session', () => {
+      const r = run(base('building', { sessions: { thor: 'T0' } }), { type: 'thor_finished', report: failing, sessionId: 'T1' });
+      expect(r.task.state).toBe('building');
+      expect(r.task.lastReport).toEqual(failing);
+      expect(r.task.sessions.thor).toBe('T1');
+      expect(r.task.testRetries).toBe(1);
+      expect(kinds(r)).toEqual(['run_thor']);
+      const p = (r.effects[0] as { prompt: string }).prompt;
+      expect(p).toMatch(/refused/);
+      expect(p).toContain('npm test (2 failed)');
+      expect(p).toContain('flaky db test');
+      expect(p).toMatch(/full test suite/);
+      expect(p).toContain('Pre-existing failure:');
+      expect(p).toContain('origin/<base>');
+    });
+
+    it('retries up to MAX_TEST_RETRIES, counting from an existing value', () => {
+      const r = run(base('building', { testRetries: 1 }), { type: 'thor_finished', report: failing, sessionId: 'T1' });
+      expect(r.task.state).toBe('building');
+      expect(r.task.testRetries).toBe(2);
+      expect(kinds(r)).toEqual(['run_thor']);
+    });
+
+    it.each(['', '   \n\t'])('an empty testsRun (%j) under the limit is refused even when testsPassed is true', (testsRun) => {
+      const r = run(base('building'), { type: 'thor_finished', report: { ...report, testsRun }, sessionId: 'T1' });
+      expect(r.task.state).toBe('building');
+      expect(r.task.testRetries).toBe(1);
+      expect(kinds(r)).toEqual(['run_thor']);
+      expect((r.effects[0] as { prompt: string }).prompt).toContain('(empty)');
+    });
+
+    it('a failing report at the limit escalates to the owner without pushing', () => {
+      const r = run(base('building', { testRetries: MAX_TEST_RETRIES, sessions: { thor: 'T0' } }), { type: 'thor_finished', report: failing, sessionId: 'T3' });
+      expect(r.task.state).toBe('awaiting_decision');
+      expect(r.task.decisionReason).toBe('tests_failed');
+      expect(r.task.decisionDetail).toContain('npm test (2 failed)');
+      expect(r.task.decisionDetail).toContain('flaky db test');
+      expect(r.task.lastReport).toEqual(failing);
+      expect(r.task.sessions.thor).toBe('T3');
+      expect(kinds(r)).toEqual(['release_thor', 'notify_owner']);
+    });
+
+    it('omits the concerns from the detail when there are none', () => {
+      const r = run(base('building', { testRetries: MAX_TEST_RETRIES }), { type: 'thor_finished', report: { ...failing, concerns: [] }, sessionId: 'T3' });
+      expect(r.task.decisionDetail).toContain('npm test (2 failed)');
+      expect(r.task.decisionDetail).not.toContain('Concerns');
+    });
+
+    it('a passing report behaves as before', () => {
+      const r = run(base('building', { testRetries: 1 }), { type: 'thor_finished', report, sessionId: 'T1' });
+      expect(r.task.state).toBe('reviewing');
+      expect(kinds(r)).toEqual(['push_and_open_pr']);
+    });
+
+    it('a failing report during a Forseti fix round does not touch the PR', () => {
+      const r = run(base('building', { fixRound: 1, prNumber: 9 }), { type: 'thor_finished', report: failing, sessionId: 'T1' });
+      expect(r.task.state).toBe('building');
+      expect(kinds(r)).toEqual(['run_thor']);
+    });
+
+    it('testRetries resets on thor_dispatched', () => {
+      const r = run(base('queued', { refined, handoffCount: 1, testRetries: 2 }), { type: 'thor_dispatched' });
+      expect(r.task.testRetries).toBe(0);
+    });
+
+    it('testRetries resets on a Forseti fix verdict', () => {
+      const r = run(base('reviewing', { testRetries: 2 }), { type: 'forseti_verdict', verdict: verdict('fix'), sessionId: 'F1' });
+      expect(r.task.state).toBe('building');
+      expect(r.task.testRetries).toBe(0);
+    });
+
+    it('testRetries resets on owner_fix_merge', () => {
+      const r = run(base('approved', { testRetries: 2, refined }), { type: 'owner_fix_merge' });
+      expect(r.task.testRetries).toBe(0);
+    });
+
+    it.each([
+      ['thor', 'queued'],
+      ['saga', 'refining'],
+      ['discard', 'discarded'],
+    ] as const)('from tests_failed the owner choice %s works', (choice, state) => {
+      const t = base('awaiting_decision', { decisionReason: 'tests_failed', refined, issueNumber: 7, testRetries: 2 });
+      expect(run(t, { type: 'owner_decision', choice }).task.state).toBe(state);
+    });
   });
 
   it('reviewing + pr_ready → reviewing', () => {
