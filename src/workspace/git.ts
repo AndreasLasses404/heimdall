@@ -226,7 +226,7 @@ export function git(cwd: string, args: string[], opts: GitOptions = {}): Promise
       clearTimeout(timer);
       if (pid !== undefined && live.delete(pid)) writeGroups();
       if (failure) reject(failure);
-      else if (code !== 0) reject(new Error(`Command failed: git ${full.join(' ')}\n${Buffer.concat(err).toString()}`));
+      else if (code !== 0) reject(Object.assign(new Error(`Command failed: git ${full.join(' ')}\n${Buffer.concat(err).toString()}`), { exitCode: code }));
       else resolve({ stdout: Buffer.concat(out).toString() });
     });
   });

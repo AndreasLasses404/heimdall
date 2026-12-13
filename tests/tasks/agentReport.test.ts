@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { transition } from '../../src/tasks/stateMachine.ts';
 import { buildAgentReport, readEscalation, reportNotification } from '../../src/tasks/agentReport.ts';
-import { MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
+import { MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
 import type { AgentReport, DecisionReason, RefinedTask, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../../src/tasks/types.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -54,6 +54,8 @@ describe('a report whenever the task waits on the owner', () => {
     ['error', 'building', { type: 'run_failed', error: 'boom' }, {}],
     ['interrupted', 'building', { type: 'interrupted' }, {}],
     ['stopped', 'building', { type: 'owner_stop' }, {}],
+    ['conflict_cap_reached', 'reviewing', { type: 'merge_conflict', base: 'main' }, { conflictRounds: MAX_CONFLICT_ROUNDS }],
+    ['conflict_cap_reached', 'approved', { type: 'merge_conflict', base: 'main' }, { conflictRounds: MAX_CONFLICT_ROUNDS }],
   ];
 
   it.each(REASONS)('%s appends exactly one report and exactly one notification', (reason, state, event, extra) => {
@@ -218,6 +220,23 @@ describe('a report whenever the task waits on the owner', () => {
       expect(report).not.toHaveProperty('fixable');
       expect(report.blocking).toMatch(/not judged/);
       expect(report.recommendation).toBe('saga');
+    });
+  });
+
+  describe('conflict_cap_reached', () => {
+    const event: TaskEvent = { type: 'merge_conflict', base: 'develop' };
+    it("is Heimdall's report, names the base and the automatic attempts, and recommends Eitri with a refined task", () => {
+      const { report, result } = reportOf(base('reviewing', { refined, conflictRounds: MAX_CONFLICT_ROUNDS }), event);
+      expect(report.from).toBe('heimdall');
+      expect(report.happened).toContain('develop');
+      expect(report.tried.join(' ')).toContain(`${MAX_CONFLICT_ROUNDS} automatic attempts`);
+      expect(report.recommendation).toBe('thor');
+      expect(notifications(result)).toEqual([
+        `Task t1: Heimdall needs your decision: merge conflicts remain after ${MAX_CONFLICT_ROUNDS} automatic attempts. Recommends: send to Eitri.`,
+      ]);
+    });
+    it('never recommends Eitri without a refined task', () => {
+      expect(reportOf(base('approved', { conflictRounds: MAX_CONFLICT_ROUNDS }), event).report.recommendation).toBe('saga');
     });
   });
 

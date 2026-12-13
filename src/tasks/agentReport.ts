@@ -1,4 +1,4 @@
-import { MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
+import { MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
 import type { AgentReport, DecisionReason, Escalation, Finding, Task, TaskEvent, ThorReport, Verdict } from './types.ts';
 
 type From = AgentReport['from'];
@@ -97,6 +97,18 @@ export function buildAgentReport(task: Task, event: TaskEvent, reason: DecisionR
       };
     }
 
+    case 'conflict_cap_reached': {
+      // Heimdall's own check found the conflicts, so Heimdall reports; Eitri's automatic merge attempts did not clear them.
+      const target = (event as Extract<TaskEvent, { type: 'merge_conflict' }>).base;
+      return {
+        ...base, from: 'heimdall',
+        happened: `Heimdall found that the pull request still conflicts with ${target}.`,
+        tried: [`Eitri made ${MAX_CONFLICT_ROUNDS} automatic attempts to merge ${target} into the branch, and the conflicts remain.`],
+        blocking: `The branch conflicts with ${target} and Heimdall will not push or merge it like this.`,
+        ...thorOrSaga(`The work is on the branch, so Eitri can try the merge again, with your notes on how the conflicts should be resolved.`),
+      };
+    }
+
     case 'tests_failed': {
       const r = (event as Extract<TaskEvent, { type: 'thor_finished' }>).report;
       return {
@@ -157,6 +169,7 @@ export function reportNotification(taskId: string, report: AgentReport): string 
 function reasonSentence(report: AgentReport): string {
   switch (report.reason) {
     case 'fix_cap_reached': return `findings remain after ${MAX_FIX_ROUNDS} fix rounds`;
+    case 'conflict_cap_reached': return `merge conflicts remain after ${MAX_CONFLICT_ROUNDS} automatic attempts`;
     case 're_refine': return 'the task needs re-refinement';
     case 'tests_failed': return `tests still fail after ${MAX_TEST_RETRIES} automatic retries`;
     case 'error': return report.from === 'heimdall' ? 'the handoff failed' : 'the run failed';
