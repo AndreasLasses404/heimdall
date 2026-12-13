@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, renameSync, symlinkSync } from 'node:fs';
-import { appendFile, mkdtemp, rm, writeFile, stat, chmod } from 'node:fs/promises';
+import { appendFile, mkdtemp, readdir, rm, writeFile, stat, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { HookCallback, HookJSONOutput, Options } from '@anthropic-ai/claude-agent-sdk';
@@ -185,6 +185,8 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
   const workspaceDir = (id: string) => join(home, 'workspaces', 'acme-app', id);
   const trustedDir = (id: string) => join(home, 'trusted', id);
   const exists = (p: string) => stat(p).then(() => true, () => false);
+  /** Does Eitri's workspace hold a file a fake Eitri run committed (work-N.txt)? */
+  const hasWork = async (id: string) => (await readdir(workspaceDir(id))).some((f) => /^work-\d+\.txt$/.test(f));
 
   /** Create a task and get Mímir's first reply, then hand off. */
   const handOff = async (args: { prompt?: string; issueNumber?: number } = { prompt: 'Add a verbose flag' }, sagaSession = 'saga-1') => {
@@ -542,6 +544,32 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
       expect(resumed.prompt).toBe('Continue where you left off.');
     });
 
+    it('a resume after the window stops a first run keeps his workspace and session, even though main moved', async () => {
+      const resetAt = reset();
+      fake.script('thor', { status: 'limited', sessionId: 'thor-1', totalCostUsd: 5, resetsAt: resetAt / 1000 });
+      const id = await handOff();
+      await inState(id, 'paused_budget');
+      await drainWork();
+      const seed = join(root, 'seed');
+      await writeFile(join(seed, 'from-main.txt'), 'new\n');
+      await git(seed, ['add', '.']);
+      await git(seed, [...ID, 'commit', '-m', 'from-main']);
+      await git(seed, ['push', bare, 'main']);
+      const oldBase = (await git(trustedDir(id), ['rev-parse', 'refs/heimdall/base'])).stdout.trim();
+
+      thorWork = undefined;
+      fake.script('thor', ok('thor-1', report), [], { hold: true });
+      clock = resetAt;
+      fireTimers();
+      await until(() => specs('thor').length === 2);
+      expect(specs('thor')[1].options.resume).toBe('thor-1');
+      expect(await hasWork(id)).toBe(true);
+      expect(await exists(join(workspaceDir(id), 'from-main.txt'))).toBe(false);
+      expect((await git(trustedDir(id), ['rev-parse', 'refs/heimdall/base'])).stdout.trim()).toBe(oldBase);
+      fake.release('thor');
+      await until(() => task(id).state !== 'building');
+    });
+
     it('a run the window stops before its session began is resent with its own prompt', async () => {
       const resetAt = reset();
       fake.script('saga', { status: 'limited', totalCostUsd: 0, resetsAt: resetAt / 1000 });
@@ -669,12 +697,13 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(task(id).sessions.thor).toBe('thor-early');
     expect(task(id).sessions.saga).toBe('saga-1');
 
-    // Heimdall restarts mid-run: boot marks the task interrupted; the owner sends it back to Eitri.
+    // Heimdall restarts mid-run: boot marks the task interrupted; the owner sends it back to Eitri. Nothing of
+    // his was accepted, so the new run starts from a rebuilt workspace with a fresh session.
     await orch.send(id, { type: 'interrupted' });
     fake.script('thor', ok('thor-early', report), [], { hold: true });
     await orch.send(id, { type: 'owner_decision', choice: 'thor' });
     await until(() => specs('thor').length === 2);
-    expect(specs('thor')[1].options.resume).toBe('thor-early');
+    expect(specs('thor')[1].options.resume).toBeUndefined();
     fake.release('thor'); // the first run was never aborted (boot-only "interrupted"); let it end with the test
   });
 
@@ -823,12 +852,136 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     });
   });
 
-  it('Eitri without commits → run_failed("Eitri made no commits")', async () => {
+  it('Eitri without commits → run_failed("Eitri made no commits") with his report', async () => {
+    thorWork = undefined;
+    fake.script('thor', ok('thor-1', { ...report, summary: 'Nothing to change: the flag exists', concerns: ['cli.ts already has it', 'docs unclear'] }));
+    const id = await handOff();
+    await inState(id, 'awaiting_decision');
+    expect(task(id).decisionDetail).toBe(
+      "Eitri made no commits. Eitri's report: Nothing to change: the flag exists\nConcerns:\n- cli.ts already has it\n- docs unclear",
+    );
+  });
+
+  it('Eitri without commits and without concerns shows just the summary', async () => {
     thorWork = undefined;
     fake.script('thor', ok('thor-1', report));
     const id = await handOff();
     await inState(id, 'awaiting_decision');
-    expect(task(id).decisionDetail).toBe('Eitri made no commits');
+    expect(task(id).decisionDetail).toBe("Eitri made no commits. Eitri's report: Added the flag");
+  });
+
+  describe('Eitri is dispatched again', () => {
+    /** Another commit lands on the remote's main; returns its SHA. */
+    const advanceMain = async (file: string): Promise<string> => {
+      const seed = join(root, 'seed');
+      await writeFile(join(seed, file), 'new\n');
+      await git(seed, ['add', '.']);
+      await git(seed, [...ID, 'commit', '-m', file]);
+      await git(seed, ['push', bare, 'main']);
+      return (await git(seed, ['rev-parse', 'HEAD'])).stdout.trim();
+    };
+    const head = async (dir: string) => (await git(dir, ['rev-parse', 'HEAD'])).stdout.trim();
+    const baseRef = async (id: string) => (await git(trustedDir(id), ['rev-parse', 'refs/heimdall/base'])).stdout.trim();
+
+    it('with no accepted work: a rebuilt workspace from the current main and a fresh session', async () => {
+      thorWork = undefined;
+      fake.script('thor', ok('thor-1', report));
+      const id = await handOff();
+      await inState(id, 'awaiting_decision');
+      expect(task(id).decisionDetail).toMatch(/^Eitri made no commits/);
+      expect(task(id).sessions.thor).toBe('thor-1');
+      const oldMain = await head(workspaceDir(id));
+
+      const newMain = await advanceMain('from-main.txt');
+      expect(newMain).not.toBe(oldMain);
+      fake.script('thor', ok('thor-2', report), [], { hold: true });
+      await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+      await until(() => specs('thor').length === 2);
+
+      const second = specs('thor')[1];
+      expect(second.options.resume).toBeUndefined();
+      expect(second.options.cwd).toBe(workspaceDir(id));
+      expect(await head(workspaceDir(id))).toBe(newMain);
+      expect(await exists(join(workspaceDir(id), 'from-main.txt'))).toBe(true);
+      expect(await baseRef(id)).toBe(newMain);
+      fake.release('thor');
+      await inState(id, 'awaiting_decision');
+    });
+
+    it('with no accepted work, Eitri\'s unimported commits are discarded with the old workspace', async () => {
+      // The first run commits in his workspace, but the run is stopped before anything is imported.
+      fake.script('thor', ok('thor-1', report), [], { hold: true });
+      const id = await handOff();
+      await until(() => orch.activeRun(id) !== undefined);
+      await drainWork();
+      expect(await hasWork(id)).toBe(true);
+      await orch.send(id, { type: 'owner_stop' });
+      await until(() => orch.activeRun(id) === undefined);
+
+      thorWork = undefined;
+      fake.script('thor', ok('thor-2', report), [], { hold: true });
+      await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+      await until(() => specs('thor').length === 2);
+      expect(specs('thor')[1].options.resume).toBeUndefined();
+      expect(await hasWork(id)).toBe(false);
+      fake.release('thor'); // the stopped first run's held entry (already settled by the abort)
+      fake.release('thor');
+      await inState(id, 'awaiting_decision');
+    });
+
+    it('with accepted commits: the base, the workspace and the session are kept', async () => {
+      fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('re_refine')));
+      const id = await handOff();
+      await until(() => task(id).state === 'awaiting_decision' && prs()[0]?.reviews.length === 1);
+      const oldBase = await baseRef(id);
+      const work = await head(workspaceDir(id));
+
+      const newMain = await advanceMain('from-main.txt');
+      thorWork = undefined;
+      fake.script('thor', ok('thor-1', report), [], { hold: true });
+      await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+      await until(() => specs('thor').length === 2);
+
+      expect(specs('thor')[1].options.resume).toBe('thor-1');
+      expect(await baseRef(id)).toBe(oldBase);
+      expect(oldBase).not.toBe(newMain);
+      expect(await head(workspaceDir(id))).toBe(work);
+      expect(await exists(join(workspaceDir(id), 'from-main.txt'))).toBe(false);
+      fake.release('thor');
+      await until(() => task(id).state !== 'building');
+    });
+
+    it('a Forseti fix round reuses the workspace and resumes his session, even though main moved', async () => {
+      fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('fix')), [], { hold: true });
+      const id = await handOff();
+      await until(() => specs('forseti').length === 1);
+      const oldBase = await baseRef(id);
+      await advanceMain('from-main.txt'); // main moves while Forseti is still reviewing
+
+      thorWork = undefined;
+      fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-2', verdict('approve')));
+      fake.release('forseti');
+      await until(() => task(id).state === 'approved');
+      expect(specs('thor')).toHaveLength(2);
+      expect(specs('thor')[1].options.resume).toBe('thor-1');
+      expect(specs('thor')[1].options.cwd).toBe(workspaceDir(id));
+      expect(await baseRef(id)).toBe(oldBase);
+      expect(await hasWork(id)).toBe(true);
+      expect(await exists(join(workspaceDir(id), 'from-main.txt'))).toBe(false);
+    });
+
+    it('a failure preparing the workspace stops the run before Eitri starts', async () => {
+      thorWork = undefined;
+      fake.script('thor', ok('thor-1', report));
+      const id = await handOff();
+      await inState(id, 'awaiting_decision');
+      await rm(bare, { recursive: true, force: true }); // the remote is gone: the fetch fails
+
+      await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+      await until(() => task(id).state === 'awaiting_decision' && /Could not prepare Eitri's workspace:/.test(task(id).decisionDetail ?? ''));
+      expect(specs('thor')).toHaveLength(1);
+      expect(orch.activeRun(id)).toBeUndefined();
+    });
   });
 
   describe.skipIf(!jailAvailable)('R11: Heimdall never runs token-carrying git in a repo Eitri can write', () => {

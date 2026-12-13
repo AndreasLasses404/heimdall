@@ -108,22 +108,22 @@ describe('transition table', () => {
   it('queued + thor_dispatched → building', () => {
     const r = run(base('queued', { refined, handoffCount: 1, queuePosition: 0 }), { type: 'thor_dispatched' });
     expect(r.task.state).toBe('building');
-    expect(kinds(r)).toEqual(['run_thor']);
-    const p = (r.effects[0] as { prompt: string }).prompt;
+    expect(kinds(r)).toEqual(['prepare_thor_workspace', 'run_thor']);
+    const p = (r.effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
     expect(p).toContain('Add widget');
     expect(p).not.toContain('revised');
   });
 
   it('queued + thor_dispatched with handoffCount>1 mentions revision and existing branch', () => {
     const r = run(base('queued', { refined, handoffCount: 2, branch: 'heimdall/1-x' }), { type: 'thor_dispatched' });
-    const p = (r.effects[0] as { prompt: string }).prompt;
+    const p = (r.effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
     expect(p).toMatch(/revised/);
     expect(p).toMatch(/existing branch/);
   });
 
   it('queued + thor_dispatched includes owner notes and clears them', () => {
     const r = run(base('queued', { refined, handoffCount: 1, ownerNotes: 'watch out' }), { type: 'thor_dispatched' });
-    const p = (r.effects[0] as { prompt: string }).prompt;
+    const p = (r.effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
     expect(p).toContain('Notes from the owner');
     expect(p).toContain('watch out');
     expect(r.task.ownerNotes).toBeUndefined();
@@ -160,7 +160,7 @@ describe('transition table', () => {
     it('Eitri\'s prompt is the refined task followed by the merge fix: a conflict', () => {
       const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', branchState: 'dirty', failingChecks: [] } }).task;
       const r = run(queued, { type: 'thor_dispatched' });
-      const p = (r.effects[0] as { prompt: string }).prompt;
+      const p = (r.effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
       expect(p.startsWith(renderRefinedTask(refined))).toBe(true);
       expect(p.indexOf('conflicts with `origin/main`')).toBeGreaterThan(renderRefinedTask(refined).length);
       expect(p).toContain('git merge origin/main');
@@ -176,14 +176,14 @@ describe('transition table', () => {
 
     it('says "behind" for a branch that is behind its base', () => {
       const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'develop', branchState: 'behind', failingChecks: [] } }).task;
-      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      const p = (run(queued, { type: 'thor_dispatched' }).effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
       expect(p).toContain('is behind `origin/develop`');
       expect(p).toContain('git merge origin/develop');
     });
 
     it('lists each failing check with its name, conclusion, summary and details URL, and says to fix the cause', () => {
       const queued = run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', failingChecks: failing } }).task;
-      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      const p = (run(queued, { type: 'thor_dispatched' }).effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
       expect(p).toContain('### Failing checks');
       expect(p).toContain('- **build** (failure): Build failed: 2 type errors (details: https://ci/1)');
       expect(p).toContain('- **ci/legacy** (error)');
@@ -193,7 +193,7 @@ describe('transition table', () => {
 
     it('both problems, and the owner notes after them', () => {
       const queued = { ...run(approved(), { type: 'owner_fix_merge', fix: { base: 'main', branchState: 'dirty' as const, failingChecks: failing } }).task, ownerNotes: 'careful' };
-      const p = (run(queued, { type: 'thor_dispatched' }).effects[0] as { prompt: string }).prompt;
+      const p = (run(queued, { type: 'thor_dispatched' }).effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
       expect(p.indexOf('conflicts with')).toBeLessThan(p.indexOf('### Failing checks'));
       expect(p.indexOf('### Failing checks')).toBeLessThan(p.indexOf('Notes from the owner'));
     });
@@ -243,7 +243,7 @@ describe('transition table', () => {
       expect(r.task.sessions.thor).toBe('T1');
       expect(r.task.testRetries).toBe(1);
       expect(kinds(r)).toEqual(['run_thor']);
-      const p = (r.effects[0] as { prompt: string }).prompt;
+      const p = (r.effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
       expect(p).toMatch(/refused/);
       expect(p).toContain('npm test (2 failed)');
       expect(p).toContain('flaky db test');

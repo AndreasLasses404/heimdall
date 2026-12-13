@@ -209,6 +209,101 @@ describe('Workspaces', () => {
     });
   });
 
+  describe('rebuildIfNoAcceptedWork (a dispatch of a task with no accepted commits)', () => {
+    const advanceMain = async (msg: string) => {
+      const seed = join(root, 'seed');
+      await commit(seed, msg);
+      await git(seed, ['push', bare, 'main']);
+      return head(bare, 'main');
+    };
+    const refExists = (ref: string) => git(trustedOf(), ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
+
+    it('does nothing and returns false without a trusted clone', async () => {
+      expect(await ws.rebuildIfNoAcceptedWork('nope', 'acme/app', 'heimdall/1-x', 'main')).toBe(false);
+      expect(await exists(join(home, 'trusted', 'nope'))).toBe(false);
+    });
+
+    it('with no commits beyond the base (even after an import wrote the branch at the base): moves the base to the new main, drops the branch and the workspace', async () => {
+      const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await ws.importThorWork('t1', 'heimdall/1-x', 'main'); // no commits: the branch ref now sits at the base
+      const oldMain = await head(bare, 'main');
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(oldMain);
+      expect(await refExists('refs/heimdall/thor')).toBe(true);
+      await mkdir(`${dir}.partial`, { recursive: true });
+      const newMain = await advanceMain('from-main');
+
+      expect(await ws.rebuildIfNoAcceptedWork('t1', 'acme/app', 'heimdall/1-x', 'main')).toBe(true);
+      expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(newMain);
+      expect(await refExists('refs/heads/heimdall/1-x')).toBe(false);
+      expect(await refExists('refs/heimdall/thor')).toBe(false);
+      expect(await exists(dir)).toBe(false);
+      expect(await exists(`${dir}.partial`)).toBe(false);
+
+      const rebuilt = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      expect(rebuilt).toBe(dir);
+      expect(await head(rebuilt)).toBe(newMain);
+      expect(await readFile(join(rebuilt, 'from-main.txt'), 'utf8')).toBe('from-main');
+    });
+
+    it('with the branch ref missing (nothing imported yet) it rebuilds too, and also when main has not moved', async () => {
+      const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await commit(dir, 'unimported'); // never imported: discarded by design
+      const main = await head(bare, 'main');
+      expect(await ws.rebuildIfNoAcceptedWork('t1', 'acme/app', 'heimdall/1-x', 'main')).toBe(true);
+      expect(await exists(dir)).toBe(false);
+      expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(main);
+      const rebuilt = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      expect(await head(rebuilt)).toBe(main);
+      expect(await exists(join(rebuilt, 'unimported.txt'))).toBe(false);
+    });
+
+    it('does not need the old base to be an ancestor of the new main (a force-pushed main is fine: there is no work to keep)', async () => {
+      await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      const seed = join(root, 'seed');
+      await git(seed, ['checkout', '-q', '--orphan', 'rewritten']);
+      await commit(seed, 'rewritten');
+      await git(seed, ['push', '--force', bare, 'rewritten:main']);
+      const newMain = await head(bare, 'main');
+      expect(await ws.rebuildIfNoAcceptedWork('t1', 'acme/app', 'heimdall/1-x', 'main')).toBe(true);
+      expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(newMain);
+      expect(await head(await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main'))).toBe(newMain);
+    });
+
+    it('fetches with the token in the trusted clone only', async () => {
+      const calls: Array<{ cwd: string; args: string[]; token: boolean }> = [];
+      const w = mk((cwd, args, o) => { calls.push({ cwd, args, token: o?.token !== undefined }); return git(cwd, args, o); });
+      const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      calls.length = 0;
+      await w.rebuildIfNoAcceptedWork('t1', 'acme/app', 'heimdall/1-x', 'main');
+      expect(calls.every((c) => c.cwd === trustedOf())).toBe(true);
+      expect(calls.filter((c) => c.token).map((c) => c.args[0])).toEqual(['fetch']);
+      expect(calls.some((c) => c.cwd.startsWith(dir))).toBe(false);
+    });
+
+    it('with accepted commits it changes nothing and returns false, running no git in the workspace', async () => {
+      const calls: string[] = [];
+      const w = mk((cwd, args, o) => { calls.push(cwd); return git(cwd, args, o); });
+      const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+      await commit(dir, 'feature');
+      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      const oldMain = await head(trustedOf(), 'refs/heimdall/base');
+      const accepted = await head(trustedOf(), 'refs/heads/heimdall/1-x');
+      const thor = await head(trustedOf(), 'refs/heimdall/thor');
+      const newMain = await advanceMain('from-main');
+      expect(newMain).not.toBe(oldMain);
+      calls.length = 0;
+
+      expect(await w.rebuildIfNoAcceptedWork('t1', 'acme/app', 'heimdall/1-x', 'main')).toBe(false);
+      expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(oldMain);
+      expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(accepted);
+      expect(await head(trustedOf(), 'refs/heimdall/thor')).toBe(thor);
+      expect(await exists(dir)).toBe(true);
+      expect(await exists(join(dir, 'feature.txt'))).toBe(true);
+      expect(await head(dir)).toBe(accepted);
+      expect(calls.some((c) => c.startsWith(dir))).toBe(false);
+    });
+  });
+
   describe('sandbox placeholder files', () => {
     // A workspace made before ad4ea64 has no placeholder entries in .git/info/exclude.
     const legacyWorkspace = async () => {
