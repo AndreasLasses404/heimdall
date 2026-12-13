@@ -88,6 +88,73 @@ describe('Forseti page', () => {
     expect(within(sec).getByRole('link', { name: 'PR #8' }).getAttribute('href')).toBe('https://github.com/o/r/pull/8');
   });
 
+  describe('CI status', () => {
+    const approve = { verdict: 'approve' as const, summary: 'Looks good', findings: [] };
+    const sha = 'a'.repeat(40);
+    const ci = (state: 'none' | 'pending' | 'passing' | 'failing' | 'unavailable', extra: Record<string, unknown> = {}) =>
+      ({ sha, state, checks: [], checkedAt: '2026-01-01T00:00:00Z', ...extra });
+    const verdictCard = async (id: string) => {
+      const sec = (await screen.findByRole('heading', { name: 'Recent verdicts' })).closest('section')!;
+      await within(sec).findAllByText('Looks good');
+      return [...sec.querySelectorAll('.verdict-card')].find((c) => c.textContent?.includes(id))! as HTMLElement;
+    };
+
+    it('shows a failing CI on the verdict card with the names of the failing checks', async () => {
+      api.taskPage.mockResolvedValue({ items: [mkTask('f', {
+        issueNumber: 1, lastVerdict: approve,
+        ci: ci('failing', { checks: [
+          { name: 'build', conclusion: 'failure' }, { name: 'lint', conclusion: 'success' }, { name: 'ci/legacy', conclusion: 'error' }, { name: 'deploy', conclusion: 'timed_out' },
+        ] }),
+      })] });
+      render(<Forseti />);
+      const card = await verdictCard('o/r#1');
+      expect(within(card).getByText('CI failing')).toBeTruthy();
+      expect(within(card).getByText('build, ci/legacy, deploy')).toBeTruthy();
+      expect(within(card).queryByText(/lint/)).toBeNull();
+    });
+
+    it('shows no CI, passing and pending, and a hint when the wait timed out', async () => {
+      api.taskPage.mockResolvedValue({ items: [
+        mkTask('n', { issueNumber: 1, updatedAt: '2026-01-05T00:00:00Z', lastVerdict: approve, ci: ci('none') }),
+        mkTask('p', { issueNumber: 2, updatedAt: '2026-01-04T00:00:00Z', lastVerdict: approve, ci: ci('passing', { checks: [{ name: 'build', conclusion: 'success' }] }) }),
+        mkTask('w', { issueNumber: 3, updatedAt: '2026-01-03T00:00:00Z', lastVerdict: approve, ci: ci('pending', { timedOut: true, checks: [{ name: 'build', conclusion: null }] }) }),
+        mkTask('old', { issueNumber: 4, updatedAt: '2026-01-02T00:00:00Z', lastVerdict: approve }),
+      ] });
+      render(<Forseti />);
+      expect(within(await verdictCard('o/r#1')).getByText('No CI')).toBeTruthy();
+      const passing = await verdictCard('o/r#2');
+      expect(within(passing).getByText('CI passing')).toBeTruthy();
+      expect(within(passing).queryByText(/failing/)).toBeNull();
+      const waited = await verdictCard('o/r#3');
+      expect(within(waited).getByText('CI pending')).toBeTruthy();
+      expect(within(waited).getByText(/stopped waiting for the checks to finish/)).toBeTruthy();
+      expect(within(await verdictCard('o/r#4')).getByText('CI not read yet')).toBeTruthy();
+    });
+
+    it('says when the CI could not be read, with the reason', async () => {
+      api.taskPage.mockResolvedValue({ items: [mkTask('u', { issueNumber: 1, lastVerdict: approve, ci: ci('unavailable', { error: 'Resource not accessible [403]' }) })] });
+      render(<Forseti />);
+      const card = await verdictCard('o/r#1');
+      expect(within(card).getByText('CI unavailable')).toBeTruthy();
+      expect(within(card).getByText('CI could not be read: Resource not accessible [403]')).toBeTruthy();
+    });
+
+    it('shows the CI of every task in review', async () => {
+      api.taskPage.mockResolvedValue({ items: [
+        mkTask('r1', { state: 'reviewing', issueNumber: 4, ci: ci('failing', { checks: [{ name: 'tests', conclusion: 'failure' }] }) }),
+        mkTask('r2', { state: 'reviewing', issueNumber: 5, ci: ci('pending', { checks: [{ name: 'tests', conclusion: null }] }) }),
+        mkTask('r3', { state: 'reviewing', issueNumber: 6 }),
+      ] });
+      api.stream.mockResolvedValue([]);
+      render(<Forseti />);
+      const sec = (await screen.findByRole('heading', { name: 'In review' })).closest('section')!;
+      await within(sec).findByText('CI failing');
+      expect(within(sec).getByText('tests')).toBeTruthy();
+      expect(within(sec).getByText('CI pending')).toBeTruthy();
+      expect(within(sec).getByText('CI not read yet')).toBeTruthy();
+    });
+  });
+
   describe('Pull requests section', () => {
     const SHA = 'a'.repeat(40);
     const pr = (number: number, extra: Record<string, unknown> = {}) => ({

@@ -1,5 +1,5 @@
 import { Octokit } from '@octokit/rest';
-import type { FailingCheck, MergeMethod } from '../tasks/types.ts';
+import type { CiCheck, CiJobLog, CiState, CiStatus, FailingCheck, MergeMethod } from '../tasks/types.ts';
 
 export type Issue = { number: number; title: string; body: string; url: string; labels: string[] };
 export type PrState = { state: 'open' | 'closed'; merged: boolean };
@@ -16,12 +16,59 @@ export type OpenPr = {
   /** The head lives in a different repo than the base (a fork PR). */
   isFork: boolean;
 };
-export type { MergeMethod, FailingCheck };
+export type { MergeMethod, FailingCheck, CiCheck, CiJobLog, CiState, CiStatus };
 export const MERGE_METHODS: readonly MergeMethod[] = ['squash', 'merge', 'rebase']; // in order of preference
 /** Check-run conclusions that count as a failure (success, neutral, skipped, stale and unfinished runs do not). */
 export const FAILING_CHECK_CONCLUSIONS: readonly string[] = ['failure', 'timed_out', 'cancelled', 'action_required'];
 /** Commit-status states that count as a failure (pending and success do not). */
 export const FAILING_STATUS_STATES: readonly string[] = ['failure', 'error'];
+
+/** Limits on the CI job logs Forseti is given: per job (tail only), jobs per review, and bytes per review. */
+export const CI_LOG_MAX_BYTES = 16 * 1024;
+export const CI_LOG_MAX_LINES = 200;
+export const CI_LOG_MAX_JOBS = 5;
+export const CI_LOG_MAX_TOTAL_BYTES = 64 * 1024;
+const GITHUB_ACTIONS_APP = 'github-actions';
+
+/** Whether a check run or commit status failed (see FAILING_CHECK_CONCLUSIONS and FAILING_STATUS_STATES). */
+export function isFailingCheck(c: CiCheck): boolean {
+  if (!c.conclusion) return false;
+  return (c.kind === 'check_run' ? FAILING_CHECK_CONCLUSIONS : FAILING_STATUS_STATES).includes(c.conclusion);
+}
+
+/** A check run of GitHub Actions: its id is the job id whose log can be downloaded. */
+export const isActionsJob = (c: CiCheck): boolean => c.kind === 'check_run' && c.app === GITHUB_ACTIONS_APP && c.id !== undefined;
+
+/** none: nothing reports on the commit; pending: something is unfinished; failing: something failed; otherwise passing. */
+export function overallCiState(checks: readonly CiCheck[]): CiState {
+  if (checks.length === 0) return 'none';
+  if (checks.some((c) => c.status !== 'completed')) return 'pending';
+  if (checks.some(isFailingCheck)) return 'failing';
+  return 'passing';
+}
+
+// Terminal colour codes, cursor movement and other escape sequences: CI logs are full of them.
+const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g;
+export const stripAnsi = (text: string): string => text.replace(ANSI_RE, '');
+
+/** The last lines of a log (at most CI_LOG_MAX_LINES lines and maxBytes bytes), ANSI removed, and whether anything was cut. */
+export function tailLog(raw: string, maxBytes: number = CI_LOG_MAX_BYTES): { text: string; truncated: boolean } {
+  let lines = stripAnsi(raw).replace(/\r\n/g, '\n').split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  let truncated = false;
+  if (lines.length > CI_LOG_MAX_LINES) {
+    lines = lines.slice(-CI_LOG_MAX_LINES);
+    truncated = true;
+  }
+  let text = lines.join('\n');
+  const bytes = Buffer.from(text, 'utf8');
+  if (bytes.length > maxBytes) {
+    // A cut can land inside a multi-byte character: drop the broken lead.
+    text = bytes.subarray(bytes.length - Math.max(0, maxBytes)).toString('utf8').replace(/^\uFFFD+/, '');
+    truncated = true;
+  }
+  return { text, truncated };
+}
 
 export interface GitHubClient {
   listRepos(): Promise<string[]>;
@@ -48,6 +95,19 @@ export interface GitHubClient {
    * commit statuses (state failure, error). Read-only; needs the token's Checks and Commit statuses read access.
    */
   listFailingChecks(repo: string, sha: string): Promise<FailingCheck[]>;
+  /**
+   * Every check run and commit status on commit `sha` (the latest per check name and per status context) and the overall
+   * state: none (no checks or statuses), pending (any unfinished), failing (any failed), otherwise passing.
+   * Read-only; needs the token's Checks and Commit statuses read access.
+   */
+  ciStatus(repo: string, sha: string): Promise<CiStatus>;
+  /**
+   * The tail of the log of a failing GitHub Actions job (check run `app` github-actions, whose id is the job id):
+   * at most CI_LOG_MAX_LINES lines and maxBytes bytes (default CI_LOG_MAX_BYTES), ANSI escape codes removed.
+   * Never throws: a check that is not an Actions job, or a token without Actions read access (403/404), gives
+   * `available: false` with the reason. Read-only; needs the token's Actions read access.
+   */
+  ciJobLog(repo: string, check: CiCheck, opts?: { maxBytes?: number }): Promise<CiJobLog>;
   closePr(repo: string, pr: number): Promise<void>;
   deleteBranch(repo: string, branch: string): Promise<void>;
 }
@@ -87,6 +147,18 @@ export function createGitHubClient(token: string, opts: { fetch?: typeof fetch }
     const r = split(repo);
     const { data } = await octokit.rest.pulls.list({ ...r, head: `${r.owner}:${branch}`, state: 'open' });
     return data[0]?.number;
+  };
+
+  type Status = { context: string; state: string; target_url?: string | null; description?: string | null };
+  /** The combined status holds the latest status of every context; its statuses are paginated on their own. */
+  const combinedStatuses = async (r: { owner: string; repo: string }, sha: string): Promise<Status[]> => {
+    const all: Status[] = [];
+    for await (const page of octokit.paginate.iterator(octokit.rest.repos.getCombinedStatusForRef, { ...r, ref: sha, per_page: 100 })) {
+      // Octokit leaves this response un-flattened (it also carries the combined state), so read `statuses` off each page.
+      const data = page.data as unknown as Status[] | { statuses?: Status[] };
+      all.push(...(Array.isArray(data) ? data : (data.statuses ?? [])));
+    }
+    return all;
   };
 
   return {
@@ -176,6 +248,47 @@ export function createGitHubClient(token: string, opts: { fetch?: typeof fetch }
       const { data } = await octokit.rest.pulls.merge({ ...split(repo), pull_number: pr, merge_method: args.method, sha: args.sha });
       return { sha: data.sha };
     },
+    async ciStatus(repo, sha) {
+      const r = split(repo);
+      const checks: CiCheck[] = [];
+      const runs = await octokit.paginate(octokit.rest.checks.listForRef, { ...r, ref: sha, per_page: 100, filter: 'latest' });
+      for (const run of runs) {
+        checks.push({
+          kind: 'check_run', name: run.name, status: run.status, ...(run.conclusion ? { conclusion: run.conclusion } : {}),
+          ...(run.details_url || run.html_url ? { detailsUrl: (run.details_url ?? run.html_url)! } : {}),
+          ...(run.output?.title ? { title: run.output.title } : {}),
+          ...(run.output?.summary ? { summary: run.output.summary } : {}),
+          id: run.id, ...(run.app?.slug ? { app: run.app.slug } : {}),
+        });
+      }
+      for (const s of await combinedStatuses(r, sha)) {
+        const pending = s.state === 'pending';
+        checks.push({
+          kind: 'status', name: s.context, status: pending ? 'pending' : 'completed', ...(pending ? {} : { conclusion: s.state }),
+          ...(s.target_url ? { detailsUrl: s.target_url } : {}),
+          ...(s.description ? { summary: s.description } : {}),
+        });
+      }
+      return { sha, state: overallCiState(checks), checks };
+    },
+    async ciJobLog(repo, check, opts = {}) {
+      if (!isActionsJob(check)) {
+        return { available: false, reason: 'not a GitHub Actions job, so its log cannot be downloaded (see the details link)' };
+      }
+      try {
+        const res = await octokit.rest.actions.downloadJobLogsForWorkflowRun({ ...split(repo), job_id: check.id! });
+        const data = res.data as unknown;
+        const raw = typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer).toString('utf8');
+        return { available: true, ...tailLog(raw, opts.maxBytes) };
+      } catch (e) {
+        const code = status(e);
+        const why = code === 403 ? 'the token has no read access to Actions on this repo (403)'
+          : code === 404 ? 'GitHub has no log for this job: it expired or the token has no read access to Actions (404)'
+          : code === 410 ? 'the job log has expired (410)'
+          : `GitHub could not deliver the log${code ? ` (${code})` : ''}: ${e instanceof Error ? e.message : String(e)}`;
+        return { available: false, reason: why };
+      }
+    },
     async listFailingChecks(repo, sha) {
       const r = split(repo);
       const failing: FailingCheck[] = [];
@@ -189,19 +302,13 @@ export function createGitHubClient(token: string, opts: { fetch?: typeof fetch }
           ...(run.output?.summary ? { summary: run.output.summary } : {}),
         });
       }
-      // The combined status holds the latest status of every context; its statuses are paginated on their own.
-      for await (const page of octokit.paginate.iterator(octokit.rest.repos.getCombinedStatusForRef, { ...r, ref: sha, per_page: 100 })) {
-        // Octokit leaves this response un-flattened (it also carries the combined state), so read `statuses` off each page.
-        type Status = { context: string; state: string; target_url?: string | null; description?: string | null };
-        const data = page.data as unknown as Status[] | { statuses?: Status[] };
-        for (const s of Array.isArray(data) ? data : (data.statuses ?? [])) {
-          if (!FAILING_STATUS_STATES.includes(s.state)) continue;
-          failing.push({
-            name: s.context, conclusion: s.state,
-            ...(s.target_url ? { detailsUrl: s.target_url } : {}),
-            ...(s.description ? { summary: s.description } : {}),
-          });
-        }
+      for (const s of await combinedStatuses(r, sha)) {
+        if (!FAILING_STATUS_STATES.includes(s.state)) continue;
+        failing.push({
+          name: s.context, conclusion: s.state,
+          ...(s.target_url ? { detailsUrl: s.target_url } : {}),
+          ...(s.description ? { summary: s.description } : {}),
+        });
       }
       return failing;
     },

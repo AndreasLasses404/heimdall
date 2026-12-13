@@ -180,12 +180,18 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
 
     case 'pr_ready':
       if (s !== 'reviewing') return bad();
-      return to({ prNumber: event.prNumber }, [{ kind: 'run_forseti' }]);
+      return to({ prNumber: event.prNumber, ciFocus: undefined }, [{ kind: 'run_forseti' }]);
+
+    // CI turned red on the approved PR's reviewed commit: Forseti reviews that failure. It is a fresh round (as for
+    // owner_fix_merge), and the SHA is remembered so the same red commit is reviewed only once.
+    case 'ci_failed':
+      if (s !== 'approved') return bad();
+      return to({ state: 'reviewing', fixRound: 0, testRetries: 0, ciReviewedSha: event.sha, ciFocus: true }, [{ kind: 'run_forseti', ciFocus: true }]);
 
     case 'forseti_verdict': {
       if (s !== 'reviewing') return bad();
       const v = event.verdict;
-      const common = { lastVerdict: v, sessions: { ...task.sessions, forseti: event.sessionId } };
+      const common = { lastVerdict: v, ciFocus: undefined, sessions: { ...task.sessions, forseti: event.sessionId } };
       const review: Effect = { kind: 'post_review', verdict: v };
       if (v.verdict === 'approve') {
         return to({ state: 'approved', ...common }, [review, { kind: 'release_thor' }, { kind: 'notify_owner', message: `Task ${task.id} approved by Forseti: ${v.summary}` }]);
@@ -250,7 +256,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       const effect: Effect =
         from === 'refining' ? { kind: 'run_saga', prompt }
         : from === 'building' ? { kind: 'run_thor', prompt }
-        : { kind: 'run_forseti' };
+        : { kind: 'run_forseti', resumed: true, ...(task.ciFocus ? { ciFocus: true } : {}) };
       return { task: { ...without(task, 'pausedFrom', 'pausedPrompt', 'resumeAt'), state: from, updatedAt: now() }, effects: [effect] };
     }
 

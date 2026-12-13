@@ -103,6 +103,14 @@ describe('http api', () => {
     expect(other.statusCode).toBe(400);
   });
 
+  it('GET /api/tasks returns the CI summary stored on the task, with no logs', async () => {
+    const ci = { sha: 'a'.repeat(40), state: 'failing' as const, checks: [{ name: 'build', conclusion: 'failure' }], checkedAt: '2026-12-01T00:00:00Z' };
+    store.insert(mkTask('c1', 'approved', { ci, ciReviewedSha: ci.sha }));
+    const r = await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().items.find((t: { id: string }) => t.id === 'c1')).toMatchObject({ ci, ciReviewedSha: ci.sha });
+  });
+
   it('POST /decision passes the selected findings through and rejects bad ones', async () => {
     store.insert(mkTask('t1', 'awaiting_decision'));
     const post = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/tasks/t1/decision', headers: HOST, payload });
