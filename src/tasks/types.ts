@@ -30,7 +30,13 @@ export type ThorReport = {
 export type Finding = {
   severity: 'blocker' | 'major' | 'minor'; file?: string; line?: number; explanation: string; suggestion?: string;
 };
-export type Verdict = { verdict: 'approve' | 'fix' | 're_refine'; summary: string; findings: Finding[] };
+/** Forseti's own call on the last fix round: can Eitri still fix the findings, and where should the owner send the task? */
+export type Escalation = { fixable: boolean; recommendation: 'thor' | 'saga' | 'discard'; explanation: string };
+export type Verdict = {
+  verdict: 'approve' | 'fix' | 're_refine'; summary: string; findings: Finding[];
+  /** Optional: asked of Forseti only on the review that can hit the fix cap, and only read when he returns `fix`. */
+  escalation?: Escalation;
+};
 
 /** A check on a commit that did not pass: a check run (conclusion) or a commit status (state), as GitHub reports it. */
 export type FailingCheck = {
@@ -52,9 +58,27 @@ export type FixContext = {
   failingChecks: FailingCheck[];
 };
 
+/**
+ * What the agent whose run or phase a task left (or Heimdall) tells the owner when the task waits on a decision.
+ * Built by Heimdall from the task's data, never by an extra agent run.
+ */
+export type AgentReport = {
+  from: 'saga' | 'thor' | 'forseti' | 'heimdall';
+  reason: DecisionReason;
+  happened: string;
+  tried: string[];
+  blocking: string;
+  recommendation: 'thor' | 'saga' | 'discard';
+  recommendationReason: string;
+  /** Forseti's judgement of whether Eitri can still fix the findings; absent when nobody judged it. */
+  fixable?: boolean;
+  openFindings?: Finding[];
+};
+
 export type ConversationEntry =
   | { role: 'owner'; text: string; ts: string }
-  | { role: 'saga'; reply: SagaReply; ts: string };
+  | { role: 'saga'; reply: SagaReply; ts: string }
+  | { role: 'report'; report: AgentReport; ts: string };
 
 export type Task = {
   id: string; repo: string; state: TaskState;
@@ -75,7 +99,7 @@ export type Task = {
   resumeAt?: string;                      // when a paused task is resent (ISO); unset means at once
   sessions: Partial<Record<'saga' | 'thor' | 'forseti', string>>;
   handoffCount: number;
-  conversation: ConversationEntry[];      // owner <-> Mímir back-and-forth
+  conversation: ConversationEntry[];      // owner <-> Mímir back-and-forth, plus an agent report each time the task waits on the owner's decision
   createdAt: string; updatedAt: string;
 };
 
@@ -94,9 +118,10 @@ export type TaskEvent =
   // run never started, so the resume needs the run's own prompt rather than "continue".
   | { type: 'budget_exceeded'; resumeAt?: string; unstartedPrompt?: string }
   | { type: 'budget_raised' }
-  | { type: 'owner_stop' }
-  | { type: 'run_failed'; error: string }
-  | { type: 'interrupted' }
+  // progress: what the task's newest agent run last did (its last text, or else its last tool), filled in by the orchestrator.
+  | { type: 'owner_stop'; progress?: string }
+  | { type: 'run_failed'; error: string; progress?: string }
+  | { type: 'interrupted'; progress?: string }
   | { type: 'pr_closed'; merged: boolean }
   | { type: 'merge_done'; sha: string; method: MergeMethod; base?: string };  // base: the branch merged into
 

@@ -8,6 +8,7 @@ import {
   buildSagaRun, buildThorRun, buildForsetiRun, buildForsetiPrRun, sagaReplySchema, thorReportSchema, verdictSchema, type BuildCtx,
 } from '../../src/agents/definitions.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
+import { MAX_FIX_ROUNDS } from '../../src/tasks/types.ts';
 import type { SagaReply, Task, ThorReport, Verdict, RefinedTask, Finding } from '../../src/tasks/types.ts';
 
 const refined: RefinedTask = {
@@ -156,6 +157,46 @@ describe('agent definitions', () => {
     expect(big.prompt).toContain('\n\n[diff truncated at 200 KB]');
     expect(big.prompt).not.toContain('x'.repeat(200 * 1024 + 1));
     expect(big.prompt).toContain('x'.repeat(200 * 1024));
+  });
+
+  describe("Forseti's last fix round", () => {
+    const earlier: Verdict[] = [
+      { verdict: 'fix', summary: 'first look', findings: [{ severity: 'major', file: 'src/a.ts', line: 4, explanation: 'null is not handled' }] },
+      { verdict: 'fix', summary: 'second look', findings: [{ severity: 'minor', explanation: 'naming is off' }] },
+    ];
+
+    it('lists the earlier findings and asks for an escalation on the final round', () => {
+      const t = makeTask({ refined, lastReport: report, fixRound: MAX_FIX_ROUNDS });
+      const spec = buildForsetiRun({ ...ctx, task: t, diff: 'diff --git a/x b/x', earlierVerdicts: earlier });
+      expect(spec.prompt).toContain('## This is the last fix round');
+      expect(spec.prompt).toContain('null is not handled');
+      expect(spec.prompt).toContain('`src/a.ts:4`');
+      expect(spec.prompt).toContain('naming is off');
+      expect(spec.prompt).toContain('first look');
+      expect(spec.prompt).toContain('escalation');
+      expect(spec.prompt.indexOf('## This is the last fix round')).toBeLessThan(spec.prompt.indexOf('## Diff'));
+    });
+
+    it('still says it is the last round when no earlier verdict was recorded', () => {
+      const t = makeTask({ refined, lastReport: report, fixRound: MAX_FIX_ROUNDS });
+      expect(buildForsetiRun({ ...ctx, task: t, diff: 'd' }).prompt).toContain('## This is the last fix round');
+    });
+
+    it.each([0, 1])('adds nothing on fix round %s', (fixRound) => {
+      const t = makeTask({ refined, lastReport: report, fixRound });
+      const spec = buildForsetiRun({ ...ctx, task: t, diff: 'd', earlierVerdicts: earlier });
+      expect(spec.prompt).not.toContain('last fix round');
+      expect(spec.prompt).not.toContain('null is not handled');
+      expect(spec.prompt).not.toContain('escalation');
+    });
+
+    it('the verdict schema offers an optional escalation, and the system prompt explains it', () => {
+      const s = verdictSchema as Schema;
+      const e = s.properties!.escalation!;
+      expect(s.required).not.toContain('escalation');
+      expect([...e.required!].sort()).toEqual(['explanation', 'fixable', 'recommendation']);
+      expect(buildForsetiRun({ ...ctx, diff: '' }).options.systemPrompt as string).toMatch(/escalation/);
+    });
   });
 
   it('standalone PR review: same read-only sandbox as forseti, fresh session, untrusted PR text, truncated diff', async () => {
@@ -332,7 +373,8 @@ describe('schemas validate sample objects', () => {
 
   it('Verdict and nested Finding', () => {
     const s = verdictSchema as Schema;
-    expect(keysOf(s)).toEqual(Object.keys(verdict).sort());
+    // escalation is optional: only asked of Forseti on the last fix round.
+    expect(keysOf(s)).toEqual([...Object.keys(verdict), 'escalation'].sort());
     expect([...s.required!].sort()).toEqual(Object.keys(verdict).sort());
     const f = s.properties!.findings!.items!;
     expect(keysOf(f)).toEqual(Object.keys(finding).sort());

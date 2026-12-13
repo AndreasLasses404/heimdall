@@ -63,6 +63,17 @@ export const verdictSchema: Record<string, unknown> = {
     verdict: { type: 'string', enum: ['approve', 'fix', 're_refine'] },
     summary: str,
     findings: { type: 'array', items: findingSchema },
+    // Optional: only asked for on the last fix round, when a `fix` verdict hands the task to the owner.
+    escalation: {
+      type: 'object',
+      properties: {
+        fixable: { type: 'boolean' },
+        recommendation: { type: 'string', enum: ['thor', 'saga', 'discard'] },
+        explanation: str,
+      },
+      required: ['fixable', 'recommendation', 'explanation'],
+      additionalProperties: false,
+    },
   },
   required: ['verdict', 'summary', 'findings'],
   additionalProperties: false,

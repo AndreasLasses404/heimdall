@@ -71,6 +71,7 @@ function sagaReply(structured: unknown): SagaReply {
 
 const TERMINAL: readonly TaskState[] = ['merged', 'closed', 'discarded'];
 const HEIMDALL_RUN = 'heimdall';
+const PROGRESS_MAX_CHARS = 500;
 const FORSETI_PROMPT = "Review this pull request against the refined task's acceptance criteria.";
 const PR_RE_REFINED_NOTE = 'Task was re-refined; Eitri will update this PR.';
 const ABANDONED_LABEL = 'heimdall:abandoned';
@@ -348,13 +349,59 @@ export class Orchestrator {
     this.serialize(taskId, job).catch((e) => this.log(`task ${taskId}: ${event.type}: ${message(e)}`));
   }
 
-  private async apply(taskId: string, event: TaskEvent): Promise<Task> {
-    const { task, effects } = transition(this.task(taskId), event, () => this.iso());
+  private async apply(taskId: string, raw: TaskEvent): Promise<Task> {
+    const current = this.task(taskId);
+    const event = this.withProgress(current, raw);
+    const { task, effects } = transition(current, event, () => this.iso());
     this.store.save(task, event);
     this.publishState(task);
     if (task.state === 'paused_budget' || event.type === 'budget_raised') this.scheduleResume();
     await this.execute(taskId, effects);
     return this.task(taskId);
+  }
+
+  /**
+   * A run_failed, interrupted or owner_stop that ends a task's run carries what that run last did, so the owner's report
+   * can say how far it got. Taken from the newest run of the agent whose state the task is leaving; omitted when the run
+   * recorded no text or tool use.
+   */
+  private withProgress(task: Task, event: TaskEvent): TaskEvent {
+    if (event.type !== 'run_failed' && event.type !== 'interrupted' && event.type !== 'owner_stop') return event;
+    if (event.progress !== undefined) return event;
+    const progress = this.lastProgress(task);
+    return progress === undefined ? event : { ...event, progress };
+  }
+
+  private lastProgress(task: Task): string | undefined {
+    const state = task.state === 'paused_budget' ? task.pausedFrom : task.state;
+    const agent: Agent | undefined = state === 'refining' ? 'saga' : state === 'building' ? 'thor' : state === 'reviewing' ? 'forseti' : undefined;
+    if (!agent) return undefined;
+    try {
+      // A paused run may be old; a running one only counts when it ran since the task entered its state.
+      const since = task.state === 'paused_budget' ? undefined : task.updatedAt;
+      const events = this.store.newestRunEvents(task.id, agent, since);
+      const text = events.findLast((e) => e.kind === 'text' && typeof (e.payload as { text?: unknown } | null)?.text === 'string'
+        && (e.payload as { text: string }).text.trim() !== '');
+      if (text) {
+        const t = (text.payload as { text: string }).text.trim();
+        return t.length > PROGRESS_MAX_CHARS ? `${t.slice(0, PROGRESS_MAX_CHARS)}…` : t;
+      }
+      const tool = events.findLast((e) => e.kind === 'tool_use' && typeof (e.payload as { name?: unknown } | null)?.name === 'string');
+      return tool ? (tool.payload as { name: string }).name : undefined;
+    } catch (e) {
+      this.log(`task ${task.id}: last progress: ${message(e)}`);
+      return undefined;
+    }
+  }
+
+  /** Forseti's verdicts on the task's current build cycle (since it was last queued), oldest first. */
+  private earlierVerdicts(taskId: string): Verdict[] {
+    const rows = this.store.transitions(taskId);
+    const start = rows.findLastIndex((t) => t.toState === 'queued');
+    return rows.slice(start + 1).flatMap((t) => {
+      const v = (t.payload as { verdict?: Verdict } | undefined)?.verdict;
+      return t.event === 'forseti_verdict' && v ? [v] : [];
+    });
   }
 
   // ---- effects ----
@@ -548,6 +595,7 @@ export class Orchestrator {
         // Every review starts a fresh Forseti session.
         spec = buildForsetiRun({
           ...ctx(review.path, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff, readPaths: [review.gitDir],
+          earlierVerdicts: this.earlierVerdicts(taskId),
         });
       }
 

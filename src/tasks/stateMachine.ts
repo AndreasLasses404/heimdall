@@ -1,5 +1,6 @@
 import { InvalidTransition, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
-import type { Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, ThorReport, TransitionResult, Verdict } from './types.ts';
+import { buildAgentReport, reportNotification } from './agentReport.ts';
+import type { DecisionReason, Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, ThorReport, TransitionResult, Verdict } from './types.ts';
 
 const CONTINUE_PROMPT = 'Continue where you left off.';
 const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
@@ -104,8 +105,14 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
     task: { ...task, ...changes, updatedAt: now() },
     effects,
   });
-  const decide = (reason: NonNullable<Task['decisionReason']>, effects: Effect[], more: Partial<Task> = {}) =>
-    to({ state: 'awaiting_decision', decisionReason: reason, decisionDetail: undefined, ...more }, effects);
+  // Every move into awaiting_decision appends one agent report to the conversation and tells the owner about it.
+  const decide = (reason: DecisionReason, effects: Effect[], more: Partial<Task> = {}) => {
+    const report = buildAgentReport(task, event, reason);
+    return to({
+      state: 'awaiting_decision', decisionReason: reason, decisionDetail: undefined, ...more,
+      conversation: [...task.conversation, { role: 'report', report, ts: now() }],
+    }, [...effects, { kind: 'notify_owner', message: reportNotification(task.id, report) }]);
+  };
   const s = task.state;
 
   switch (event.type) {
@@ -156,10 +163,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       }
       const detail = [`Tests run: ${event.report.testsRun.trim() || '(none reported)'}`];
       if (event.report.concerns.length) detail.push(`Concerns:\n${event.report.concerns.map((c) => `- ${c}`).join('\n')}`);
-      return decide('tests_failed', [
-        { kind: 'release_thor' },
-        { kind: 'notify_owner', message: `Task ${task.id}: Eitri's tests still fail after ${MAX_TEST_RETRIES} automatic retries; your decision is needed.` },
-      ], { ...saved, decisionDetail: detail.join('\n\n') });
+      return decide('tests_failed', [{ kind: 'release_thor' }], { ...saved, decisionDetail: detail.join('\n\n') });
     }
 
     case 'pr_ready':
@@ -178,10 +182,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         return to({ state: 'building', fixRound: task.fixRound + 1, testRetries: 0, ...common }, [review, { kind: 'run_thor', prompt: renderFindings(v) }]);
       }
       const reason = v.verdict === 'fix' ? 'fix_cap_reached' : 're_refine';
-      const message = reason === 'fix_cap_reached'
-        ? `Task ${task.id} still has findings after ${MAX_FIX_ROUNDS} fix rounds; your decision is needed.`
-        : `Task ${task.id} needs re-refinement: ${v.summary}`;
-      return decide(reason, [review, { kind: 'release_thor' }, { kind: 'notify_owner', message }], common);
+      return decide(reason, [review, { kind: 'release_thor' }], common);
     }
 
     case 'owner_decision': {

@@ -320,7 +320,7 @@ describe('TaskView', () => {
       api.task.mockResolvedValue(detail({ state: 'refinement_review', refined, conversation }));
       render(<TaskView id="t1" />);
       const label = await screen.findByText('Your reply to Mímir');
-      const heading = screen.getByText('Mímir conversation');
+      const heading = screen.getByText('Conversation');
       const panel = heading.closest('.saga-panel')!;
       const box = label.closest('.reply-box')!;
       expect(panel.contains(box)).toBe(true);
@@ -369,6 +369,47 @@ describe('TaskView', () => {
       render(<TaskView id="t1" />);
       await headerBadgeWord();
       expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    });
+  });
+
+  describe('agent reports', () => {
+    const refined = { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: ['works'], outOfScope: [], notesForThor: '' };
+    const report = {
+      from: 'forseti' as const, reason: 'fix_cap_reached' as const, happened: 'Findings remain after the fixes.', tried: ['2 fix rounds'],
+      blocking: 'One blocker is open.', recommendation: 'saga' as const, recommendationReason: 'The task needs a rethink',
+    };
+
+    it('shows the latest report in the decision panel and in the conversation, with the recommended button marked', async () => {
+      api.task.mockResolvedValue(detail({
+        state: 'awaiting_decision', decisionReason: 'fix_cap_reached', refined,
+        conversation: [{ role: 'owner', text: 'first ask', ts: 'now' }, { role: 'report', report, ts: 'now' }],
+      }));
+      render(<TaskView id="t1" />);
+      const box = await screen.findByTestId('decision-report');
+      expect(box.textContent).toContain('Forseti reports:');
+      expect(box.textContent).toContain('Findings remain after the fixes.');
+      expect(screen.getByRole('button', { name: 'Back to Mímir' }).textContent).toContain('Recommended');
+      expect(screen.getByRole('button', { name: 'Send to Eitri' }).textContent).not.toContain('Recommended');
+      expect(screen.getByTestId('report-msg')).toBeTruthy();
+      expect(screen.getByText('Conversation')).toBeTruthy();
+    });
+
+    it('a task that waited before reports existed keeps today\'s heading and detail and no Recommended label', async () => {
+      api.task.mockResolvedValue(detail({ state: 'awaiting_decision', decisionReason: 'error', decisionDetail: 'boom', refined }));
+      render(<TaskView id="t1" />);
+      expect((await screen.findByTestId('decision-reason')).textContent).toBe('The run failed - boom');
+      expect(screen.queryByTestId('decision-report')).toBeNull();
+      expect(screen.queryByText('Recommended')).toBeNull();
+    });
+
+    it('ignores a report from an earlier decision', async () => {
+      api.task.mockResolvedValue(detail({
+        state: 'awaiting_decision', decisionReason: 'error', decisionDetail: 'boom', refined,
+        conversation: [{ role: 'report', report, ts: 'now' }],
+      }));
+      render(<TaskView id="t1" />);
+      await screen.findByTestId('decision-reason');
+      expect(screen.queryByTestId('decision-report')).toBeNull();
     });
   });
 
