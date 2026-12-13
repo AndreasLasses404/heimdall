@@ -3,6 +3,7 @@ import type { Task, TaskWithSpend } from './api.ts';
 /** The sentence for each reason a task is waiting on the owner's decision. Shared by DecisionPanel and Home's 'Needs you' panel. */
 export const DECISION_HEADINGS: Record<NonNullable<Task['decisionReason']>, string> = {
   fix_cap_reached: 'Forseti escalated: findings remain after 2 fix rounds',
+  conflict_cap_reached: 'Merge conflicts with main remain after 2 automatic attempts',
   re_refine: 'Forseti escalated: the task needs re-refinement',
   stopped: 'You stopped this task',
   error: 'The run failed',

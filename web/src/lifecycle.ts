@@ -47,7 +47,7 @@ function originOf(input: LifecycleInput): LifecycleStep | undefined {
     if (isStep(from)) return from;
   }
   // No usable transitions: a fix cap or a re-refine verdict can only come from the review.
-  if (input.decisionReason === 'fix_cap_reached' || input.decisionReason === 're_refine') return 'reviewing';
+  if (input.decisionReason === 'fix_cap_reached' || input.decisionReason === 'conflict_cap_reached' || input.decisionReason === 're_refine') return 'reviewing';
   return undefined;
 }
 
