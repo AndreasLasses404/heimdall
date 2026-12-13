@@ -59,8 +59,8 @@ export const api = {
   deleteCard: (id: string) => call<unknown>('DELETE', `/api/cards/${enc(id)}`),
   message: (id: string, text: string) => call<Task>('POST', `/api/tasks/${enc(id)}/message`, { text }),
   handoff: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/handoff`, {}),
-  decide: (id: string, choice: 'saga' | 'thor' | 'discard', notes?: string) =>
-    call<Task>('POST', `/api/tasks/${enc(id)}/decision`, { choice, notes }),
+  decide: (id: string, choice: 'saga' | 'thor' | 'discard', notes?: string, findings?: number[]) =>
+    call<Task>('POST', `/api/tasks/${enc(id)}/decision`, { choice, notes, findings }),
   mergePreview: (id: string) => call<MergePreview>('GET', `/api/tasks/${enc(id)}/merge`),
   merge: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/merge`, {}),
   fixMerge: (id: string) => call<Task>('POST', `/api/tasks/${enc(id)}/fix-merge`, {}),

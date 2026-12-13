@@ -58,11 +58,27 @@ function sagaEntry(ts: string, reply: SagaReply | undefined): DialogueEntry {
   return reply ? { ...base, body: nonEmpty(sagaSummary(reply)), items: reply.questions } : base;
 }
 
-function decisionEntry(ts: string, p: Payload | undefined): DialogueEntry {
+/**
+ * The findings an owner_decision handed to Eitri. `verdict` is the latest Forseti verdict before it; `escalated` says
+ * it is the one Forseti escalated (the decision came straight after it), which is when an omitted selection means all.
+ */
+function sentFindings(p: Payload | undefined, verdict: Verdict | undefined, escalated: boolean): Finding[] {
+  if (!verdict) return [];
+  if (Array.isArray(p?.findings)) return verdict.findings.filter((_, i) => (p.findings as unknown[]).includes(i));
+  return escalated ? verdict.findings : [];
+}
+
+function decisionEntry(ts: string, p: Payload | undefined, findings: Finding[] = []): DialogueEntry {
   const choice = p?.choice;
   const notes = typeof p?.notes === 'string' ? nonEmpty(p.notes) : undefined;
   if (choice === 'saga') return { ts, from: 'owner', to: 'saga', kind: 'owner_decision', title: 'Sent back to Mímir', body: notes };
-  if (choice === 'thor') return { ts, from: 'owner', to: 'thor', kind: 'owner_decision', title: 'Sent to Eitri', body: notes };
+  if (choice === 'thor') {
+    return {
+      ts, from: 'owner', to: 'thor', kind: 'owner_decision', body: notes,
+      title: findings.length ? "Sent to Eitri with Forseti's findings" : 'Sent to Eitri',
+      ...(findings.length ? { items: findings.map(findingLine) } : {}),
+    };
+  }
   if (choice === 'discard') return { ts, from: 'owner', kind: 'owner_decision', title: 'Discarded', tone: 'bad' };
   return { ts, from: 'owner', kind: 'owner_decision', title: 'Decided' };
 }
@@ -79,6 +95,7 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
   const fallbackVerdict = lastBare('forseti_verdict');
 
   let lastRefined: RefinedTask | undefined; // what Mímir last proposed: the brief a handoff carries
+  let lastVerdict: Verdict | undefined; // Forseti's latest verdict so far: what an owner_decision picks findings from
   const entries: DialogueEntry[] = [];
   transitions.forEach((t, i) => {
     const p = asPayload(t.payload);
@@ -116,12 +133,17 @@ export function buildDialogue(task: Task, transitions: TransitionWithPayload[]):
       case 'pr_ready':
         entries.push({ ts, from: 'heimdall', kind: 'pr_ready', title: typeof p?.prNumber === 'number' ? `Opened PR #${p.prNumber}` : 'Opened a PR' });
         break;
-      case 'forseti_verdict':
-        entries.push(verdictEntry(ts, (p?.verdict as Verdict | undefined) ?? (i === fallbackVerdict ? task.lastVerdict : undefined)));
+      case 'forseti_verdict': {
+        const verdict = (p?.verdict as Verdict | undefined) ?? (i === fallbackVerdict ? task.lastVerdict : undefined);
+        if (verdict) lastVerdict = verdict;
+        entries.push(verdictEntry(ts, verdict));
         break;
-      case 'owner_decision':
-        entries.push(decisionEntry(ts, p));
+      }
+      case 'owner_decision': {
+        const escalated = lastVerdict?.verdict !== 'approve' && transitions[i - 1]?.event === 'forseti_verdict';
+        entries.push(decisionEntry(ts, p, p?.choice === 'thor' ? sentFindings(p, lastVerdict, escalated) : []));
         break;
+      }
       case 'owner_fix_merge': {
         const fix = asPayload(p?.fix);
         const items: string[] = [];

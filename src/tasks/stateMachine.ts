@@ -132,8 +132,9 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         parts.push('This task was revised after an earlier attempt. Update the existing branch rather than starting over.');
       }
       if (task.fixContext) parts.push(renderFixContext(task.fixContext));
+      if (task.ownerFindings) parts.push(`## Forseti's findings the owner wants addressed\n${renderFindings(task.ownerFindings)}`);
       if (task.ownerNotes) parts.push(`## Notes from the owner\n${task.ownerNotes}`);
-      const { ownerNotes: _drop, fixContext: _fix, ...rest } = task;
+      const { ownerNotes: _drop, fixContext: _fix, ownerFindings: _findings, ...rest } = task;
       return { task: { ...rest, state: 'building', testRetries: 0, queuePosition: undefined, updatedAt: now() }, effects: [{ kind: 'prepare_thor_workspace' }, { kind: 'run_thor', prompt: parts.join('\n\n') }] };
     }
 
@@ -197,6 +198,16 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         }
         const changes: Partial<Task> = { state: 'queued', fixRound: 0, ...cleared };
         if (event.notes) changes.ownerNotes = event.notes;
+        // Forseti's findings are current only when he escalated; for any other reason lastVerdict may be stale.
+        if ((task.decisionReason === 'fix_cap_reached' || task.decisionReason === 're_refine') && task.lastVerdict) {
+          const all = task.lastVerdict.findings;
+          const picked = event.findings;
+          if (picked?.some((i) => !Number.isInteger(i) || i < 0 || i >= all.length)) {
+            throw new InvalidTransition("A selected finding does not exist in Forseti's last verdict");
+          }
+          const chosen = picked ? all.filter((_, i) => picked.includes(i)) : all;
+          if (chosen.length > 0) changes.ownerFindings = { ...task.lastVerdict, findings: chosen };
+        }
         // A handoff whose issue failed to record left no issue; record it now, or Eitri cannot run.
         const record: Effect[] = task.issueNumber === undefined ? [{ kind: 'record_handoff' }] : [];
         // A fix whose base refresh failed is retried here: Eitri must still get the fresh base.

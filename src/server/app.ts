@@ -258,8 +258,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>('/api/tasks/:id/handoff', async (req) =>
     sendEvent(req.params.id, { type: 'handoff' }));
   app.post<{ Params: { id: string } }>('/api/tasks/:id/decision', async (req) => {
-    const b = parse(z.object({ choice: z.enum(['saga', 'thor', 'discard']), notes: z.string().optional() }), req.body);
-    return sendEvent(req.params.id, { type: 'owner_decision', choice: b.choice, notes: b.notes });
+    const b = parse(z.object({
+      choice: z.enum(['saga', 'thor', 'discard']), notes: z.string().optional(),
+      findings: z.array(z.number().int().nonnegative()).optional(),
+    }), req.body);
+    return sendEvent(req.params.id, { type: 'owner_decision', choice: b.choice, notes: b.notes, findings: b.findings });
   });
   app.post<{ Params: { id: string } }>('/api/tasks/:id/stop', async (req) =>
     sendEvent(req.params.id, { type: 'owner_stop' }));

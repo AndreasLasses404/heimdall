@@ -134,6 +134,32 @@ describe('buildDialogue', () => {
     expect(d('discard').to).toBeUndefined();
   });
 
+  it('owner_decision thor lists the findings the owner sent, resolved against the latest verdict', () => {
+    const verdict: Verdict = { verdict: 'fix', summary: 'sum', findings: [
+      { severity: 'major', file: 'x.ts', line: 4, explanation: 'bad null' }, { severity: 'minor', explanation: 'naming' },
+    ] };
+    const fv = () => tr('forseti_verdict', { type: 'forseti_verdict', verdict });
+    const thor = (extra: object = {}) => tr('owner_decision', { type: 'owner_decision', choice: 'thor', ...extra });
+    const pick = buildDialogue(mk(), [fv(), thor({ notes: 'go', findings: [1] })])[1]!;
+    expect(pick).toMatchObject({ from: 'owner', to: 'thor', title: "Sent to Eitri with Forseti's findings", body: 'go', items: ['minor naming'] });
+    // findings omitted straight after an escalating verdict means all of them
+    expect(buildDialogue(mk(), [fv(), thor()])[1]!.items).toEqual(['major x.ts:4 — bad null', 'minor naming']);
+    // an empty selection lists nothing
+    const none = buildDialogue(mk(), [fv(), thor({ findings: [] })])[1]!;
+    expect(none).toMatchObject({ title: 'Sent to Eitri' });
+    expect(none.items).toBeUndefined();
+    // a payload-less decision still renders
+    expect(buildDialogue(mk(), [fv(), tr('owner_decision')])[1]).toMatchObject({ title: 'Decided' });
+    // something happened since the verdict: an omitted selection is not assumed to be all of it
+    expect(buildDialogue(mk(), [fv(), tr('run_failed', { type: 'run_failed', error: 'e' }), thor()])[2]!.items).toBeUndefined();
+    // payload-less verdict rows fall back to task.lastVerdict
+    const legacy = buildDialogue(mk({ lastVerdict: verdict }), [tr('forseti_verdict'), thor({ findings: [0] })])[1]!;
+    expect(legacy.items).toEqual(['major x.ts:4 — bad null']);
+    // saga decisions never list findings
+    const saga = tr('owner_decision', { type: 'owner_decision', choice: 'saga', findings: [0] });
+    expect(buildDialogue(mk(), [fv(), saga])[1]!.items).toBeUndefined();
+  });
+
   it('run_failed, interrupted, budget_exceeded, owner_stop, pr_closed are Heimdall entries with tone', () => {
     const out = buildDialogue(mk(), [
       tr('run_failed', { type: 'run_failed', error: 'boom' }), tr('interrupted', { type: 'interrupted' }),
