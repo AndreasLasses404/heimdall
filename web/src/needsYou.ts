@@ -8,6 +8,7 @@ export const DECISION_HEADINGS: Record<NonNullable<Task['decisionReason']>, stri
   stopped: 'You stopped this task',
   error: 'The run failed',
   interrupted: 'The run was interrupted (Heimdall restarted)',
+  tests_failed: "Eitri's tests still fail after 2 automatic retries",
 };
 
 /** The sentence for a known decision reason; undefined for a missing or unknown one. */

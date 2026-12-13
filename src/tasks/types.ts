@@ -14,9 +14,12 @@ export const MAX_FIX_ROUNDS = 2;
 /** Automatic merge-conflict runs Eitri gets (started by Heimdall, not the owner) before the owner is asked. */
 export const MAX_CONFLICT_ROUNDS = 2;
 
+/** Automatic retries Eitri gets after a report with failing or missing tests before the owner is asked. */
+export const MAX_TEST_RETRIES = 2;
+
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
 
-export type DecisionReason = 'fix_cap_reached' | 'conflict_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted';
+export type DecisionReason = 'fix_cap_reached' | 'conflict_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted' | 'tests_failed';
 
 export type RefinedTask = {
   title: string; goal: string; context: string;
@@ -67,6 +70,7 @@ export type Task = {
   reviewedSha?: string;
   fixRound: number;                       // 0..2
   conflictRounds?: number;                // automatic merge-conflict runs so far (missing reads as 0), up to MAX_CONFLICT_ROUNDS
+  testRetries?: number;                   // automatic retries after a failing or empty test report; absent means 0
   queuePosition?: number;
   decisionReason?: DecisionReason; decisionDetail?: string;
   ownerNotes?: string;                    // owner notes for the next Eitri run

@@ -288,6 +288,24 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(task(id).branch).toBe(`heimdall/${issue.number}-add-verbose-flag`);
   });
 
+  it('Eitri reporting failing tests 3 times never reaches a push, a PR or Forseti, and the owner is asked', async () => {
+    const failing: ThorReport = { ...report, testsRun: 'npm test (1 failed)', testsPassed: false, concerns: ['db test fails'] };
+    fake.script('thor', ok('thor-1', failing)).script('thor', ok('thor-1', failing)).script('thor', ok('thor-1', failing));
+    const id = await handOff();
+    await until(() => task(id).state === 'awaiting_decision');
+
+    expect(task(id).decisionReason).toBe('tests_failed');
+    expect(task(id).decisionDetail).toContain('npm test (1 failed)');
+    expect(specs('thor')).toHaveLength(3);
+    expect(specs('thor')[1].options.resume).toBe('thor-1');
+    expect(specs('thor')[1].prompt).toMatch(/refused/);
+    expect(specs('forseti')).toHaveLength(0);
+    expect(callsOf('openPr')).toHaveLength(0);
+    expect(callsOf('updatePrBody')).toHaveLength(0);
+    expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
+    expect(task(id).testRetries).toBe(2);
+  });
+
   it('two fix rounds then decision', async () => {
     fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report));
     fake.script('forseti', ok('f-1', verdict('fix'))).script('forseti', ok('f-2', verdict('fix'))).script('forseti', ok('f-3', verdict('fix')));
