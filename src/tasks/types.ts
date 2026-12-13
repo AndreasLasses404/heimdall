@@ -11,9 +11,12 @@ export type TaskState =
 /** Autonomous fix rounds Eitri gets after a `fix` verdict before the owner is asked. */
 export const MAX_FIX_ROUNDS = 2;
 
+/** Automatic retries Eitri gets after a report with failing or missing tests before the owner is asked. */
+export const MAX_TEST_RETRIES = 2;
+
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
 
-export type DecisionReason = 'fix_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted';
+export type DecisionReason = 'fix_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted' | 'tests_failed';
 
 export type RefinedTask = {
   title: string; goal: string; context: string;
@@ -61,6 +64,7 @@ export type Task = {
   /** Full SHA of refs/heimdall/thor in the trusted clone when the latest Forseti run started: what Forseti reviewed. */
   reviewedSha?: string;
   fixRound: number;                       // 0..2
+  testRetries?: number;                   // automatic retries after a failing or empty test report; absent means 0
   queuePosition?: number;
   decisionReason?: DecisionReason; decisionDetail?: string;
   ownerNotes?: string;                    // owner notes for the next Eitri run
