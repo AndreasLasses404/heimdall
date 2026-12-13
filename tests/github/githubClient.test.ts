@@ -69,6 +69,37 @@ describe('githubClient', () => {
     });
   });
 
+  it('listPrFiles fetches one page of at most `limit` paths and takes the total from changed_files', async () => {
+    const { client, requests } = setup((req) => {
+      if (path(req).endsWith('/files')) {
+        return {
+          json: Array.from({ length: 3 }, (_, i) => ({ filename: `src/f${i}.ts` })),
+          // More pages exist; they must not be followed.
+          headers: { link: '<https://api.github.com/repositories/1/pulls/7/files?page=2>; rel="next"' },
+        };
+      }
+      return { json: { number: 7, changed_files: 45 } };
+    });
+    const r = await client.listPrFiles('o/r', 7, 3);
+    expect(r).toEqual({ files: ['src/f0.ts', 'src/f1.ts', 'src/f2.ts'], total: 45 });
+    const filesReqs = requests.filter((q) => path(q) === '/repos/o/r/pulls/7/files');
+    expect(filesReqs).toHaveLength(1);
+    expect(filesReqs[0]!.method).toBe('GET');
+    expect(new URL(filesReqs[0]!.url).searchParams.get('per_page')).toBe('3');
+    expect(requests.filter((q) => path(q) === '/repos/o/r/pulls/7')).toHaveLength(1);
+    expect(requests).toHaveLength(2);
+  });
+
+  it('listPrFiles never returns more than `limit` paths and caps the page size at 100', async () => {
+    const { client, requests } = setup((req) => (path(req).endsWith('/files')
+      ? { json: [{ filename: 'a' }, { filename: 'b' }, { filename: 'c' }] }
+      : { json: { changed_files: 3 } }));
+    expect(await client.listPrFiles('o/r', 7, 2)).toEqual({ files: ['a', 'b'], total: 3 });
+    await client.listPrFiles('o/r', 7, 500);
+    const perPages = requests.filter((q) => path(q).endsWith('/files')).map((q) => new URL(q.url).searchParams.get('per_page'));
+    expect(perPages).toEqual(['2', '100']);
+  });
+
   it('listRepos returns owner/name for visible repos', async () => {
     const { client, requests } = setup(() => ({ json: [{ full_name: 'o/a' }, { full_name: 'o/b' }] }));
     expect(await client.listRepos()).toEqual(['o/a', 'o/b']);

@@ -2083,6 +2083,139 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('other work in progress', () => {
+    const SECTION = '## Other work in progress in acme/app (untrusted)';
+    const refinedAs = (title: string) => reply({ ...refined, title });
+    /** Another Heimdall task, parked in refinement_review. */
+    const otherTask = async (title: string, patch: Partial<Task> = {}) => {
+      fake.script('saga', ok(`saga-${title}`, refinedAs(title)));
+      const t = await orch.createTask({ repo: REPO, prompt: `do ${title}` });
+      await inState(t.id, 'refinement_review');
+      if (Object.keys(patch).length > 0) store.update({ ...task(t.id), ...patch });
+      return t.id;
+    };
+    const prLines = (prompt: string) => prompt.split('\n').filter((l) => l.startsWith('- PR #'));
+    /** A new task whose first Mímir round we look at. */
+    const firstRound = async () => {
+      fake.script('saga', ok('saga-x', reply()));
+      const t = await orch.createTask({ repo: REPO, prompt: 'x' });
+      await inState(t.id, 'refinement_review');
+      return specs('saga').at(-1)!.prompt;
+    };
+
+    it('Mímir (first round), Eitri (dispatch only) and Forseti get the section; resumed Mímir rounds, retries and fix rounds do not', async () => {
+      const other = gh.seedForeignPr(REPO, { title: 'Draft work', branch: 'feature/draft', draft: true });
+      gh.seedPrFiles(REPO, other, ['src/a.ts', 'src/b.ts']);
+      const fork = gh.seedForeignPr(REPO, { title: 'From a fork', branch: 'fork/x', isFork: true });
+      gh.seedPrFiles(REPO, fork, ['src/c.ts']);
+      gh.seedForeignPr(REPO, { title: 'Targets develop', branch: 'feature/dev', base: 'develop' });
+      const heimdallPr = gh.seedForeignPr(REPO, { title: 'Heimdall PR', branch: 'heimdall/50-x' });
+      gh.seedPrFiles(REPO, heimdallPr, ['src/h.ts']);
+      await otherTask('Parked idea');
+      await otherTask('Task with a PR', { prNumber: heimdallPr, branch: 'heimdall/50-x', state: 'approved' });
+
+      const failing: ThorReport = { ...report, testsPassed: false, testsRun: 'npm test (1 failed)' };
+      fake.script('thor', ok('thor-1', failing)).script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report));
+      fake.script('forseti', ok('f-1', verdict('fix'))).script('forseti', ok('f-2', verdict('approve')));
+      const id = await handOff();
+      await until(() => task(id).state === 'approved' && prs().find((p) => p.number === task(id).prNumber)?.reviews.length === 2);
+
+      const saga = specs('saga').at(-1)!.prompt;
+      expect(saga).toContain(SECTION);
+      expect(saga.indexOf(SECTION)).toBeLessThan(saga.indexOf("## Owner's request"));
+      expect(prLines(saga)).toEqual([
+        `- PR #${heimdallPr} (Heimdall task): Heimdall PR`,
+        `- PR #${fork} (fork): From a fork`,
+        `- PR #${other} (draft): Draft work`,
+      ]);
+      expect(saga).toContain('    - src/a.ts');
+      expect(saga).toContain('- Heimdall task (refinement_review): Parked idea');
+      expect(saga).not.toContain('Task with a PR'); // folded into its PR
+      expect(saga).not.toContain('Targets develop');
+      expect(saga).toContain('<in-flight-work>');
+
+      const thor = specs('thor');
+      expect(thor).toHaveLength(3);
+      expect(thor[0].prompt).toContain(SECTION);
+      expect(thor[0].prompt).toContain('Add verbose flag'); // the refined task still comes first
+      expect(thor[1].prompt).toMatch(/refused/); // test retry
+      expect(thor[1].prompt).not.toContain(SECTION);
+      expect(thor[2].prompt).toContain('problem fix'); // fix round
+      expect(thor[2].prompt).not.toContain(SECTION);
+
+      const ownPr = task(id).prNumber!;
+      expect(specs('forseti')).toHaveLength(2);
+      for (const f of specs('forseti')) {
+        expect(f.prompt).toContain(SECTION);
+        expect(f.prompt.indexOf(SECTION)).toBeGreaterThan(f.prompt.indexOf('## Diff'));
+        expect(f.prompt).not.toContain(`PR #${ownPr} `); // the task's own PR is left out
+        expect(f.prompt).toContain('Draft work');
+      }
+
+      // A resumed Mímir round gets no section and makes no PR calls.
+      fake.script('saga', ok('saga-x', reply()));
+      const fresh = await orch.createTask({ repo: REPO, prompt: 'x' });
+      await inState(fresh.id, 'refinement_review');
+      expect(specs('saga').at(-1)!.prompt).toContain(SECTION);
+      gh.calls.length = 0;
+      fake.script('saga', ok('saga-x', reply()));
+      await orch.send(fresh.id, { type: 'owner_message', text: 'again' });
+      await until(() => specs('saga').length === 5 && task(fresh.id).state === 'refinement_review');
+      expect(specs('saga').at(-1)!.prompt).toBe('again');
+      expect(specs('saga').at(-1)!.options.resume).toBe('saga-x');
+      expect(callsOf('listOpenPrs')).toHaveLength(0);
+      expect(callsOf('listPrFiles')).toHaveLength(0);
+    });
+
+    it('renders nothing, not even the heading, when nothing else is in flight', async () => {
+      fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('approve')));
+      const id = await handOff();
+      await until(() => task(id).state === 'approved');
+      for (const s of [...specs('saga'), ...specs('thor'), ...specs('forseti')]) expect(s.prompt).not.toContain('Other work in progress');
+      expect(callsOf('listPrFiles')).toHaveLength(0);
+    });
+
+    it('caps the entries at 15 (PRs first) and looks up files only for the PRs that survive the cap', async () => {
+      for (let i = 0; i < 20; i++) gh.seedForeignPr(REPO, { title: `PR title ${i}`, branch: `feature/${i}` });
+      await otherTask('Parked idea', { branch: 'heimdall/77-parked' });
+      gh.calls.length = 0;
+      const prompt = await firstRound();
+      expect(prLines(prompt)).toHaveLength(15);
+      expect(prompt).not.toContain('Parked idea'); // 15 PRs fill the cap before any task
+      expect(callsOf('listPrFiles')).toHaveLength(15);
+    });
+
+    it('shows a PR-less task with its state and branch and no files', async () => {
+      await otherTask('Parked idea', { branch: 'heimdall/77-parked', state: 'queued' });
+      const prompt = await firstRound();
+      expect(prompt).toContain('- Heimdall task (queued): Parked idea\n  branch: heimdall/77-parked');
+      expect(callsOf('listPrFiles')).toHaveLength(0);
+    });
+
+    it('leaves out the PRs when listOpenPrs fails, logs it, and still runs the agent', async () => {
+      gh.seedForeignPr(REPO, { title: 'Draft work', branch: 'feature/draft' });
+      await otherTask('Parked idea');
+      gh.failNext('listOpenPrs', new Error('github is down'));
+      const prompt = await firstRound();
+      expect(prompt).not.toContain('Draft work');
+      expect(prompt).toContain('- Heimdall task (refinement_review): Parked idea');
+      expect(logs.some((l) => l.includes('listOpenPrs') && l.includes('github is down'))).toBe(true);
+    });
+
+    it('still lists a PR whose files cannot be read', async () => {
+      const a = gh.seedForeignPr(REPO, { title: 'Readable', branch: 'feature/a' });
+      gh.seedPrFiles(REPO, a, ['src/a.ts']);
+      gh.seedForeignPr(REPO, { title: 'Unreadable', branch: 'feature/b' });
+      gh.failNext('listPrFiles', new Error('files are gone'));
+      const prompt = await firstRound();
+      expect(prompt).toContain(': Unreadable');
+      expect(prompt).toContain(': Readable');
+      expect(prompt).toContain('changed files: (unavailable)');
+      expect(prompt).toContain('    - src/a.ts');
+      expect(logs.some((l) => l.includes('listPrFiles') && l.includes('files are gone'))).toBe(true);
+    });
+  });
+
   describe('CI before and after the review', () => {
     const MIN = 60_000;
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

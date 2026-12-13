@@ -182,7 +182,8 @@ export type Effect =
   | { kind: 'enqueue'; front: boolean }
   | { kind: 'refresh_base' }                // move the task's base to the current origin/<base> and rebuild Eitri's workspace
   | { kind: 'prepare_thor_workspace' }      // on dispatch: with no accepted work yet, rebuild Eitri's workspace from current main with a fresh session
-  | { kind: 'run_thor'; prompt: string }
+  // withInFlight: only thor_dispatched sets it; Heimdall then adds the "Other work in progress" section to Eitri's prompt.
+  | { kind: 'run_thor'; prompt: string; withInFlight?: true }
   | { kind: 'push_and_open_pr' }
   // ciFocus: review the CI failure of an approved PR. resumed: a usage-limit resume, which reads the CI once and never waits.
   | { kind: 'run_forseti'; ciFocus?: boolean; resumed?: boolean }

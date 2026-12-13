@@ -11,6 +11,8 @@ import type { Workspaces } from '../workspace/workspaces.ts';
 import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../agents/runner.ts';
 import { buildForsetiRun, buildSagaRun, buildThorRun } from '../agents/definitions.ts';
 import type { BuildCtx } from '../agents/definitions.ts';
+import { renderInFlight } from '../agents/inFlight.ts';
+import { collectInFlight } from './inFlight.ts';
 import { preflight } from '../guardrails/sandbox.ts';
 import { estimateUsd } from '../budget/pricing.ts';
 import type { EventBus } from '../events/bus.ts';
@@ -444,7 +446,7 @@ export class Orchestrator {
     for (const effect of effects) {
       switch (effect.kind) {
         case 'run_saga': await this.startRun(taskId, 'saga', effect.prompt); break;
-        case 'run_thor': await this.startRun(taskId, 'thor', effect.prompt); break;
+        case 'run_thor': await this.startRun(taskId, 'thor', effect.prompt, undefined, effect.withInFlight === true); break;
         case 'run_forseti': await this.startReview(taskId, effect); break;
         case 'record_handoff':
           // On failure the follow-up run_failed takes the task out of the queue; skip enqueue/dispatch.
@@ -761,7 +763,7 @@ export class Orchestrator {
 
   // ---- runs ----
 
-  private async startRun(taskId: string, agent: Agent, prompt: string, ci?: CiReport): Promise<void> {
+  private async startRun(taskId: string, agent: Agent, prompt: string, ci?: CiReport, withInFlight = false): Promise<void> {
     // Shutting down: start nothing new. The task keeps its running state and boot marks it interrupted.
     if (this.shuttingDown) return;
     let cleanup: (() => Promise<void>) | undefined;
@@ -788,10 +790,12 @@ export class Orchestrator {
 
       let spec: RunSpec;
       if (agent === 'saga') {
-        spec = buildSagaRun({ ...ctx(await this.workspaces.mirrorFor(task.repo)), ...(await this.sagaContext(task)) });
+        const inFlight = task.sessions.saga ? '' : await this.inFlightSection(task);
+        spec = buildSagaRun({ ...ctx(await this.workspaces.mirrorFor(task.repo)), ...(await this.sagaContext(task)), inFlight });
       } else if (agent === 'thor') {
         const cwd = await this.thorWorkspace(task);
-        spec = buildThorRun(ctx(cwd, this.task(taskId)));
+        const current = this.task(taskId);
+        spec = buildThorRun({ ...ctx(cwd, current), inFlight: withInFlight ? await this.inFlightSection(current) : '' });
       } else {
         // Remember exactly which commit Forseti reviews: the owner's Merge is allowed only while the PR is still at it.
         this.patch(taskId, { reviewedSha: await this.workspaces.reviewedSha(taskId) });
@@ -803,6 +807,7 @@ export class Orchestrator {
         spec = buildForsetiRun({
           ...ctx(review.path, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff, readPaths: [review.gitDir],
           ...(ci ? { ci } : {}),
+          inFlight: await this.inFlightSection(task),
         });
       }
 
@@ -939,6 +944,18 @@ export class Orchestrator {
       emit: (ev) => { if (runId === undefined) pending.push(ev); else record(ev); },
       started: (id) => { runId = id; for (const ev of pending.splice(0)) record(ev); },
     };
+  }
+
+  /** The rendered "Other work in progress" section for a run of `task`; '' when there is none or it could not be gathered. */
+  private async inFlightSection(task: Task): Promise<string> {
+    try {
+      const base = await this.defaultBranch(task.repo);
+      const items = await collectInFlight({ github: this.github, store: this.store, task, base, log: (m) => this.log(m) });
+      return renderInFlight(task.repo, items);
+    } catch (e) {
+      this.log(`task ${task.id}: in-flight work: ${message(e)}`);
+      return '';
+    }
   }
 
   private async sagaContext(task: Task): Promise<{ issueContext?: string; openIssueTitles: string[] }> {
