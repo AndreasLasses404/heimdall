@@ -1,4 +1,4 @@
-import { InvalidTransition, MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
+import { InvalidTransition, MAX_BLOCKED_BOUNCES, MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
 import type { Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, ThorReport, TransitionResult, Verdict } from './types.ts';
 
 const CONTINUE_PROMPT = 'Continue where you left off.';
@@ -80,6 +80,20 @@ export function renderTestsRefused(report: ThorReport): string {
     `## Your last report\n**testsPassed:** ${report.testsPassed}\n**testsRun:** ${report.testsRun.trim() || '(empty)'}\n**Concerns:**\n${concerns}`,
     FULL_SUITE_INSTRUCTIONS,
     'Fix what is failing, commit, then run everything again and report.',
+  ].join('\n\n');
+}
+
+function blockedReason(report: ThorReport): string {
+  return (report.blocked?.reason ?? '').trim() || (report.summary ?? '').trim();
+}
+
+/** Eitri's reason for not building the task as specified (the report's summary when he gave none) and his suggested edits. */
+export function renderBlockedReport(report: ThorReport): string {
+  const reason = blockedReason(report) || '(no reason given)';
+  const changes = (report.blocked?.suggestedChanges ?? []).map((c) => c.trim()).filter(Boolean);
+  return [
+    `## Eitri's reason\n${reason}`,
+    `## Eitri's suggested changes to the refined task\n${changes.length ? changes.map((c) => `- ${c}`).join('\n') : '- (none)'}`,
   ].join('\n\n');
 }
 
@@ -165,6 +179,30 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
     case 'thor_finished': {
       if (s !== 'building') return bad();
       const saved = { lastReport: event.report, sessions: { ...task.sessions, thor: event.sessionId } };
+      // Eitri says the task itself cannot be built as specified: no test gate, no push, no review. Mímir revises it,
+      // up to MAX_BLOCKED_BOUNCES times per task; then the owner is asked. His commits are kept (best effort).
+      if (event.report.outcome === 'blocked') {
+        const bounces = task.blockedBounces ?? 0;
+        const kept: Effect[] = [{ kind: 'import_thor_work' }, { kind: 'release_thor' }];
+        const reason = blockedReason(event.report) || 'no reason given';
+        if (bounces < MAX_BLOCKED_BOUNCES) {
+          const prompt = [
+            "# Eitri cannot build the task as specified",
+            'Eitri tried to implement your refined task and reported that it cannot be built as written.',
+            renderBlockedReport(event.report),
+            'Check his claims against the repository, then revise the refined task based on the reason and suggestions (or explain why no change is needed).',
+          ].join('\n\n');
+          return to({ state: 'refining', blockedBounces: bounces + 1, ...saved }, [
+            ...kept,
+            { kind: 'notify_owner', message: `Task ${task.id}: Eitri can't build it as specified; sent back to Mímir: ${reason}` },
+            { kind: 'run_saga', prompt },
+          ]);
+        }
+        return decide('thor_blocked', [
+          ...kept,
+          { kind: 'notify_owner', message: `Task ${task.id}: Eitri can't build it as specified, even after ${MAX_BLOCKED_BOUNCES} bounces to Mímir; your decision is needed: ${reason}` },
+        ], { ...saved, decisionDetail: renderBlockedReport(event.report) });
+      }
       if (reportGatePasses(event.report)) return to({ state: 'reviewing', ...saved }, [{ kind: 'push_and_open_pr' }]);
       const retries = task.testRetries ?? 0;
       if (retries < MAX_TEST_RETRIES) {
@@ -237,7 +275,9 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         return to(changes, [...record, ...refresh, { kind: 'enqueue', front: true }]);
       }
       const parts: string[] = [];
-      if (task.lastVerdict) parts.push(renderFindings(task.lastVerdict));
+      // Forseti's verdict may be stale after Eitri's blocked report: send his reason and suggestions instead.
+      if (task.decisionReason === 'thor_blocked' && task.lastReport) parts.push(`# Eitri cannot build the task as specified\n\n${renderBlockedReport(task.lastReport)}`);
+      else if (task.lastVerdict) parts.push(renderFindings(task.lastVerdict));
       if (event.notes) parts.push(`## Notes from the owner\n${event.notes}`);
       parts.push('The owner sent this task back for re-refinement. Revise the refined task to address the above.');
       const prompt = parts.join('\n\n');

@@ -465,6 +465,7 @@ export class Orchestrator {
           this.requestDispatch();
           break;
         case 'push_and_open_pr': await this.pushAndOpenPr(taskId); break;
+        case 'import_thor_work': await this.importThorWork(taskId); break;
         case 'post_review': await this.postReview(taskId, effect.verdict); break;
         case 'abort_run':
           this.cancelCiWait(taskId);
@@ -536,6 +537,21 @@ export class Orchestrator {
       return false;
     }
     return true;
+  }
+
+  /**
+   * A blocked run: keep Eitri's commits by importing them into the trusted clone, so the next dispatch's
+   * rebuildIfNoAcceptedWork sees accepted work. Nothing is pushed. A failure (or a run without commits) is only
+   * logged: it never changes the task's state.
+   */
+  private async importThorWork(taskId: string): Promise<void> {
+    try {
+      const task = this.task(taskId);
+      if (!task.branch) return;
+      await this.workspaces.importThorWork(taskId, task.branch, await this.defaultBranch(task.repo));
+    } catch (e) {
+      this.log(`task ${taskId}: could not keep Eitri's work of a blocked run: ${message(e)}`);
+    }
   }
 
   private async pushAndOpenPr(taskId: string): Promise<void> {

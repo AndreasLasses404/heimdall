@@ -514,9 +514,16 @@ describe('schemas validate sample objects', () => {
 
   it('ThorReport', () => {
     const s = thorReportSchema as Schema;
-    expect(keysOf(s)).toEqual(Object.keys(report).sort());
-    expect([...s.required!].sort()).toEqual(Object.keys(report).sort());
+    const blockedReport: ThorReport = { ...report, outcome: 'blocked', blocked: { reason: 'r', suggestedChanges: ['c'] } };
+    expect(keysOf(s)).toEqual(Object.keys(blockedReport).sort());
+    // `blocked` is optional: every other key is required, `outcome` included.
+    expect([...s.required!].sort()).toEqual(Object.keys(blockedReport).filter((k) => k !== 'blocked').sort());
     expect(s.properties!.testsPassed!.type).toBe('boolean');
+    expect(s.properties!.outcome).toEqual({ type: 'string', enum: ['done', 'blocked'] });
+    const b = s.properties!.blocked!;
+    expect(keysOf(b)).toEqual(['reason', 'suggestedChanges']);
+    expect([...b.required!].sort()).toEqual(['reason', 'suggestedChanges']);
+    expect(b.additionalProperties).toBe(false);
   });
 
   it('Verdict and nested Finding', () => {
