@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import type { Verdict } from '../../src/tasks/types.ts';
+import type { AgentReport, Verdict } from '../../src/tasks/types.ts';
 import { DecisionPanel } from '../../web/src/components/DecisionPanel.tsx';
 
 describe('DecisionPanel', () => {
@@ -124,5 +124,67 @@ describe('DecisionPanel', () => {
     expect(thor.disabled).toBe(true);
     fireEvent.click(thor);
     expect(onDecide).not.toHaveBeenCalled();
+  });
+
+  describe("with an agent's report", () => {
+    const report: AgentReport = {
+      from: 'thor', reason: 'tests_failed', happened: 'Eitri finished building without passing tests.',
+      tried: ['2 automatic retries were made'], blocking: 'Tests run: npm test (2 failed)',
+      recommendation: 'thor', recommendationReason: 'The work stays on the branch, so Eitri can try again',
+    };
+
+    it('shows the agent, what happened, what blocks it, the recommendation and its reason', () => {
+      render(<DecisionPanel onDecide={vi.fn()} reason="tests_failed" detail="raw detail" report={report} />);
+      const box = screen.getByTestId('decision-report');
+      expect(box.textContent).toContain('Eitri reports:');
+      expect(box.textContent).toContain('Eitri finished building without passing tests.');
+      expect(box.textContent).toContain('Tests run: npm test (2 failed)');
+      expect(box.textContent).toContain('Recommends: Send to Eitri');
+      expect(box.textContent).toContain('The work stays on the branch, so Eitri can try again');
+      expect(screen.getByTestId('decision-reason').textContent).not.toContain('raw detail');
+    });
+
+    it('puts the report above the buttons', () => {
+      render(<DecisionPanel onDecide={vi.fn()} reason="tests_failed" report={report} />);
+      const send = screen.getByRole('button', { name: 'Send to Eitri' });
+      expect(screen.getByTestId('decision-report').compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it.each([
+      ['thor', 'Send to Eitri'], ['saga', 'Back to Mímir'], ['discard', 'Discard'],
+    ] as const)('marks only the %s button "Recommended"', (recommendation, name) => {
+      const { container } = render(<DecisionPanel onDecide={vi.fn()} report={{ ...report, recommendation }} />);
+      const tags = container.querySelectorAll('.recommended-tag');
+      expect(tags).toHaveLength(1);
+      expect(tags[0]!.textContent).toBe('Recommended');
+      expect(screen.getByRole('button', { name }).contains(tags[0]!)).toBe(true);
+      expect(screen.getByText('Recommended')).toBeTruthy();
+    });
+
+    it('preselects and triggers nothing', () => {
+      const onDecide = vi.fn();
+      render(<DecisionPanel onDecide={onDecide} report={report} />);
+      expect(onDecide).not.toHaveBeenCalled();
+      expect((screen.getByLabelText('Notes for the next run (optional)') as HTMLTextAreaElement).value).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Mímir' }));
+      expect(onDecide).toHaveBeenCalledWith('saga', '');
+    });
+
+    it('a recommended discard still asks for confirmation', () => {
+      const onDecide = vi.fn();
+      render(<DecisionPanel onDecide={onDecide} report={{ ...report, recommendation: 'discard' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(onDecide).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm discard' }));
+      expect(onDecide).toHaveBeenCalledWith('discard');
+    });
+  });
+
+  it('without a report it shows no report box or Recommended label, and today\'s heading and detail', () => {
+    const { container } = render(<DecisionPanel onDecide={vi.fn()} reason="error" detail="boom" />);
+    expect(screen.queryByTestId('decision-report')).toBeNull();
+    expect(container.querySelector('.recommended-tag')).toBeNull();
+    expect(screen.queryByText('Recommended')).toBeNull();
+    expect(screen.getByTestId('decision-reason').textContent).toBe('The run failed - boom');
   });
 });

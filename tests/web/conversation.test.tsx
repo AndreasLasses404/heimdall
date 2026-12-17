@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import { Conversation } from '../../web/src/components/Conversation.tsx';
-import type { ConversationEntry, RefinedTask, SagaReply } from '../../src/tasks/types.ts';
+import type { AgentReport, ConversationEntry, RefinedTask, SagaReply } from '../../src/tasks/types.ts';
 
 const refinedTask: RefinedTask = { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: ['works'], outOfScope: [], notesForThor: '' };
 const saga = (reply: SagaReply): ConversationEntry => ({ role: 'saga', ts: 't', reply });
@@ -143,5 +143,78 @@ describe('Conversation', () => {
     const msg = screen.getByTestId('saga-msg');
     expect(msg.querySelector('ol')).toBeNull();
     expect(within(msg).queryByText(/Questions/)).toBeNull();
+  });
+
+  describe('agent reports', () => {
+    const report = (over: Partial<AgentReport> = {}): AgentReport => ({
+      from: 'forseti', reason: 'fix_cap_reached', happened: 'Forseti still finds problems after the fixes.',
+      tried: ['Eitri made 2 fix rounds on the findings'], blocking: '2 findings remain open.',
+      recommendation: 'saga', recommendationReason: 'The task itself looks too big',
+      openFindings: [
+        { severity: 'blocker', file: 'src/a.ts', line: 12, explanation: 'null is not handled' },
+        { severity: 'minor', explanation: 'naming is off' },
+      ],
+      ...over,
+    });
+    const entry = (r: AgentReport, ts = 't'): ConversationEntry => ({ role: 'report', report: r, ts });
+
+    it('renders a bubble like Mímir\'s: agent and time in the meta line, a summary, closed details', () => {
+      const ts = new Date(Date.now() - 5 * 60_000).toISOString();
+      render(<Conversation entries={[entry(report(), ts)]} awaitingOwner={false} />);
+      const msg = screen.getByTestId('report-msg');
+      expect(msg.parentElement!.textContent).toContain('Forseti · 5 min ago');
+      expect(msg.textContent).not.toContain('Forseti · ');
+      expect(msg.querySelector('.saga-summary')!.textContent).toBe('Forseti still finds problems after the fixes.');
+      const details = msg.querySelector('details') as HTMLDetailsElement;
+      expect(details.open).toBe(false);
+      expect(details.contains(msg.querySelector('.saga-summary'))).toBe(false);
+    });
+
+    it('shows what was tried, what blocks it, the open findings and the recommendation', () => {
+      render(<Conversation entries={[entry(report())]} awaitingOwner={false} />);
+      const msg = screen.getByTestId('report-msg');
+      expect(within(msg).getByText('Eitri made 2 fix rounds on the findings')).toBeTruthy();
+      expect(within(msg).getByText('2 findings remain open.')).toBeTruthy();
+      expect(within(msg).getByText('blocker')).toBeTruthy();
+      expect(within(msg).getByText('src/a.ts:12')).toBeTruthy();
+      expect(within(msg).getByText('null is not handled')).toBeTruthy();
+      expect(within(msg).getByText('minor')).toBeTruthy();
+      expect(within(msg).getByText('naming is off')).toBeTruthy();
+      expect(within(msg).getByTestId('report-recommendation').textContent).toBe('Recommends: Back to Mímir - The task itself looks too big');
+      expect(within(msg).queryByText('Fixable')).toBeNull();
+    });
+
+    it('shows fixability only when Forseti judged it', () => {
+      const { unmount } = render(<Conversation entries={[entry(report({ fixable: true }))]} awaitingOwner={false} />);
+      expect(screen.getByText('Fixable')).toBeTruthy();
+      expect(screen.getByText(/Eitri can still fix these findings/)).toBeTruthy();
+      unmount();
+      render(<Conversation entries={[entry(report({ fixable: false }))]} awaitingOwner={false} />);
+      expect(screen.getByText(/another fix round is unlikely to succeed/)).toBeTruthy();
+    });
+
+    it.each([['thor', 'Send to Eitri'], ['saga', 'Back to Mímir'], ['discard', 'Discard']] as const)('labels a %s recommendation "%s"', (recommendation, label) => {
+      render(<Conversation entries={[entry(report({ recommendation }))]} awaitingOwner={false} />);
+      expect(screen.getByTestId('report-recommendation').textContent).toContain(`Recommends: ${label}`);
+    });
+
+    it.each([['saga', 'Mímir'], ['thor', 'Eitri'], ['forseti', 'Forseti'], ['heimdall', 'Heimdall']] as const)('names %s as %s', (from, name) => {
+      const ts = new Date(Date.now() - 5 * 60_000).toISOString();
+      render(<Conversation entries={[entry(report({ from, openFindings: undefined, tried: [] }), ts)]} awaitingOwner={false} />);
+      expect(screen.getByTestId('report-msg').parentElement!.textContent).toContain(`${name} · `);
+    });
+
+    it('a report after Mímir\'s reply does not close its open questions or hide its banner', () => {
+      const entries = [owner('hi'), saga({ findings: 'f', questions: ['Which db?'] }), entry(report())];
+      render(<Conversation entries={entries} awaitingOwner />);
+      expect(within(screen.getByTestId('saga-questions')).getByText('Needs your answer')).toBeTruthy();
+      expect(screen.getAllByTestId('report-msg')).toHaveLength(1);
+    });
+
+    it('lists the report in time order with the newest first, and leaves old conversations unchanged', () => {
+      render(<Conversation entries={[owner('A'), saga({ findings: 'B', questions: [] }), entry(report({ happened: 'C' }))]} awaitingOwner={false} />);
+      const bubbles = document.querySelectorAll('[data-testid="saga-msg"], [data-testid="owner-msg"], [data-testid="report-msg"]');
+      expect([...bubbles].map((b) => b.getAttribute('data-testid'))).toEqual(['report-msg', 'saga-msg', 'owner-msg']);
+    });
   });
 });

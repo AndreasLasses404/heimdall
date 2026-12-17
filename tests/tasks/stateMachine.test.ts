@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { transition, newTask, holdsThor, renderFindings, renderRefinedTask } from '../../src/tasks/stateMachine.ts';
 import { InvalidTransition, MAX_BLOCKED_BOUNCES, MAX_CONFLICT_ROUNDS, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
-import type { Task, TaskEvent, TaskState, Verdict, SagaReply, ThorReport, RefinedTask } from '../../src/tasks/types.ts';
+import type { AgentReport, Task, TaskEvent, TaskState, Verdict, SagaReply, ThorReport, RefinedTask } from '../../src/tasks/types.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 const LATER = '2026-01-02T00:00:00.000Z';
@@ -23,6 +23,7 @@ function base(state: TaskState, extra: Partial<Task> = {}): Task {
     sessions: {}, createdAt: NOW, updatedAt: NOW, ...extra,
   };
 }
+type AgentFrom = AgentReport['from'];
 const kinds = (r: { effects: { kind: string }[] }) => r.effects.map((e) => e.kind);
 const run = (t: Task, e: TaskEvent) => transition(t, e, now);
 
@@ -501,7 +502,9 @@ describe('transition table', () => {
       expect(r.task.lastReport).toEqual(blockedReport);
       expect(r.task.sessions.thor).toBe('T1');
       expect(kinds(r)).toEqual(['import_thor_work', 'release_thor', 'notify_owner']);
-      expect((r.effects.find((e) => e.kind === 'notify_owner') as { message: string }).message).toContain('your decision is needed');
+      expect((r.effects.find((e) => e.kind === 'notify_owner') as { message: string }).message).toBe(
+        `Task t1: Eitri needs your decision: Eitri cannot build the task as specified, even after ${MAX_BLOCKED_BOUNCES} revisions. Recommends: send back to Mímir.`,
+      );
     });
 
     it('a report with outcome done, or without outcome, behaves as before', () => {
@@ -689,14 +692,14 @@ describe('transition table', () => {
     expect(r.task.state).toBe('awaiting_decision');
     expect(r.task.decisionReason).toBe('stopped');
     expect(r.task.pausedFrom).toBeUndefined();
-    expect(kinds(r)).toEqual(['release_thor']);
+    expect(kinds(r)).toEqual(['release_thor', 'notify_owner']);
   });
 
   it.each(['refining', 'building', 'reviewing'] as const)('%s + owner_stop → awaiting_decision(stopped)', (state) => {
     const r = run(base(state), { type: 'owner_stop' });
     expect(r.task.state).toBe('awaiting_decision');
     expect(r.task.decisionReason).toBe('stopped');
-    expect(kinds(r)).toEqual(['abort_run', 'release_thor']);
+    expect(kinds(r)).toEqual(['abort_run', 'release_thor', 'notify_owner']);
   });
 
   it('queued + owner_stop → awaiting_decision(stopped), queuePosition cleared', () => {
@@ -704,7 +707,7 @@ describe('transition table', () => {
     expect(r.task.state).toBe('awaiting_decision');
     expect(r.task.decisionReason).toBe('stopped');
     expect(r.task.queuePosition).toBeUndefined();
-    expect(r.effects).toEqual([]);
+    expect(kinds(r)).toEqual(['notify_owner']);
   });
 
   it.each(['refining', 'building', 'reviewing'] as const)('%s + run_failed → awaiting_decision(error)', (state) => {
@@ -712,7 +715,7 @@ describe('transition table', () => {
     expect(r.task.state).toBe('awaiting_decision');
     expect(r.task.decisionReason).toBe('error');
     expect(r.task.decisionDetail).toBe('boom');
-    expect(kinds(r)).toEqual(['release_thor']);
+    expect(kinds(r)).toEqual(['release_thor', 'notify_owner']);
   });
 
   it('queued + run_failed → awaiting_decision(error) and leaves the queue', () => {
@@ -721,14 +724,14 @@ describe('transition table', () => {
     expect(r.task.decisionReason).toBe('error');
     expect(r.task.decisionDetail).toBe('GitHub down');
     expect(r.task.queuePosition).toBeUndefined();
-    expect(kinds(r)).toEqual(['release_thor']);
+    expect(kinds(r)).toEqual(['release_thor', 'notify_owner']);
   });
 
   it.each(['refining', 'building', 'reviewing'] as const)('%s + interrupted → awaiting_decision(interrupted)', (state) => {
     const r = run(base(state), { type: 'interrupted' });
     expect(r.task.state).toBe('awaiting_decision');
     expect(r.task.decisionReason).toBe('interrupted');
-    expect(kinds(r)).toEqual(['release_thor']);
+    expect(kinds(r)).toEqual(['release_thor', 'notify_owner']);
   });
 
   it.each([
@@ -861,5 +864,32 @@ describe('renderers', () => {
     const s = renderFindings(verdict('fix'));
     expect(s).toContain('a.ts:3');
     expect(s).toContain('fix it');
+  });
+});
+
+describe('every move into awaiting_decision appends one agent report (see agentReport.test.ts for their content)', () => {
+  const failing: ThorReport = { ...report, testsPassed: false, testsRun: 'vitest (1 failed)' };
+  const cases: Array<[string, Task, TaskEvent, AgentFrom]> = [
+    ['fix_cap_reached', base('reviewing', { fixRound: 2, refined }), { type: 'forseti_verdict', verdict: verdict('fix'), sessionId: 'F' }, 'forseti'],
+    ['re_refine', base('reviewing', { refined }), { type: 'forseti_verdict', verdict: verdict('re_refine'), sessionId: 'F' }, 'forseti'],
+    ['tests_failed', base('building', { refined, testRetries: MAX_TEST_RETRIES }), { type: 'thor_finished', report: failing, sessionId: 'T' }, 'thor'],
+    ['error', base('refining'), { type: 'run_failed', error: 'boom' }, 'saga'],
+    ['error', base('queued', { refined }), { type: 'run_failed', error: 'boom' }, 'heimdall'],
+    ['interrupted', base('reviewing', { refined }), { type: 'interrupted' }, 'forseti'],
+    ['stopped', base('building', { refined }), { type: 'owner_stop' }, 'thor'],
+    ['stopped', base('paused_budget', { refined, pausedFrom: 'refining' }), { type: 'owner_stop' }, 'saga'],
+    ['stopped', base('queued', { refined }), { type: 'owner_stop' }, 'heimdall'],
+    ['thor_blocked', base('building', { refined, blockedBounces: MAX_BLOCKED_BOUNCES }), { type: 'thor_finished', report: { ...report, outcome: 'blocked', blocked: { reason: 'cannot', suggestedChanges: [] } }, sessionId: 'T' }, 'thor'],
+    ['conflict_cap_reached', base('reviewing', { refined, conflictRounds: MAX_CONFLICT_ROUNDS }), { type: 'merge_conflict', base: 'main' }, 'heimdall'],
+    ['conflict_cap_reached', base('approved', { refined, conflictRounds: MAX_CONFLICT_ROUNDS }), { type: 'merge_conflict', base: 'main' }, 'heimdall'],
+  ];
+
+  it.each(cases)('%s from %s', (reason, task, event, from) => {
+    const r = run(task, event);
+    expect(r.task.decisionReason).toBe(reason);
+    const added = r.task.conversation.slice(task.conversation.length);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ role: 'report', ts: LATER, report: { reason, from } });
+    expect(r.effects.filter((e) => e.kind === 'notify_owner')).toHaveLength(1);
   });
 });

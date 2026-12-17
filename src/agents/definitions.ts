@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { AgentDefinition, Options } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentName, HeimdallConfig } from '../config/config.ts';
-import type { CiCheck, CiReport, Task } from '../tasks/types.ts';
+import { MAX_FIX_ROUNDS } from '../tasks/types.ts';
+import type { CiCheck, CiReport, Task, Verdict } from '../tasks/types.ts';
 import { buildGuardrailHooks, type GuardrailOptions } from '../guardrails/hooks.ts';
 import { agentEnv, buildSandbox } from '../guardrails/sandbox.ts';
 import type { RunSpec } from './runner.ts';
@@ -123,6 +124,28 @@ export function truncateDiff(diff: string): string {
   return diff.length > MAX_DIFF_CHARS ? diff.slice(0, MAX_DIFF_CHARS) + '\n\n[diff truncated at 200 KB]' : diff;
 }
 
+function renderEarlierVerdict(v: Verdict, round: number): string {
+  const lines = [`### Round ${round}: ${v.verdict}`, v.summary];
+  for (const f of v.findings ?? []) {
+    const loc = f.file ? ` \`${f.file}${f.line !== undefined ? `:${f.line}` : ''}\`` : '';
+    lines.push(`- **${f.severity}**${loc}: ${f.explanation}`);
+  }
+  if ((v.findings ?? []).length === 0) lines.push('- (no findings)');
+  return lines.join('\n');
+}
+
+/** The prompt section for the review that can hit the fix cap: the earlier findings, and the ask to fill `escalation`. */
+function lastFixRoundSection(earlier: Verdict[]): string {
+  return [
+    '## This is the last fix round',
+    `Eitri has already made ${MAX_FIX_ROUNDS} fix rounds on your findings and this is the last fix round: if you return \`fix\` now, Eitri gets no further automatic round and the owner decides what happens next. The owner reads your verdict to choose.`,
+    earlier.length > 0
+      ? `Your findings from the earlier rounds (you do not remember them: check whether each is now fixed):\n\n${earlier.map((v, i) => renderEarlierVerdict(v, i + 1)).join('\n\n')}`
+      : 'No earlier findings were recorded.',
+    'If you return `fix`, also fill `escalation`: `fixable` (can Eitri still fix these findings in another round, or is the problem deeper?), `recommendation` (`thor` to send it back to Eitri, `saga` to send it back to Mímir to revise the task, or `discard`) and `explanation` (why, in a few sentences for the owner). Leave `escalation` out for any other verdict.',
+  ].join('\n\n');
+}
+
 const oneLine = (text: string, max = 300): string => {
   const t = text.replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max)}…` : t;
@@ -168,16 +191,20 @@ export function renderCiSection(ci: CiReport): string {
 // cwd = the disposable review worktree of the PR branch. Its Bash may write there
 // (installs, builds, test output); Write/Edit stay blocked by the readOnly hooks.
 // ctx.readPaths must carry the worktree's git dir (the trusted clone's .git), which Forseti may read but never write.
-export function buildForsetiRun(ctx: BuildCtx & { diff: string; ci?: CiReport }): RunSpec {
+// earlierVerdicts: Forseti's verdicts on this task's earlier rounds (oldest first), from the orchestrator. His session
+// is fresh every review, so on the last fix round they are the only way he knows what was already found.
+export function buildForsetiRun(ctx: BuildCtx & { diff: string; ci?: CiReport; earlierVerdicts?: Verdict[] }): RunSpec {
   const { task } = ctx;
-  const prompt = [
+  const sections = [
     ctx.prompt,
     `## Refined task\n\n${task.refined ? JSON.stringify(task.refined, null, 2) : '(none recorded)'}`,
     `## Eitri's report\n\n${task.lastReport ? JSON.stringify(task.lastReport, null, 2) : '(none recorded)'}`,
     ...(ctx.ci ? [renderCiSection(ctx.ci)] : []),
+    ...(task.fixRound === MAX_FIX_ROUNDS ? [lastFixRoundSection(ctx.earlierVerdicts ?? [])] : []),
     `## Diff\n\n${truncateDiff(ctx.diff)}`,
     ...(ctx.inFlight ? [ctx.inFlight] : []),
-  ].join('\n\n');
+  ];
+  const prompt = sections.join('\n\n');
   return buildRun(ctx, {
     agent: 'forseti', systemPrompt: FORSETI_PROMPT, schema: verdictSchema,
     allowedTools: ['Read', 'Glob', 'Grep', 'Bash'], readOnly: true, bashWritable: true, maxSubagents: 0,

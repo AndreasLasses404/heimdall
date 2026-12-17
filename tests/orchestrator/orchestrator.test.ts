@@ -729,6 +729,138 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(store.taskSpend(id)).toBeCloseTo(0.1 + 4); // saga 0.1 + unknown model priced as opus
   });
 
+  describe('the report for a task that waits on the owner', () => {
+    const lastReport = (id: string) => {
+      const entry = task(id).conversation.findLast((e) => e.role === 'report');
+      if (entry?.role !== 'report') throw new Error('no report in the conversation');
+      return entry.report;
+    };
+    const notices = (id: string) => published
+      .filter((e) => e.taskId === id && e.kind === 'state' && typeof (e.payload as { message?: unknown }).message === 'string')
+      .map((e) => (e.payload as { message: string }).message);
+
+    it("a crashed Eitri run's report holds the error and the run's last text", async () => {
+      fake.script('thor', { status: 'error', error: 'process exited with code 1', totalCostUsd: 0 }, [
+        { kind: 'tool_use', payload: { name: 'Bash', input: {} } },
+        { kind: 'text', payload: { text: 'First I read the parser.' } },
+        { kind: 'text', payload: { text: 'Now I am wiring the --verbose flag into cli.ts.' } },
+        { kind: 'tool_use', payload: { name: 'Edit', input: {} } },
+      ]);
+      const id = await handOff();
+      await inState(id, 'awaiting_decision');
+      const r = lastReport(id);
+      expect(r.reason).toBe('error');
+      expect(r.from).toBe('thor');
+      expect(r.recommendation).toBe('thor');
+      expect(r.happened).toContain('process exited with code 1');
+      expect(r.happened).toContain('Now I am wiring the --verbose flag into cli.ts.');
+      expect(r.happened).not.toContain('First I read the parser.');
+      expect(store.transitions(id).findLast((t) => t.event === 'run_failed')?.payload).toMatchObject({ progress: 'Now I am wiring the --verbose flag into cli.ts.' });
+      const note = notices(id).find((m) => m.includes('needs your decision'));
+      expect(note).toBe(`Task ${id}: Eitri needs your decision: the run failed. Recommends: send to Eitri.`);
+    });
+
+    it('falls back to the last tool name, truncates long text, and omits progress when the run did nothing', async () => {
+      fake.script('thor', { status: 'error', error: 'boom', totalCostUsd: 0 }, [{ kind: 'tool_use', payload: { name: 'Grep', input: {} } }]);
+      const id = await handOff();
+      await inState(id, 'awaiting_decision');
+      expect(store.transitions(id).findLast((t) => t.event === 'run_failed')?.payload).toMatchObject({ progress: 'Grep' });
+
+      fake.script('thor', { status: 'error', error: 'boom', totalCostUsd: 0 }, [{ kind: 'text', payload: { text: 'x'.repeat(900) } }]);
+      await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+      await until(() => task(id).state === 'awaiting_decision' && store.transitions(id).filter((t) => t.event === 'run_failed').length === 2);
+      const progress = (store.transitions(id).findLast((t) => t.event === 'run_failed')?.payload as { progress: string }).progress;
+      expect(progress.startsWith('x'.repeat(500))).toBe(true);
+      expect(progress.length).toBeLessThanOrEqual(501);
+
+      fake.script('thor', { status: 'error', error: 'boom', totalCostUsd: 0 });
+      await orch.send(id, { type: 'owner_decision', choice: 'thor' });
+      await until(() => store.transitions(id).filter((t) => t.event === 'run_failed').length === 3);
+      expect(store.transitions(id).findLast((t) => t.event === 'run_failed')?.payload).not.toHaveProperty('progress');
+    });
+
+    it("does not report an earlier run's output as the progress of a failure before the new run started", async () => {
+      fake.script('thor', ok('thor-1', report)).script('forseti', ok('f-1', verdict('fix')), [{ kind: 'text', payload: { text: 'Old review text' } }]);
+      fake.script('thor', ok('thor-2', report), [{ kind: 'text', payload: { text: 'Fixing round one' } }]);
+      fake.script('forseti', ok('f-2', verdict('approve')), [], { hold: true });
+      const id = await handOff();
+      await until(() => task(id).state === 'reviewing' && specs('forseti').length === 2);
+      // The second review has recorded nothing yet: the first review's text must not be offered as its progress.
+      await orch.send(id, { type: 'owner_stop' });
+      expect(store.transitions(id).findLast((t) => t.event === 'owner_stop')?.payload).not.toHaveProperty('progress');
+      expect(lastReport(id).from).toBe('forseti');
+    });
+
+    it('owner_stop and a boot interruption carry the run\'s progress and notify the owner', async () => {
+      fake.script('thor', ok('thor-1', report), [{ kind: 'text', payload: { text: 'Halfway through the parser' } }], { hold: true });
+      const id = await handOff();
+      await until(() => orch.activeRun(id) !== undefined);
+      await orch.send(id, { type: 'owner_stop' });
+      expect(task(id).decisionReason).toBe('stopped');
+      expect(lastReport(id).happened).toContain('Halfway through the parser');
+      expect(notices(id).some((m) => m === `Task ${id}: Eitri needs your decision: the task was stopped. Recommends: send to Eitri.`)).toBe(true);
+
+      const base = {
+        repo: REPO, source: { kind: 'prompt' as const }, fixRound: 0, sessions: {}, handoffCount: 1, conversation: [],
+        createdAt: '2026-11-26T00:00:00.000Z', updatedAt: '2026-11-26T00:00:00.000Z',
+      };
+      store.save({ ...base, id: 'boot-1', state: 'building', refined }, { type: 'created' });
+      store.appendStream({ taskId: 'boot-1', runId: 'run-a', agent: 'thor', ts: '2026-11-26T00:00:05.000Z', kind: 'text', payload: { text: 'Writing tests' } });
+      store.save({ ...base, id: 'boot-2', state: 'reviewing' }, { type: 'created' });
+      await orch.boot();
+      const reports = (taskId: string) => lastReport(taskId);
+      expect(reports('boot-1')).toMatchObject({ reason: 'interrupted', from: 'thor', recommendation: 'thor' });
+      expect(reports('boot-1').happened).toContain('Writing tests');
+      expect(reports('boot-2')).toMatchObject({ reason: 'interrupted', from: 'forseti', recommendation: 'saga' });
+      expect(reports('boot-2').happened).not.toContain('Last progress');
+      expect(notices('boot-1').some((m) => m.includes('Eitri needs your decision: the run was interrupted'))).toBe(true);
+    });
+
+    it("a handoff that fails to record is Heimdall's report", async () => {
+      fake.script('saga', ok('saga-1', reply()));
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'refinement_review');
+      gh.createIssue = async () => { throw new Error('GitHub is down'); };
+      await orch.send(t.id, { type: 'handoff' });
+      await inState(t.id, 'awaiting_decision');
+      const r = lastReport(t.id);
+      expect(r).toMatchObject({ from: 'heimdall', reason: 'error', recommendation: 'thor' });
+      expect(r.happened).toContain('GitHub is down');
+      expect(notices(t.id).some((m) => m.includes('Heimdall needs your decision'))).toBe(true);
+    });
+
+    it('the fix cap report carries every round\'s findings and Forseti\'s escalation, and only the last review asked for it', async () => {
+      const escalation = { fixable: false, recommendation: 'saga' as const, explanation: 'The criteria cannot all hold' };
+      fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report));
+      fake.script('forseti', ok('f-1', verdict('fix'))).script('forseti', ok('f-2', verdict('fix'))).script('forseti', ok('f-3', { ...verdict('fix'), escalation }));
+      const id = await handOff();
+      await until(() => task(id).state === 'awaiting_decision' && specs('forseti').length === 3);
+
+      expect(specs('forseti')[0].prompt).not.toContain('last fix round');
+      expect(specs('forseti')[1].prompt).not.toContain('last fix round');
+      const last = specs('forseti')[2].prompt;
+      expect(last).toContain('## This is the last fix round');
+      expect(last).toContain('problem fix');
+      expect(last.match(/### Round \d+: fix/g)).toHaveLength(2);
+
+      const r = lastReport(id);
+      expect(r).toMatchObject({ from: 'forseti', reason: 'fix_cap_reached', fixable: false, recommendation: 'saga', recommendationReason: 'The criteria cannot all hold' });
+      expect(r.openFindings).toEqual(verdict('fix').findings);
+      expect(notices(id).some((m) => m === `Task ${id}: Forseti needs your decision: findings remain after 2 fix rounds. Recommends: send back to Mímir.`)).toBe(true);
+    });
+
+    it('a garbled escalation from Forseti is treated as absent', async () => {
+      fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report));
+      fake.script('forseti', ok('f-1', verdict('fix'))).script('forseti', ok('f-2', verdict('fix')));
+      fake.script('forseti', ok('f-3', { ...verdict('fix'), escalation: 'maybe' }));
+      const id = await handOff();
+      await until(() => task(id).state === 'awaiting_decision' && specs('forseti').length === 3);
+      const r = lastReport(id);
+      expect(r).not.toHaveProperty('fixable');
+      expect(r.recommendation).toBe('saga');
+    });
+  });
+
   it('abortAll aborts every active run, waits for their cost to be recorded, and starts nothing new (I6)', async () => {
     const usage = [{ model: 'claude-opus-5-5', inputTokens: 100_000, outputTokens: 0 }];
     fake.script('thor', ok('thor-1', report), [], { hold: true, abortOutcome: { status: 'aborted', sessionId: 'thor-1', totalCostUsd: 0, usage } });

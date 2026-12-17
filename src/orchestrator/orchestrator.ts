@@ -85,6 +85,7 @@ function sagaReply(structured: unknown): SagaReply {
 
 const TERMINAL: readonly TaskState[] = ['merged', 'closed', 'discarded'];
 const HEIMDALL_RUN = 'heimdall';
+const PROGRESS_MAX_CHARS = 500;
 const FORSETI_PROMPT = "Review this pull request against the refined task's acceptance criteria.";
 const FORSETI_CI_PROMPT = [
   "The CI of this pull request turned red after you approved it. Review it again, focusing on the CI failure: the failing checks and their log excerpts are in the CI results section below.",
@@ -144,6 +145,9 @@ export class Orchestrator {
 
   private chains = new Map<string, Promise<unknown>>();
   private runs = new Map<string, RunHandle>();
+  // The newest run this process started per task, for the progress of a failure, interruption or stop (see lastProgress).
+  private lastRuns = new Map<string, { agent: Agent; runId: string }>();
+  private booting = false;
   // The CI wait before a task's Forseti run, running detached from the task's serialized chain.
   private ciWaits = new Map<string, CiWait>();
   private finishing = new Set<Promise<void>>();
@@ -176,8 +180,13 @@ export class Orchestrator {
   // ---- public API ----
 
   async boot(): Promise<void> {
-    for (const t of this.store.list({ states: [...RUNNING] })) {
-      await this.send(t.id, { type: 'interrupted' }).catch((e) => this.log(`boot: task ${t.id}: ${message(e)}`));
+    this.booting = true;
+    try {
+      for (const t of this.store.list({ states: [...RUNNING] })) {
+        await this.send(t.id, { type: 'interrupted' }).catch((e) => this.log(`boot: task ${t.id}: ${message(e)}`));
+      }
+    } finally {
+      this.booting = false;
     }
     // Tasks paused before a restart (or by the old dollar cap, with no resumeAt) resume when they are due.
     this.scheduleResume();
@@ -431,13 +440,63 @@ export class Orchestrator {
     this.serialize(taskId, job).catch((e) => this.log(`task ${taskId}: ${event.type}: ${message(e)}`));
   }
 
-  private async apply(taskId: string, event: TaskEvent): Promise<Task> {
-    const { task, effects } = transition(this.task(taskId), event, () => this.iso());
+  private async apply(taskId: string, raw: TaskEvent): Promise<Task> {
+    const current = this.task(taskId);
+    const event = this.withProgress(current, raw);
+    // A run's progress belongs to the state it ran in: any move forgets it, except a pause that a resume or stop still reads.
+    if (event.type !== 'budget_exceeded') this.lastRuns.delete(taskId);
+    const { task, effects } = transition(current, event, () => this.iso());
     this.store.save(task, event);
     this.publishState(task);
     if (task.state === 'paused_budget' || event.type === 'budget_raised') this.scheduleResume();
     await this.execute(taskId, effects);
     return this.task(taskId);
+  }
+
+  /**
+   * A run_failed, interrupted or owner_stop that ends a task's run carries what that run last did, so the owner's report
+   * can say how far it got. Taken from the newest run of the agent whose state the task is leaving; omitted when the run
+   * recorded no text or tool use.
+   */
+  private withProgress(task: Task, event: TaskEvent): TaskEvent {
+    if (event.type !== 'run_failed' && event.type !== 'interrupted' && event.type !== 'owner_stop') return event;
+    if (event.progress !== undefined) return event;
+    const progress = this.lastProgress(task);
+    return progress === undefined ? event : { ...event, progress };
+  }
+
+  private lastProgress(task: Task): string | undefined {
+    const state = task.state === 'paused_budget' ? task.pausedFrom : task.state;
+    const agent: Agent | undefined = state === 'refining' ? 'saga' : state === 'building' ? 'thor' : state === 'reviewing' ? 'forseti' : undefined;
+    if (!agent) return undefined;
+    try {
+      // The run this process started for the task in its current state. After a restart there is none: the boot's
+      // interruption reads the newest run of the agent, which is the one the restart cut off.
+      const run = this.lastRuns.get(task.id);
+      const events = run ? (run.agent === agent ? this.store.stream(task.id, { runId: run.runId }) : [])
+        : this.booting ? this.store.newestRunEvents(task.id, agent) : [];
+      const text = events.findLast((e) => e.kind === 'text' && typeof (e.payload as { text?: unknown } | null)?.text === 'string'
+        && (e.payload as { text: string }).text.trim() !== '');
+      if (text) {
+        const t = (text.payload as { text: string }).text.trim();
+        return t.length > PROGRESS_MAX_CHARS ? `${t.slice(0, PROGRESS_MAX_CHARS)}…` : t;
+      }
+      const tool = events.findLast((e) => e.kind === 'tool_use' && typeof (e.payload as { name?: unknown } | null)?.name === 'string');
+      return tool ? (tool.payload as { name: string }).name : undefined;
+    } catch (e) {
+      this.log(`task ${task.id}: last progress: ${message(e)}`);
+      return undefined;
+    }
+  }
+
+  /** Forseti's verdicts on the task's current build cycle (since it was last queued), oldest first. */
+  private earlierVerdicts(taskId: string): Verdict[] {
+    const rows = this.store.transitions(taskId);
+    const start = rows.findLastIndex((t) => t.toState === 'queued');
+    return rows.slice(start + 1).flatMap((t) => {
+      const v = (t.payload as { verdict?: Verdict } | undefined)?.verdict;
+      return t.event === 'forseti_verdict' && v ? [v] : [];
+    });
   }
 
   // ---- effects ----
@@ -822,6 +881,7 @@ export class Orchestrator {
         // Every review starts a fresh Forseti session.
         spec = buildForsetiRun({
           ...ctx(review.path, { ...task, sessions: { ...task.sessions, forseti: undefined } }), diff, readPaths: [review.gitDir],
+          earlierVerdicts: this.earlierVerdicts(taskId),
           ...(ci ? { ci } : {}),
           inFlight: await this.inFlightSection(task),
         });
@@ -841,6 +901,7 @@ export class Orchestrator {
       const handle = this.runner.run(spec, emit);
       stream.started(handle.runId);
       this.runs.set(taskId, handle);
+      this.lastRuns.set(taskId, { agent, runId: handle.runId });
       const after = cleanup;
       cleanup = undefined;
       const finished = handle.done

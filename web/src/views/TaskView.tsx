@@ -63,6 +63,9 @@ export function TaskView({ id }: { id: string }) {
   const lastSaga = task.conversation.findLast((e) => e.role === 'saga');
   const acceptsDefaults = !!task.refined && lastSaga?.role === 'saga' && lastSaga.reply.questions.length > 0;
   const approved = task.state === 'approved';
+  // The newest report is the one that put the task here; a report for another reason is from an earlier decision.
+  const lastReport = task.conversation.findLast((e) => e.role === 'report');
+  const decisionReport = lastReport?.role === 'report' && lastReport.report.reason === task.decisionReason ? lastReport.report : undefined;
 
   return (
     <div className="task-page">
@@ -96,6 +99,7 @@ export function TaskView({ id }: { id: string }) {
           <DecisionPanel
             reason={task.decisionReason}
             detail={task.decisionDetail}
+            report={decisionReport}
             canThor={!!task.refined}
             verdict={task.decisionReason === 'fix_cap_reached' || task.decisionReason === 're_refine' ? task.lastVerdict : undefined}
             onDecide={(choice, notes, findings) => act(api.decide(id, choice, notes, findings))}
@@ -125,7 +129,7 @@ export function TaskView({ id }: { id: string }) {
         )}
 
         <StonePanel className="saga-panel">
-          <PanelHeading rune="ᚨ" runeClassName="tone-saga">Mímir conversation</PanelHeading>
+          <PanelHeading rune="ᚨ" runeClassName="tone-saga">Conversation</PanelHeading>
           {task.state === 'refinement_review' && (
             <div className="reply-box">
               <label className="field-label" htmlFor={replyId}>Your reply to Mímir</label>

@@ -168,6 +168,14 @@ export class TaskStore {
     }));
   }
 
+  /** The events of the task's newest run by `agent` (oldest first), or none. */
+  newestRunEvents(taskId: string, agent: StreamEvent['agent']): StreamEvent[] {
+    const row = this.db.prepare(
+      'SELECT run_id FROM stream_events WHERE task_id = ? AND agent = ? ORDER BY rowid DESC LIMIT 1',
+    ).get(taskId, agent) as { run_id: string } | undefined;
+    return row ? this.stream(taskId, { runId: row.run_id }) : [];
+  }
+
   /** `estimated`: priced by Heimdall from token usage because the SDK reported no cost (aborted/crashed run). */
   recordCost(c: { taskId: string; runId: string; agent: string; usd: number; ts: string; estimated?: boolean }): void {
     this.db.prepare('INSERT INTO costs (task_id, run_id, agent, usd, ts, estimated) VALUES (?, ?, ?, ?, ?, ?)')

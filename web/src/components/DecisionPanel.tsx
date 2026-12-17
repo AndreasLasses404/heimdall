@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import type { Verdict } from '../../../src/tasks/types.ts';
+import type { AgentReport, Verdict } from '../../../src/tasks/types.ts';
+import { AGENT_DISPLAY_NAMES, RECOMMENDATION_LABELS } from '../../../src/tasks/agentReport.ts';
 import { decisionSentence } from '../needsYou.ts';
 import { ConfirmDiscard } from './ConfirmDiscard.tsx';
 import { NeedsYouPanel, PanelHeading, SeverityBadge } from './ui.tsx';
@@ -8,12 +9,13 @@ export type Choice = 'saga' | 'thor' | 'discard';
 
 const heading = (reason: string): string => decisionSentence(reason) ?? reason;
 
-export function DecisionPanel({ onDecide, reason, detail, canThor = true, verdict }: {
+export function DecisionPanel({ onDecide, reason, detail, canThor = true, verdict, report }: {
   onDecide: (choice: Choice, notes?: string, findings?: number[]) => void;
   reason?: string;
   detail?: string;
   canThor?: boolean;   // false when the task has no refined task for Eitri to build
   verdict?: Verdict;   // Forseti's verdict when he escalated: the owner picks which findings go to Eitri
+  report?: AgentReport; // the agent's report on why the task waits; absent on tasks that waited before reports existed
 }) {
   const [notes, setNotes] = useState('');
   const [unticked, setUnticked] = useState<ReadonlySet<number>>(new Set());
@@ -27,13 +29,27 @@ export function DecisionPanel({ onDecide, reason, detail, canThor = true, verdic
     onDecide('thor', notes, verdict.findings.map((_, i) => i).filter((i) => !unticked.has(i)));
   };
   const notesId = useId();
+  // The recommended button is only marked: nothing is preselected and nothing happens until the owner clicks.
+  const recommended = (choice: Choice) => report?.recommendation === choice;
+  const tag = (choice: Choice) => recommended(choice) && <span className="recommended-tag" aria-hidden="true">Recommended</span>;
+  const describe = (choice: Choice) => (recommended(choice) ? { 'aria-description': 'Recommended' } : {});
   return (
     <NeedsYouPanel>
       <div className="needs-head">
         <span className="badge needs">needs you</span>
         <PanelHeading>Your decision</PanelHeading>
       </div>
-      {reason && <p className="decision-reason" data-testid="decision-reason"><strong>{heading(reason)}</strong>{detail ? ` - ${detail}` : ''}</p>}
+      {reason && <p className="decision-reason" data-testid="decision-reason"><strong>{heading(reason)}</strong>{detail && !report ? ` - ${detail}` : ''}</p>}
+      {report && (
+        <div className="decision-report" data-testid="decision-report">
+          <p><strong>{AGENT_DISPLAY_NAMES[report.from]} reports:</strong> {report.happened}</p>
+          <p className="decision-reason"><strong>Blocking:</strong> {report.blocking}</p>
+          <p className="report-recommends">
+            Recommends: {RECOMMENDATION_LABELS[report.recommendation]}
+            {report.recommendationReason && <span className="muted"> - {report.recommendationReason}</span>}
+          </p>
+        </div>
+      )}
       {verdict && (
         <div className="decision-findings">
           <p className="verdict-summary">{verdict.summary}</p>
@@ -53,11 +69,13 @@ export function DecisionPanel({ onDecide, reason, detail, canThor = true, verdic
       <label className="field-label" htmlFor={notesId}>Notes for the next run (optional)</label>
       <textarea id={notesId} className="needs-field" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Optional guidance for the next run" />
       <div className="action-row">
-        <button className="btn-saga" onClick={() => onDecide('saga', notes)}><span className="btn-rune" aria-hidden="true">ᚨ</span>Back to Mímir</button>
-        <button className="btn-thor" disabled={!canThor} title={canThor ? undefined : 'No refined task yet: send it to Mímir first'} onClick={sendToThor}>
-          <span className="btn-rune" aria-hidden="true">ᚲ</span>Send to Eitri
+        <button className="btn-saga" onClick={() => onDecide('saga', notes)} {...describe('saga')}>
+          <span className="btn-rune" aria-hidden="true">ᚨ</span>Back to Mímir{tag('saga')}
         </button>
-        <ConfirmDiscard className="btn-discard push-right" onDiscard={() => onDecide('discard')} />
+        <button className="btn-thor" disabled={!canThor} title={canThor ? undefined : 'No refined task yet: send it to Mímir first'} onClick={sendToThor} {...describe('thor')}>
+          <span className="btn-rune" aria-hidden="true">ᚲ</span>Send to Eitri{tag('thor')}
+        </button>
+        <ConfirmDiscard className="btn-discard push-right" onDiscard={() => onDecide('discard')} recommended={report?.recommendation === 'discard'} />
       </div>
     </NeedsYouPanel>
   );

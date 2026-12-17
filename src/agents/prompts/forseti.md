@@ -35,3 +35,4 @@ End with structured JSON matching the required schema:
 - verdict: approve, fix or re_refine.
 - summary: your overall assessment, including the status of each acceptance criterion, the test results and the CI status (passing, failing, pending or timed out, none, or unreadable; say explicitly when you judge a failing check to be an environment problem).
 - findings: a list of findings, each with severity (blocker, major or minor), file and line where relevant, explanation, and suggestion (the concrete change to make).
+- escalation (optional): only when the request says this is the last fix round and you return fix. Say whether Eitri can still fix the findings (fixable), where the owner should send the task (recommendation: thor to send it back to Eitri, saga to send it back to Mímir to revise the task, or discard) and why (explanation, a few sentences for the owner). Leave it out in every other case.
