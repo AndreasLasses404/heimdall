@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { createGitHubClient } from '../../src/github/githubClient.ts';
+import { CI_LOG_MAX_BYTES, CI_LOG_MAX_LINES, createGitHubClient, overallCiState, stripAnsi, tailLog } from '../../src/github/githubClient.ts';
+import type { CiCheck } from '../../src/github/githubClient.ts';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body?: any };
-type Reply = { status?: number; json?: unknown; headers?: Record<string, string> };
+type Reply = { status?: number; json?: unknown; text?: string; headers?: Record<string, string> };
 
 function setup(handler: (req: Req) => Reply) {
   const requests: Req[] = [];
@@ -18,9 +19,9 @@ function setup(handler: (req: Req) => Reply) {
     requests.push(req);
     const r = handler(req);
     const status = r.status ?? 200;
-    const res = new Response(status === 204 ? null : JSON.stringify(r.json ?? {}), {
+    const res = new Response(status === 204 ? null : (r.text ?? JSON.stringify(r.json ?? {})), {
       status,
-      headers: { 'content-type': 'application/json', ...r.headers },
+      headers: { 'content-type': r.text !== undefined ? 'text/plain; charset=utf-8' : 'application/json', ...r.headers },
     });
     // A real response knows its URL; Octokit's paginator reads it when it flattens a list response.
     Object.defineProperty(res, 'url', { value: req.url });
@@ -66,6 +67,37 @@ describe('githubClient', () => {
       number: 1, title: 'pr 1', body: '', author: 'user1', url: 'https://github.com/o/r/pull/1',
       headRef: 'branch-1', headSha: '1'.repeat(40), base: 'main', draft: false, isFork: false,
     });
+  });
+
+  it('listPrFiles fetches one page of at most `limit` paths and takes the total from changed_files', async () => {
+    const { client, requests } = setup((req) => {
+      if (path(req).endsWith('/files')) {
+        return {
+          json: Array.from({ length: 3 }, (_, i) => ({ filename: `src/f${i}.ts` })),
+          // More pages exist; they must not be followed.
+          headers: { link: '<https://api.github.com/repositories/1/pulls/7/files?page=2>; rel="next"' },
+        };
+      }
+      return { json: { number: 7, changed_files: 45 } };
+    });
+    const r = await client.listPrFiles('o/r', 7, 3);
+    expect(r).toEqual({ files: ['src/f0.ts', 'src/f1.ts', 'src/f2.ts'], total: 45 });
+    const filesReqs = requests.filter((q) => path(q) === '/repos/o/r/pulls/7/files');
+    expect(filesReqs).toHaveLength(1);
+    expect(filesReqs[0]!.method).toBe('GET');
+    expect(new URL(filesReqs[0]!.url).searchParams.get('per_page')).toBe('3');
+    expect(requests.filter((q) => path(q) === '/repos/o/r/pulls/7')).toHaveLength(1);
+    expect(requests).toHaveLength(2);
+  });
+
+  it('listPrFiles never returns more than `limit` paths and caps the page size at 100', async () => {
+    const { client, requests } = setup((req) => (path(req).endsWith('/files')
+      ? { json: [{ filename: 'a' }, { filename: 'b' }, { filename: 'c' }] }
+      : { json: { changed_files: 3 } }));
+    expect(await client.listPrFiles('o/r', 7, 2)).toEqual({ files: ['a', 'b'], total: 3 });
+    await client.listPrFiles('o/r', 7, 500);
+    const perPages = requests.filter((q) => path(q).endsWith('/files')).map((q) => new URL(q.url).searchParams.get('per_page'));
+    expect(perPages).toEqual(['2', '100']);
   });
 
   it('listRepos returns owner/name for visible repos', async () => {
@@ -215,6 +247,165 @@ describe('githubClient', () => {
     it('surfaces GitHub errors (a token without Checks access) with their status', async () => {
       const { client } = setup(() => ({ status: 403, json: { message: 'Resource not accessible by personal access token' } }));
       await expect(client.listFailingChecks('o/r', sha)).rejects.toMatchObject({ status: 403 });
+    });
+  });
+
+  describe('ciStatus', () => {
+    const sha = 'a'.repeat(40);
+    const run = (name: string, status: string, conclusion: string | null, extra: Record<string, unknown> = {}) => ({
+      id: 100, name, status, conclusion, details_url: `https://ci.example/${name}`, html_url: `https://github.com/o/r/runs/${name}`,
+      output: { title: null, summary: null }, app: { slug: 'github-actions' }, ...extra,
+    });
+    const status = (context: string, state: string, extra: Record<string, unknown> = {}) => ({
+      context, state, target_url: `https://status.example/${context}`, description: `${context} ${state}`, ...extra,
+    });
+    const ci = (runs: unknown[], statuses: unknown[]) => setup((req) => path(req).endsWith('/check-runs')
+      ? { json: { total_count: runs.length, check_runs: runs } }
+      : { json: { state: 'success', sha, total_count: statuses.length, url: 'u', statuses } });
+
+    it('returns every check run and commit status with its details, and reads only', async () => {
+      const { client, requests } = ci(
+        [run('build', 'completed', 'failure', { id: 7, output: { title: 'Build failed', summary: '2 errors' } }), run('lint', 'in_progress', null, { id: 8, app: { slug: 'other-app' } })],
+        [status('ci/legacy', 'success'), status('ci/wait', 'pending', { target_url: null, description: null })],
+      );
+      expect(await client.ciStatus('o/r', sha)).toEqual({
+        sha, state: 'pending',
+        checks: [
+          { kind: 'check_run', name: 'build', status: 'completed', conclusion: 'failure', detailsUrl: 'https://ci.example/build', title: 'Build failed', summary: '2 errors', id: 7, app: 'github-actions' },
+          { kind: 'check_run', name: 'lint', status: 'in_progress', detailsUrl: 'https://ci.example/lint', id: 8, app: 'other-app' },
+          { kind: 'status', name: 'ci/legacy', status: 'completed', conclusion: 'success', detailsUrl: 'https://status.example/ci/legacy', summary: 'ci/legacy success' },
+          { kind: 'status', name: 'ci/wait', status: 'pending' },
+        ],
+      });
+      expect(requests.every((r) => r.method === 'GET')).toBe(true);
+      expect(requests.map(path)).toEqual([`/repos/o/r/commits/${sha}/check-runs`, `/repos/o/r/commits/${sha}/status`]);
+      expect(new URL(requests[0]!.url).searchParams.get('filter')).toBe('latest'); // the latest run per check name
+    });
+
+    it('none: no check run and no commit status', async () => {
+      expect(await ci([], []).client.ciStatus('o/r', sha)).toEqual({ sha, state: 'none', checks: [] });
+    });
+
+    it('pending: any check run or status unfinished, even when another has failed', async () => {
+      expect((await ci([run('a', 'queued', null)], []).client.ciStatus('o/r', sha)).state).toBe('pending');
+      expect((await ci([], [status('s', 'pending')]).client.ciStatus('o/r', sha)).state).toBe('pending');
+      expect((await ci([run('a', 'completed', 'failure'), run('b', 'in_progress', null)], []).client.ciStatus('o/r', sha)).state).toBe('pending');
+    });
+
+    it.each(['failure', 'timed_out', 'cancelled', 'action_required'])('failing: a check run concluded %s', async (conclusion) => {
+      expect((await ci([run('ok', 'completed', 'success'), run('x', 'completed', conclusion)], []).client.ciStatus('o/r', sha)).state).toBe('failing');
+    });
+
+    it.each(['failure', 'error'])('failing: a commit status in state %s', async (state) => {
+      expect((await ci([run('ok', 'completed', 'success')], [status('s', state)]).client.ciStatus('o/r', sha)).state).toBe('failing');
+    });
+
+    it('passing: everything finished and nothing failed (neutral, skipped and stale count as passing)', async () => {
+      const got = await ci([run('a', 'completed', 'success'), run('b', 'completed', 'neutral'), run('c', 'completed', 'skipped'), run('d', 'completed', 'stale')], [status('s', 'success')]).client.ciStatus('o/r', sha);
+      expect(got.state).toBe('passing');
+      expect(got.checks).toHaveLength(5);
+    });
+
+    it('follows pagination of check runs and of statuses, and surfaces a 403', async () => {
+      const { client } = setup((req) => {
+        const page = new URL(req.url).searchParams.get('page');
+        if (req.url.includes('check-runs')) {
+          if (page === '2') return { json: { total_count: 2, check_runs: [run('second', 'completed', 'success')] } };
+          return { json: { total_count: 2, check_runs: [run('first', 'completed', 'success')] }, headers: { link: '<https://api.github.com/repositories/1/commits/x/check-runs?per_page=100&page=2>; rel="next"' } };
+        }
+        if (page === '2') return { json: { state: 'success', sha, total_count: 2, url: 'u', statuses: [status('s2', 'success')] } };
+        return { json: { state: 'success', sha, total_count: 2, url: 'u', statuses: [status('s1', 'success')] }, headers: { link: '<https://api.github.com/repositories/1/commits/x/status?per_page=100&page=2>; rel="next"' } };
+      });
+      expect((await client.ciStatus('o/r', sha)).checks.map((c) => c.name)).toEqual(['first', 'second', 's1', 's2']);
+      const denied = setup(() => ({ status: 403, json: { message: 'Resource not accessible by personal access token' } }));
+      await expect(denied.client.ciStatus('o/r', sha)).rejects.toMatchObject({ status: 403 });
+    });
+
+    it('overallCiState follows the same order: none, pending, failing, passing', () => {
+      const c = (status: string, conclusion?: string, kind: CiCheck['kind'] = 'check_run'): CiCheck => ({ kind, name: 'x', status, ...(conclusion ? { conclusion } : {}) });
+      expect(overallCiState([])).toBe('none');
+      expect(overallCiState([c('completed', 'failure'), c('queued')])).toBe('pending');
+      expect(overallCiState([c('completed', 'success'), c('completed', 'timed_out')])).toBe('failing');
+      expect(overallCiState([c('completed', 'error', 'status')])).toBe('failing');
+      expect(overallCiState([c('completed', 'error')])).toBe('passing'); // 'error' is a status state, not a check run conclusion
+      expect(overallCiState([c('completed', 'success'), c('completed', 'neutral')])).toBe('passing');
+    });
+  });
+
+  describe('ciJobLog', () => {
+    const job: CiCheck = { kind: 'check_run', name: 'build', status: 'completed', conclusion: 'failure', id: 4242, app: 'github-actions' };
+    const logOf = (text: string) => setup(() => ({ text }));
+
+    it('downloads the job log of a GitHub Actions check run by its check run id', async () => {
+      const { client, requests } = logOf('step 1\nstep 2\n');
+      expect(await client.ciJobLog('o/r', job)).toEqual({ available: true, text: 'step 1\nstep 2', truncated: false });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({ method: 'GET' });
+      expect(path(requests[0]!)).toBe('/repos/o/r/actions/jobs/4242/logs');
+    });
+
+    it('removes ANSI escape codes', async () => {
+      const raw = '\u001b[36;1mnpm test\u001b[0m\n\u001b[31mFAIL\u001b[39m src/a.test.ts\n\u001b[2K\u001b[1Gprogress\n\u001b]0;title\u0007done\n';
+      expect(await logOf(raw).client.ciJobLog('o/r', job)).toEqual({ available: true, text: 'npm test\nFAIL src/a.test.ts\nprogress\ndone', truncated: false });
+      expect(stripAnsi('\u001b[1;32mok\u001b[m')).toBe('ok');
+    });
+
+    it('returns only the last 200 lines and marks the excerpt truncated', async () => {
+      const lines = Array.from({ length: 500 }, (_, i) => `line ${i + 1}`);
+      const got = await logOf(lines.join('\n') + '\n').client.ciJobLog('o/r', job);
+      expect(got).toMatchObject({ available: true, truncated: true });
+      const text = (got as { text: string }).text;
+      expect(text.split('\n')).toHaveLength(CI_LOG_MAX_LINES);
+      expect(text.startsWith('line 301\n')).toBe(true);
+      expect(text.endsWith('line 500')).toBe(true);
+    });
+
+    it('returns at most 16 KB, from the end, and never splits a character', async () => {
+      const raw = `start\n${'é'.repeat(40_000)}\nthe error is here\n`;
+      const got = await logOf(raw).client.ciJobLog('o/r', job);
+      expect(got).toMatchObject({ available: true, truncated: true });
+      const text = (got as { text: string }).text;
+      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(CI_LOG_MAX_BYTES);
+      expect(text).not.toContain('\uFFFD');
+      expect(text.endsWith('the error is here')).toBe(true);
+      expect(text).not.toContain('start');
+    });
+
+    it('honours a smaller byte budget', async () => {
+      const got = await logOf('a'.repeat(5000) + '\nEND\n').client.ciJobLog('o/r', job, { maxBytes: 100 });
+      expect(got).toMatchObject({ available: true, truncated: true });
+      expect(Buffer.byteLength((got as { text: string }).text)).toBeLessThanOrEqual(100);
+      expect((got as { text: string }).text.endsWith('END')).toBe(true);
+    });
+
+    it('tailLog leaves a short log whole', () => {
+      expect(tailLog('a\r\nb\r\n')).toEqual({ text: 'a\nb', truncated: false });
+    });
+
+    it.each([[403, /no read access to Actions.*403/], [404, /404/]])('a %i (token without Actions access) is "log unavailable" with the reason, not an error', async (code, reason) => {
+      const { client } = setup(() => ({ status: code, json: { message: 'Resource not accessible by personal access token' } }));
+      const got = await client.ciJobLog('o/r', job);
+      expect(got.available).toBe(false);
+      expect((got as { reason: string }).reason).toMatch(reason);
+    });
+
+    it('any other failure is "log unavailable" too, and never throws', async () => {
+      const got = await setup(() => ({ status: 500, json: { message: 'boom' } })).client.ciJobLog('o/r', job);
+      expect(got).toMatchObject({ available: false });
+      expect((got as { reason: string }).reason).toContain('500');
+    });
+
+    it('a check that is not a GitHub Actions job is "log unavailable" without any request', async () => {
+      const { client, requests } = logOf('x');
+      for (const c of [
+        { ...job, app: 'circleci' }, { ...job, app: undefined }, { ...job, id: undefined },
+        { kind: 'status' as const, name: 'ci/legacy', status: 'completed', conclusion: 'failure' },
+      ]) {
+        const got = await client.ciJobLog('o/r', c);
+        expect(got).toMatchObject({ available: false });
+        expect((got as { reason: string }).reason).toMatch(/not a GitHub Actions job/);
+      }
+      expect(requests).toHaveLength(0);
     });
   });
 

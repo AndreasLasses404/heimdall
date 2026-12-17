@@ -52,6 +52,61 @@ export type FailingCheck = {
   summary?: string;
 };
 
+/** The overall CI state of a commit: `none` when it has no check runs or commit statuses at all. */
+export type CiState = 'none' | 'pending' | 'passing' | 'failing';
+
+/** One check run or commit status on a commit, as GitHub reports it (the latest per check name / status context). */
+export type CiCheck = {
+  kind: 'check_run' | 'status';
+  name: string;
+  /** A check run's status (queued, in_progress, completed, ...); a commit status is `pending` or `completed`. */
+  status: string;
+  /** A check run's conclusion or a commit status's state (success, failure, error, ...); absent while unfinished. */
+  conclusion?: string;
+  detailsUrl?: string;
+  /** The check run's output title / summary, or the status's description. Never the job log. */
+  title?: string;
+  summary?: string;
+  /** Check runs only: the check run id (a GitHub Actions job id when `app` is `github-actions`) and the app's slug. */
+  id?: number;
+  app?: string;
+};
+
+/** Every check run and commit status on a commit, with the overall state. */
+export type CiStatus = { sha: string; state: CiState; checks: CiCheck[] };
+
+/** The tail of a CI job's log, or why it could not be read. */
+export type CiJobLog = { available: true; text: string; truncated: boolean } | { available: false; reason: string };
+
+/** What Forseti is shown about a commit's CI. Held in memory for one review; only the CiSummary is stored on the task. */
+export type CiReport = {
+  sha: string;
+  state: CiState | 'unavailable';
+  checks: CiCheck[];
+  /** Log excerpts of failing checks (at most CI_LOG_MAX_JOBS), by check name. */
+  logs: { name: string; log: CiJobLog }[];
+  /** Failing checks whose log was left out because of the per-review limits. */
+  logsOmitted: string[];
+  /** Heimdall stopped waiting while checks were still pending. */
+  timedOut?: boolean;
+  /** Why the CI could not be read (state `unavailable`). */
+  error?: string;
+  /** How many minutes Heimdall waited at most. */
+  waitedMinutes?: number;
+};
+
+/** The CI of the commit Forseti reviewed (or the approved head), kept on the task for the UI. No logs. */
+export type CiSummary = {
+  sha: string;
+  state: CiState | 'unavailable';
+  checks: { name: string; conclusion: string | null }[];
+  checkedAt: string;
+  /** Heimdall stopped waiting for the checks to finish. */
+  timedOut?: boolean;
+  /** Why the CI could not be read. */
+  error?: string;
+};
+
 /** What the owner sent an approved PR back to Eitri to fix: kept on the task until Eitri is dispatched. */
 export type FixContext = {
   /** The branch the PR merges into: Eitri merges `origin/<base>` into his branch. */
@@ -92,6 +147,12 @@ export type Task = {
   refined?: RefinedTask; lastVerdict?: Verdict; lastReport?: ThorReport;
   /** Full SHA of refs/heimdall/thor in the trusted clone when the latest Forseti run started: what Forseti reviewed. */
   reviewedSha?: string;
+  /** The latest CI Heimdall read for the task's PR (the pre-review wait, then every poll of the approved PR). */
+  ci?: CiSummary;
+  /** The head SHA whose red CI already got an automatic CI review: a red SHA is reviewed once. */
+  ciReviewedSha?: string;
+  /** The running or paused review was started because CI turned red after approval (so a resume keeps its focus). */
+  ciFocus?: boolean;
   fixRound: number;                       // 0..2
   conflictRounds?: number;                // automatic merge-conflict runs so far (missing reads as 0), up to MAX_CONFLICT_ROUNDS
   testRetries?: number;                   // automatic retries after a failing or empty test report; absent means 0
@@ -120,6 +181,8 @@ export type TaskEvent =
   | { type: 'merge_conflict'; base: string }
   | { type: 'thor_finished'; report: ThorReport; sessionId: string }
   | { type: 'pr_ready'; prNumber: number }
+  // pollPrs found the CI of the approved PR's reviewed head `sha` failing: Forseti reviews that failure.
+  | { type: 'ci_failed'; sha: string }
   | { type: 'forseti_verdict'; verdict: Verdict; sessionId: string }
   | { type: 'owner_decision'; choice: 'saga' | 'thor' | 'discard'; notes?: string; findings?: number[] }
   // The subscription's usage window stopped a run. resumeAt: when to resend it (ISO). unstartedPrompt: the
@@ -144,9 +207,11 @@ export type Effect =
   | { kind: 'enqueue'; front: boolean }
   | { kind: 'refresh_base' }                // move the task's base to the current origin/<base> and rebuild Eitri's workspace
   | { kind: 'prepare_thor_workspace' }      // on dispatch: with no accepted work yet, rebuild Eitri's workspace from current main with a fresh session
-  | { kind: 'run_thor'; prompt: string }
+  // withInFlight: only thor_dispatched sets it; Heimdall then adds the "Other work in progress" section to Eitri's prompt.
+  | { kind: 'run_thor'; prompt: string; withInFlight?: true }
   | { kind: 'push_and_open_pr' }
-  | { kind: 'run_forseti' }
+  // ciFocus: review the CI failure of an approved PR. resumed: a usage-limit resume, which reads the CI once and never waits.
+  | { kind: 'run_forseti'; ciFocus?: boolean; resumed?: boolean }
   | { kind: 'post_review'; verdict: Verdict }
   | { kind: 'abort_run' }
   | { kind: 'discard_cleanup' }

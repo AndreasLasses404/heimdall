@@ -130,6 +130,44 @@ describe('transition table', () => {
     expect(r.task.ownerNotes).toBeUndefined();
   });
 
+  describe('ci_failed (the CI of the approved PR turned red)', () => {
+    const sha = 'a'.repeat(40);
+    const approved = (extra: Partial<Task> = {}) => base('approved', { refined, handoffCount: 1, prNumber: 9, reviewedSha: sha, fixRound: 2, testRetries: 1, ...extra });
+
+    it('approved → reviewing: fix rounds reset, the SHA remembered, a CI-focused Forseti run started', () => {
+      const r = run(approved(), { type: 'ci_failed', sha });
+      expect(r.task).toMatchObject({ state: 'reviewing', fixRound: 0, testRetries: 0, ciReviewedSha: sha, ciFocus: true, prNumber: 9, reviewedSha: sha });
+      expect(r.effects).toEqual([{ kind: 'run_forseti', ciFocus: true }]);
+      expect(holdsThor(r.task.state, r.task.pausedFrom)).toBe(true);
+    });
+
+    it.each(['refining', 'refinement_review', 'queued', 'building', 'reviewing', 'awaiting_decision', 'paused_budget', 'merged', 'closed', 'discarded'] as const)(
+      'is rejected in %s', (state) => {
+        expect(() => run(base(state, { prNumber: 9 }), { type: 'ci_failed', sha })).toThrow(InvalidTransition);
+      });
+
+    it("then Forseti's verdict is handled as usual and clears the focus: approve → approved, fix → Eitri, re_refine → decision", () => {
+      const reviewing = run(approved(), { type: 'ci_failed', sha }).task;
+      const done = run(reviewing, { type: 'forseti_verdict', verdict: verdict('approve'), sessionId: 'f' });
+      expect(done.task).toMatchObject({ state: 'approved', ciReviewedSha: sha });
+      expect(done.task.ciFocus).toBeUndefined();
+      const fix = run(reviewing, { type: 'forseti_verdict', verdict: verdict('fix'), sessionId: 'f' });
+      expect(fix.task).toMatchObject({ state: 'building', fixRound: 1 });
+      expect(fix.effects.map((e) => e.kind)).toEqual(['post_review', 'run_thor']);
+      expect(fix.task.ciFocus).toBeUndefined();
+      const re = run(reviewing, { type: 'forseti_verdict', verdict: verdict('re_refine'), sessionId: 'f' });
+      expect(re.task).toMatchObject({ state: 'awaiting_decision', decisionReason: 're_refine' });
+    });
+
+    it('a normal review (pr_ready) is not CI-focused, and a usage-limit resume keeps the focus only for a CI review', () => {
+      const reviewing = run(approved(), { type: 'ci_failed', sha }).task;
+      const paused = run(reviewing, { type: 'budget_exceeded' }).task;
+      expect(run(paused, { type: 'budget_raised' }).effects).toEqual([{ kind: 'run_forseti', ciFocus: true, resumed: true }]);
+      expect(run({ ...reviewing, ciFocus: true }, { type: 'pr_ready', prNumber: 9 }).task.ciFocus).toBeUndefined();
+      expect(run({ ...reviewing, ciFocus: true }, { type: 'pr_ready', prNumber: 9 }).effects).toEqual([{ kind: 'run_forseti' }]);
+    });
+  });
+
   describe('merge_conflict (Heimdall found the branch conflicts with its base)', () => {
     const expectedFix = { base: 'main', branchState: 'dirty', failingChecks: [], automatic: true };
     const inState = (state: TaskState, extra: Partial<Task> = {}) =>
@@ -416,6 +454,32 @@ describe('transition table', () => {
     expect(kinds(r)).toEqual(['post_review', 'release_thor', 'notify_owner']);
   });
 
+  describe('the in-flight flag on run_thor', () => {
+    const thorEffect = (r: ReturnType<typeof run>) => r.effects.find((e) => e.kind === 'run_thor') as { kind: 'run_thor'; withInFlight?: true };
+    const failingReport: ThorReport = { summary: 's', filesChanged: [], testsRun: 'npm test', testsPassed: false, concerns: [] };
+
+    it('thor_dispatched sets it', () => {
+      expect(thorEffect(run(base('queued', { refined, handoffCount: 1 }), { type: 'thor_dispatched' })).withInFlight).toBe(true);
+    });
+    it('a test retry does not', () => {
+      const r = run(base('building'), { type: 'thor_finished', report: failingReport, sessionId: 'T1' });
+      expect(thorEffect(r)).toBeDefined();
+      expect(thorEffect(r).withInFlight).toBeUndefined();
+    });
+    it('a fix round does not', () => {
+      const r = run(base('reviewing'), { type: 'forseti_verdict', verdict: verdict('fix'), sessionId: 'F1' });
+      expect(thorEffect(r)).toBeDefined();
+      expect(thorEffect(r).withInFlight).toBeUndefined();
+    });
+    it('budget_raised does not, whether the run had started or not', () => {
+      for (const pausedPrompt of [undefined, 'Build the thing']) {
+        const r = run(base('paused_budget', { pausedFrom: 'building', pausedPrompt }), { type: 'budget_raised' });
+        expect(thorEffect(r)).toBeDefined();
+        expect(thorEffect(r).withInFlight).toBeUndefined();
+      }
+    });
+  });
+
   it('reviewing + fix at fixRound 0 → building', () => {
     const v = verdict('fix');
     const r = run(base('reviewing'), { type: 'forseti_verdict', verdict: v, sessionId: 'F1' });
@@ -518,6 +582,7 @@ describe('transition table', () => {
     const r = run(base('paused_budget', { pausedFrom: 'reviewing' }), { type: 'budget_raised' });
     expect(r.task.state).toBe('reviewing');
     expect(kinds(r)).toEqual(['run_forseti']);
+    expect(r.effects).toEqual([{ kind: 'run_forseti', resumed: true }]); // a resume reads the CI once and never waits
   });
 
   it('paused_budget + owner_stop → awaiting_decision(stopped)', () => {

@@ -54,6 +54,38 @@ describe('FakeGitHub', () => {
     expect((await gh.prDetails('o/r', n)).mergeable).toBe(true);
   });
 
+  it('ciStatus: nothing by default, seeded failures count as failing checks, and seedCi wins and can progress step by step', async () => {
+    const gh = new FakeGitHub();
+    const sha = 'a'.repeat(40);
+    expect(await gh.ciStatus('o/r', sha)).toEqual({ sha, state: 'none', checks: [] });
+    gh.seedFailingChecks('o/r', sha, [{ name: 'build', conclusion: 'failure', summary: 'boom' }]);
+    expect(await gh.ciStatus('o/r', sha)).toMatchObject({ state: 'failing', checks: [{ kind: 'check_run', name: 'build', status: 'completed', conclusion: 'failure', summary: 'boom' }] });
+    expect(await gh.listFailingChecks('o/r', sha)).toHaveLength(1); // still works
+    const run = (status: string, conclusion?: string) => ({ kind: 'check_run' as const, name: 'ci', status, ...(conclusion ? { conclusion } : {}) });
+    gh.seedCi('o/r', sha, [run('in_progress')], [run('completed', 'success')]);
+    expect((await gh.ciStatus('o/r', sha)).state).toBe('pending');
+    expect((await gh.ciStatus('o/r', sha)).state).toBe('passing');
+    expect((await gh.ciStatus('o/r', sha)).state).toBe('passing'); // the last step stays
+    gh.seedCi('o/r', '*', [run('completed', 'timed_out')]);
+    expect((await gh.ciStatus('o/r', 'b'.repeat(40))).state).toBe('failing');
+    gh.failNext('ciStatus', Object.assign(new Error('forbidden'), { status: 403 }));
+    await expect(gh.ciStatus('o/r', sha)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('ciJobLog: seeded Actions logs are cut like the real client, other checks and missing logs are unavailable', async () => {
+    const gh = new FakeGitHub();
+    const job = { kind: 'check_run' as const, name: 'build', status: 'completed', conclusion: 'failure', id: 9, app: 'github-actions' };
+    expect(await gh.ciJobLog('o/r', job)).toMatchObject({ available: false });
+    gh.seedJobLog('o/r', 9, '\u001b[31mred\u001b[0m\n'.repeat(300));
+    const got = await gh.ciJobLog('o/r', job);
+    expect(got).toMatchObject({ available: true, truncated: true });
+    expect((got as { text: string }).text.split('\n')).toHaveLength(200);
+    expect(await gh.ciJobLog('o/r', job, { maxBytes: 10 })).toMatchObject({ available: true, truncated: true });
+    gh.seedJobLog('o/r', 9, { reason: 'no Actions access (403)' });
+    expect(await gh.ciJobLog('o/r', job)).toEqual({ available: false, reason: 'no Actions access (403)' });
+    expect(await gh.ciJobLog('o/r', { ...job, app: 'circleci' })).toMatchObject({ available: false });
+  });
+
   it('listFailingChecks reports the seeded failures per commit, a copy each time, and nothing by default', async () => {
     const gh = new FakeGitHub();
     const sha = 'a'.repeat(40);
@@ -72,6 +104,19 @@ describe('FakeGitHub', () => {
     const gh = new FakeGitHub();
     await expect(gh.deleteBranch('o/r', 'main')).rejects.toThrow(/heimdall\//);
     await gh.deleteBranch('o/r', 'heimdall/1-a');
+  });
+
+  it('listPrFiles returns at most `limit` seeded paths and the total; failNext makes it throw', async () => {
+    const gh = new FakeGitHub();
+    const n = gh.seedForeignPr('o/r');
+    expect(await gh.listPrFiles('o/r', n, 5)).toEqual({ files: [], total: 0 });
+    gh.seedPrFiles('o/r', n, ['a', 'b', 'c']);
+    expect(await gh.listPrFiles('o/r', n, 2)).toEqual({ files: ['a', 'b'], total: 3 });
+    expect(await gh.listPrFiles('o/r', n, 10)).toEqual({ files: ['a', 'b', 'c'], total: 3 });
+    gh.failNext('listPrFiles', new Error('nope'));
+    await expect(gh.listPrFiles('o/r', n, 2)).rejects.toThrow('nope');
+    gh.failNext('listOpenPrs', new Error('down'));
+    await expect(gh.listOpenPrs('o/r')).rejects.toThrow('down');
   });
 
   it('failNext makes only the next call of that method throw', async () => {

@@ -1,5 +1,6 @@
 import { MAX_FIX_ROUNDS } from '../../../src/tasks/types.ts';
 import type { Finding } from '../../../src/tasks/types.ts';
+import { CiStatus } from '../components/CiStatus.tsx';
 import { LiveRun } from '../components/LiveRun.tsx';
 import { PullRequests } from '../components/PullRequests.tsx';
 import { PageTitle, PanelHeading, RunningDot, SeverityBadge, StonePanel, VerdictBadge } from '../components/ui.tsx';
@@ -41,7 +42,12 @@ export function Forseti() {
           </div>
         )}
         <div className="forge-runs">
-          {reviewing.map((t) => <LiveRun key={t.id} task={t} agent="forseti" apiEquivalent={apiEquivalent} />)}
+          {reviewing.map((t) => (
+            <div key={t.id} className="forge-run-ci">
+              <CiStatus task={t} />
+              <LiveRun task={t} agent="forseti" apiEquivalent={apiEquivalent} />
+            </div>
+          ))}
         </div>
       </section>
 
@@ -64,6 +70,7 @@ export function Forseti() {
                     {counts.length === 0 ? <span>No findings</span>
                       : counts.map(([s, n]) => <SeverityBadge key={s} severity={s}>{n} {s}</SeverityBadge>)}
                   </span>
+                  <CiStatus task={t} />
                   <p className="card-summary">{v.summary}</p>
                 </article>
               );
