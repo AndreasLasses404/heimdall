@@ -145,6 +145,9 @@ export class Orchestrator {
 
   private chains = new Map<string, Promise<unknown>>();
   private runs = new Map<string, RunHandle>();
+  // The newest run this process started per task, for the progress of a failure, interruption or stop (see lastProgress).
+  private lastRuns = new Map<string, { agent: Agent; runId: string }>();
+  private booting = false;
   // The CI wait before a task's Forseti run, running detached from the task's serialized chain.
   private ciWaits = new Map<string, CiWait>();
   private finishing = new Set<Promise<void>>();
@@ -177,8 +180,13 @@ export class Orchestrator {
   // ---- public API ----
 
   async boot(): Promise<void> {
-    for (const t of this.store.list({ states: [...RUNNING] })) {
-      await this.send(t.id, { type: 'interrupted' }).catch((e) => this.log(`boot: task ${t.id}: ${message(e)}`));
+    this.booting = true;
+    try {
+      for (const t of this.store.list({ states: [...RUNNING] })) {
+        await this.send(t.id, { type: 'interrupted' }).catch((e) => this.log(`boot: task ${t.id}: ${message(e)}`));
+      }
+    } finally {
+      this.booting = false;
     }
     // Tasks paused before a restart (or by the old dollar cap, with no resumeAt) resume when they are due.
     this.scheduleResume();
@@ -435,6 +443,8 @@ export class Orchestrator {
   private async apply(taskId: string, raw: TaskEvent): Promise<Task> {
     const current = this.task(taskId);
     const event = this.withProgress(current, raw);
+    // A run's progress belongs to the state it ran in: any move forgets it, except a pause that a resume or stop still reads.
+    if (event.type !== 'budget_exceeded') this.lastRuns.delete(taskId);
     const { task, effects } = transition(current, event, () => this.iso());
     this.store.save(task, event);
     this.publishState(task);
@@ -460,9 +470,11 @@ export class Orchestrator {
     const agent: Agent | undefined = state === 'refining' ? 'saga' : state === 'building' ? 'thor' : state === 'reviewing' ? 'forseti' : undefined;
     if (!agent) return undefined;
     try {
-      // A paused run may be old; a running one only counts when it ran since the task entered its state.
-      const since = task.state === 'paused_budget' ? undefined : task.updatedAt;
-      const events = this.store.newestRunEvents(task.id, agent, since);
+      // The run this process started for the task in its current state. After a restart there is none: the boot's
+      // interruption reads the newest run of the agent, which is the one the restart cut off.
+      const run = this.lastRuns.get(task.id);
+      const events = run ? (run.agent === agent ? this.store.stream(task.id, { runId: run.runId }) : [])
+        : this.booting ? this.store.newestRunEvents(task.id, agent) : [];
       const text = events.findLast((e) => e.kind === 'text' && typeof (e.payload as { text?: unknown } | null)?.text === 'string'
         && (e.payload as { text: string }).text.trim() !== '');
       if (text) {
@@ -512,6 +524,7 @@ export class Orchestrator {
           this.requestDispatch();
           break;
         case 'push_and_open_pr': await this.pushAndOpenPr(taskId); break;
+        case 'import_thor_work': await this.importThorWork(taskId); break;
         case 'post_review': await this.postReview(taskId, effect.verdict); break;
         case 'abort_run':
           this.cancelCiWait(taskId);
@@ -583,6 +596,21 @@ export class Orchestrator {
       return false;
     }
     return true;
+  }
+
+  /**
+   * A blocked run: keep Eitri's commits by importing them into the trusted clone, so the next dispatch's
+   * rebuildIfNoAcceptedWork sees accepted work. Nothing is pushed. A failure (or a run without commits) is only
+   * logged: it never changes the task's state.
+   */
+  private async importThorWork(taskId: string): Promise<void> {
+    try {
+      const task = this.task(taskId);
+      if (!task.branch) return;
+      await this.workspaces.importThorWork(taskId, task.branch, await this.defaultBranch(task.repo));
+    } catch (e) {
+      this.log(`task ${taskId}: could not keep Eitri's work of a blocked run: ${message(e)}`);
+    }
   }
 
   private async pushAndOpenPr(taskId: string): Promise<void> {
@@ -873,6 +901,7 @@ export class Orchestrator {
       const handle = this.runner.run(spec, emit);
       stream.started(handle.runId);
       this.runs.set(taskId, handle);
+      this.lastRuns.set(taskId, { agent, runId: handle.runId });
       const after = cleanup;
       cleanup = undefined;
       const finished = handle.done

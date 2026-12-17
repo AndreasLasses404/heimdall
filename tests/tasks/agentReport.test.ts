@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { transition } from '../../src/tasks/stateMachine.ts';
 import { buildAgentReport, readEscalation, reportNotification } from '../../src/tasks/agentReport.ts';
-import { MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
+import { MAX_BLOCKED_BOUNCES, MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
 import type { AgentReport, DecisionReason, RefinedTask, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../../src/tasks/types.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -14,6 +14,10 @@ const refined: RefinedTask = {
 };
 const failing: ThorReport = {
   summary: 'Built the widget', filesChanged: ['a.ts'], testsRun: 'npm test (2 failed)', testsPassed: false, concerns: ['flaky db test'],
+};
+const blockedReport: ThorReport = {
+  summary: 'Cannot build it', filesChanged: [], testsRun: '', testsPassed: false, concerns: [], outcome: 'blocked',
+  blocked: { reason: 'The criteria contradict each other', suggestedChanges: ['Drop the second criterion'] },
 };
 const fixVerdict = (extra: Partial<Verdict> = {}): Verdict => ({
   verdict: 'fix', summary: 'Two things remain',
@@ -54,6 +58,7 @@ describe('a report whenever the task waits on the owner', () => {
     ['error', 'building', { type: 'run_failed', error: 'boom' }, {}],
     ['interrupted', 'building', { type: 'interrupted' }, {}],
     ['stopped', 'building', { type: 'owner_stop' }, {}],
+    ['thor_blocked', 'building', { type: 'thor_finished', report: blockedReport, sessionId: 'T' }, { blockedBounces: MAX_BLOCKED_BOUNCES }],
     ['conflict_cap_reached', 'reviewing', { type: 'merge_conflict', base: 'main' }, { conflictRounds: MAX_CONFLICT_ROUNDS }],
     ['conflict_cap_reached', 'approved', { type: 'merge_conflict', base: 'main' }, { conflictRounds: MAX_CONFLICT_ROUNDS }],
   ];
@@ -220,6 +225,25 @@ describe('a report whenever the task waits on the owner', () => {
       expect(report).not.toHaveProperty('fixable');
       expect(report.blocking).toMatch(/not judged/);
       expect(report.recommendation).toBe('saga');
+    });
+  });
+
+  describe('thor_blocked', () => {
+    const event: TaskEvent = { type: 'thor_finished', report: blockedReport, sessionId: 'T' };
+    it("is Eitri's report with his reason and suggested changes, and recommends Mímir", () => {
+      const { report, result } = reportOf(base('building', { refined, blockedBounces: MAX_BLOCKED_BOUNCES }), event);
+      expect(report.from).toBe('thor');
+      expect(report.happened).toContain('The criteria contradict each other');
+      expect(report.blocking).toContain('Drop the second criterion');
+      expect(report.tried.join(' ')).toContain(`${MAX_BLOCKED_BOUNCES} times`);
+      expect(report.recommendation).toBe('saga');
+      expect(notifications(result)).toHaveLength(1);
+      expect(notifications(result)[0]).toContain('Eitri needs your decision');
+      expect(result.effects.map((e) => e.kind)).toContain('import_thor_work');
+    });
+    it('falls back to the summary when Eitri gave no reason', () => {
+      const bare: ThorReport = { ...blockedReport, blocked: undefined };
+      expect(reportOf(base('building', { blockedBounces: MAX_BLOCKED_BOUNCES }), { type: 'thor_finished', report: bare, sessionId: 'T' }).report.happened).toContain('Cannot build it');
     });
   });
 

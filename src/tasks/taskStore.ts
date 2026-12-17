@@ -168,14 +168,11 @@ export class TaskStore {
     }));
   }
 
-  /**
-   * The events of the task's newest run by `agent` (oldest first), or none. With `since`, runs that have not recorded an
-   * event at or after that time do not count, so a run from before the task entered its current state is never returned.
-   */
-  newestRunEvents(taskId: string, agent: StreamEvent['agent'], since?: string): StreamEvent[] {
+  /** The events of the task's newest run by `agent` (oldest first), or none. */
+  newestRunEvents(taskId: string, agent: StreamEvent['agent']): StreamEvent[] {
     const row = this.db.prepare(
-      `SELECT run_id FROM stream_events WHERE task_id = ? AND agent = ?${since === undefined ? '' : ' AND ts >= ?'} ORDER BY rowid DESC LIMIT 1`,
-    ).get(...(since === undefined ? [taskId, agent] : [taskId, agent, since])) as { run_id: string } | undefined;
+      'SELECT run_id FROM stream_events WHERE task_id = ? AND agent = ? ORDER BY rowid DESC LIMIT 1',
+    ).get(taskId, agent) as { run_id: string } | undefined;
     return row ? this.stream(taskId, { runId: row.run_id }) : [];
   }
 

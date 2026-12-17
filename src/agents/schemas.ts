@@ -39,8 +39,15 @@ export const thorReportSchema: Record<string, unknown> = {
     testsRun: str,
     testsPassed: { type: 'boolean' },
     concerns: strList,
+    outcome: { type: 'string', enum: ['done', 'blocked'] },
+    blocked: {
+      type: 'object',
+      properties: { reason: str, suggestedChanges: strList },
+      required: ['reason', 'suggestedChanges'],
+      additionalProperties: false,
+    },
   },
-  required: ['summary', 'filesChanged', 'testsRun', 'testsPassed', 'concerns'],
+  required: ['summary', 'filesChanged', 'testsRun', 'testsPassed', 'concerns', 'outcome'],
   additionalProperties: false,
 } as const;
 

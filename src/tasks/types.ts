@@ -17,9 +17,12 @@ export const MAX_CONFLICT_ROUNDS = 2;
 /** Automatic retries Eitri gets after a report with failing or missing tests before the owner is asked. */
 export const MAX_TEST_RETRIES = 2;
 
+/** Times Eitri may send a task he cannot build as specified back to Mímir before the owner is asked. Counted per task, never reset. */
+export const MAX_BLOCKED_BOUNCES = 2;
+
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
 
-export type DecisionReason = 'fix_cap_reached' | 'conflict_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted' | 'tests_failed';
+export type DecisionReason = 'fix_cap_reached' | 'conflict_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted' | 'tests_failed' | 'thor_blocked';
 
 export type RefinedTask = {
   title: string; goal: string; context: string;
@@ -29,6 +32,9 @@ export type RefinedTask = {
 export type SagaReply = { findings: string; summary?: string; questions: string[]; refinedTask?: RefinedTask };
 export type ThorReport = {
   summary: string; filesChanged: string[]; testsRun: string; testsPassed: boolean; concerns: string[];
+  /** Absent reads as 'done'. 'blocked': the task itself cannot be built as specified; `blocked` says why. */
+  outcome?: 'done' | 'blocked';
+  blocked?: { reason: string; suggestedChanges: string[] };
 };
 export type Finding = {
   severity: 'blocker' | 'major' | 'minor'; file?: string; line?: number; explanation: string; suggestion?: string;
@@ -156,6 +162,7 @@ export type Task = {
   fixRound: number;                       // 0..2
   conflictRounds?: number;                // automatic merge-conflict runs so far (missing reads as 0), up to MAX_CONFLICT_ROUNDS
   testRetries?: number;                   // automatic retries after a failing or empty test report; absent means 0
+  blockedBounces?: number;                // times Eitri sent the task back to Mímir as unbuildable (missing reads as 0), up to MAX_BLOCKED_BOUNCES; never reset
   queuePosition?: number;
   decisionReason?: DecisionReason; decisionDetail?: string;
   ownerNotes?: string;                    // owner notes for the next Eitri run
@@ -210,6 +217,7 @@ export type Effect =
   // withInFlight: only thor_dispatched sets it; Heimdall then adds the "Other work in progress" section to Eitri's prompt.
   | { kind: 'run_thor'; prompt: string; withInFlight?: true }
   | { kind: 'push_and_open_pr' }
+  | { kind: 'import_thor_work' }            // best effort: bring Eitri's commits into the trusted clone without pushing (a blocked run)
   // ciFocus: review the CI failure of an approved PR. resumed: a usage-limit resume, which reads the CI once and never waits.
   | { kind: 'run_forseti'; ciFocus?: boolean; resumed?: boolean }
   | { kind: 'post_review'; verdict: Verdict }

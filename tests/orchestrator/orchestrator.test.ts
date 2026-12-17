@@ -310,6 +310,85 @@ describe('Orchestrator', { timeout: 60_000 }, () => {
     expect(task(id).testRetries).toBe(2);
   });
 
+  describe("Eitri reports that he cannot build the task (outcome 'blocked')", () => {
+    const blocked: ThorReport = {
+      ...report, testsRun: '', testsPassed: false, outcome: 'blocked',
+      blocked: { reason: 'src/cli.ts has no argument parser to extend', suggestedChanges: ['name the parser to add in the goal'] },
+    };
+
+    /** Hand a task off with `revisions` more Mímir replies scripted for the bounces back to her. */
+    const startTask = async (revisions: number, revised: RefinedTask = refined) => {
+      fake.script('saga', ok('saga-1', reply()));
+      for (let i = 0; i < revisions; i++) fake.script('saga', ok('saga-1', reply(revised)));
+      const t = await orch.createTask({ repo: REPO, prompt: 'Add a verbose flag' });
+      await inState(t.id, 'refinement_review');
+      await orch.send(t.id, { type: 'handoff' });
+      return t.id;
+    };
+
+    it('pushes nothing, opens no PR, starts no Forseti run, keeps his commits and runs Mímir next', async () => {
+      fake.script('thor', ok('thor-1', blocked));
+      const id = await startTask(1);
+      await until(() => specs('saga').length === 2);
+      await inState(id, 'refinement_review');
+
+      expect(specs('saga')[1].prompt).toContain('src/cli.ts has no argument parser to extend');
+      expect(specs('saga')[1].prompt).toContain('- name the parser to add in the goal');
+      expect(specs('saga')[1].options.resume).toBe('saga-1');
+      expect(specs('thor')).toHaveLength(1);
+      expect(specs('forseti')).toHaveLength(0);
+      expect(callsOf('openPr')).toHaveLength(0);
+      expect(callsOf('updatePrBody')).toHaveLength(0);
+      expect(gitCalls.filter((c) => c.args[0] === 'push')).toEqual([]);
+      expect(task(id)).toMatchObject({ blockedBounces: 1, lastReport: blocked });
+      expect(task(id).prNumber).toBeUndefined();
+      // His commit was imported into the trusted clone, so the next dispatch keeps the branch.
+      const head = (await git(workspaceDir(id), ['rev-parse', 'HEAD'])).stdout.trim();
+      expect((await git(trustedDir(id), ['rev-parse', `refs/heads/${task(id).branch}`])).stdout.trim()).toBe(head);
+      expect(published.some((e) => e.kind === 'state' && String((e.payload as { message?: string }).message).includes("can't build it as specified"))).toBe(true);
+    });
+
+    it('after Mímir revises and the owner hands off again, Eitri continues on the kept branch and the task goes on to review', async () => {
+      fake.script('thor', ok('thor-1', blocked)).script('thor', ok('thor-1', report)).script('forseti', ok('forseti-1', verdict('approve')));
+      const id = await startTask(1, { ...refined, goal: 'Support --verbose via the new parser' });
+      await until(() => specs('saga').length === 2);
+      await inState(id, 'refinement_review');
+      await orch.send(id, { type: 'handoff' });
+      await until(() => task(id).state === 'approved');
+      expect(specs('thor')).toHaveLength(2);
+      expect(specs('thor')[1].options.resume).toBe('thor-1');
+      expect(await hasWork(id)).toBe(true);
+    });
+
+    it('a failed import is only logged: the task still goes to Mímir and no error flow starts', async () => {
+      fake.script('thor', ok('thor-1', blocked));
+      const failing = vi.spyOn(workspaces, 'importThorWork').mockRejectedValue(new Error('boom'));
+      const id = await startTask(1);
+      await until(() => specs('saga').length === 2);
+      await inState(id, 'refinement_review');
+      expect(failing).toHaveBeenCalled();
+      expect(logs.some((l) => l.includes('boom'))).toBe(true);
+      expect(task(id).decisionReason).toBeUndefined();
+    });
+
+    it('the third blocked report asks the owner (thor_blocked) instead of running Mímir again', async () => {
+      fake.script('thor', ok('thor-1', blocked)).script('thor', ok('thor-1', blocked)).script('thor', ok('thor-1', blocked));
+      const id = await startTask(2);
+      for (let round = 1; round <= 2; round++) {
+        await until(() => specs('saga').length === round + 1);
+        await inState(id, 'refinement_review');
+        await orch.send(id, { type: 'handoff' });
+      }
+      await inState(id, 'awaiting_decision');
+      expect(task(id)).toMatchObject({ decisionReason: 'thor_blocked', blockedBounces: 2 });
+      expect(task(id).decisionDetail).toContain('src/cli.ts has no argument parser to extend');
+      expect(specs('thor')).toHaveLength(3);
+      expect(specs('saga')).toHaveLength(3);
+      expect(specs('forseti')).toHaveLength(0);
+      expect(callsOf('openPr')).toHaveLength(0);
+    });
+  });
+
   it('two fix rounds then decision', async () => {
     fake.script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report)).script('thor', ok('thor-1', report));
     fake.script('forseti', ok('f-1', verdict('fix'))).script('forseti', ok('f-2', verdict('fix'))).script('forseti', ok('f-3', verdict('fix')));

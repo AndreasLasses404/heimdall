@@ -1,4 +1,4 @@
-import { MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
+import { MAX_BLOCKED_BOUNCES, MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
 import type { AgentReport, DecisionReason, Escalation, Finding, Task, TaskEvent, ThorReport, Verdict } from './types.ts';
 
 type From = AgentReport['from'];
@@ -109,6 +109,21 @@ export function buildAgentReport(task: Task, event: TaskEvent, reason: DecisionR
       };
     }
 
+    case 'thor_blocked': {
+      // Eitri says the task itself cannot be built as specified, and Mímir's revisions did not fix that.
+      const r = (event as Extract<TaskEvent, { type: 'thor_finished' }>).report;
+      const why = (r.blocked?.reason ?? '').trim() || (r.summary ?? '').trim() || '(no reason given)';
+      const changes = (r.blocked?.suggestedChanges ?? []).map((c) => c.trim()).filter(Boolean);
+      return {
+        ...base, from: 'thor',
+        happened: `Eitri tried to build the task and reports that it cannot be built as specified. His reason: ${why}`,
+        tried: [`The task went back to Mímir ${MAX_BLOCKED_BOUNCES} times for a revision, and Eitri still finds it unbuildable.`],
+        blocking: changes.length ? `${why}\nEitri's suggested changes to the task:\n${list(changes)}` : why,
+        recommendation: 'saga',
+        recommendationReason: "The task itself has to change, so Mímir should revise it with Eitri's reasons and your notes; sending it to Eitri again would hit the same wall.",
+      };
+    }
+
     case 'tests_failed': {
       const r = (event as Extract<TaskEvent, { type: 'thor_finished' }>).report;
       return {
@@ -170,6 +185,7 @@ function reasonSentence(report: AgentReport): string {
   switch (report.reason) {
     case 'fix_cap_reached': return `findings remain after ${MAX_FIX_ROUNDS} fix rounds`;
     case 'conflict_cap_reached': return `merge conflicts remain after ${MAX_CONFLICT_ROUNDS} automatic attempts`;
+    case 'thor_blocked': return `Eitri cannot build the task as specified, even after ${MAX_BLOCKED_BOUNCES} revisions`;
     case 're_refine': return 'the task needs re-refinement';
     case 'tests_failed': return `tests still fail after ${MAX_TEST_RETRIES} automatic retries`;
     case 'error': return report.from === 'heimdall' ? 'the handoff failed' : 'the run failed';

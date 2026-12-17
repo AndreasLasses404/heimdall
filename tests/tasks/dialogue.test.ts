@@ -104,6 +104,20 @@ describe('buildDialogue', () => {
     expect(bad.title).toContain('tests failed');
   });
 
+  it("a blocked thor_finished goes Eitri to Mímir with the reason, the suggested changes and a warn tone", () => {
+    const blocked: ThorReport = { ...report, outcome: 'blocked', blocked: { reason: 'criteria 2 and 4 conflict', suggestedChanges: ['drop criterion 4', 'allow X'] } };
+    const [e] = buildDialogue(mk(), [tr('thor_finished', { type: 'thor_finished', report: blocked })]);
+    expect(e).toMatchObject({
+      from: 'thor', to: 'saga', kind: 'thor_finished', title: "Eitri → Mímir: can't build as specified",
+      body: 'criteria 2 and 4 conflict', items: ['drop criterion 4', 'allow X'], tone: 'warn',
+    });
+  });
+
+  it("a report with outcome 'done' or none renders as a normal work report", () => {
+    const [e] = buildDialogue(mk(), [tr('thor_finished', { type: 'thor_finished', report: { ...report, outcome: 'done' } })]);
+    expect(e).toMatchObject({ from: 'thor', to: 'forseti', tone: 'ok' });
+  });
+
   it('pr_ready is a Heimdall entry', () => {
     const [e] = buildDialogue(mk(), [tr('pr_ready', { type: 'pr_ready', prNumber: 9 })]);
     expect(e).toMatchObject({ from: 'heimdall', title: 'Opened PR #9' });

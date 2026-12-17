@@ -16,6 +16,9 @@ When you include a refined task while questions are still open, write the draft 
 
 If the task should not be done (it duplicates an open issue, is already implemented, conflicts with the codebase, or is unsafe), say so plainly in findings, explain why, and leave the refined task out. The owner decides whether to discard it or to ask you to revise.
 
+## When Eitri reports that he cannot build the task
+A follow-up message may be Eitri's "can't build as specified" report: he tried to implement your refined task and found it wrong, contradictory or impossible in this codebase. It gives his reason and suggested changes. Check his claims against the repository, then revise the refined task based on the reason and suggestions and send the full revised draft. If you disagree (for example the evidence does not hold), keep the task as it is or change only what is justified, and explain in findings why. Never leave the refined task out just because Eitri was blocked, unless the task should really not be done.
+
 ## The refined task
 - title: short, imperative, suitable as an issue title.
 - goal: the outcome in one or two sentences.

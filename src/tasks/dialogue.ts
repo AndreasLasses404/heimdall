@@ -31,6 +31,17 @@ function briefFor(refined: RefinedTask): Pick<DialogueEntry, 'body' | 'items'> {
 function reportEntry(ts: string, report: ThorReport | undefined): DialogueEntry {
   const base = { ts, from: 'thor', to: 'forseti', kind: 'thor_finished' } as const;
   if (!report) return { ...base, title: 'Work report' };
+  if (report.outcome === 'blocked') {
+    // Eitri could not build the task as specified: his report goes back to Mímir, not to Forseti.
+    const reason = (report.blocked?.reason ?? '').trim() || report.summary;
+    return {
+      ...base, to: 'saga',
+      title: "Eitri → Mímir: can't build as specified",
+      body: reason,
+      items: report.blocked?.suggestedChanges ?? [],
+      tone: 'warn',
+    };
+  }
   return {
     ...base,
     title: `Work report (tests ${report.testsPassed ? 'passed' : 'failed'})`,

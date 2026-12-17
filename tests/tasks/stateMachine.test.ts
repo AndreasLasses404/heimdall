@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { transition, newTask, holdsThor, renderFindings, renderRefinedTask } from '../../src/tasks/stateMachine.ts';
-import { InvalidTransition, MAX_CONFLICT_ROUNDS, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
+import { InvalidTransition, MAX_BLOCKED_BOUNCES, MAX_CONFLICT_ROUNDS, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
 import type { AgentReport, Task, TaskEvent, TaskState, Verdict, SagaReply, ThorReport, RefinedTask } from '../../src/tasks/types.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -438,6 +438,108 @@ describe('transition table', () => {
     });
   });
 
+  describe("a blocked report (Eitri cannot build the task as specified)", () => {
+    const blockedReport: ThorReport = {
+      summary: 'cannot do it', filesChanged: [], testsRun: '', testsPassed: false, concerns: [],
+      outcome: 'blocked', blocked: { reason: 'criteria 2 and 4 conflict in src/a.ts', suggestedChanges: ['drop criterion 4', 'allow X in the out-of-scope list'] },
+    };
+    const finish = (t: Task, report: ThorReport = blockedReport) => run(t, { type: 'thor_finished', report, sessionId: 'T1' });
+
+    it('MAX_BLOCKED_BOUNCES is 2', () => {
+      expect(MAX_BLOCKED_BOUNCES).toBe(2);
+    });
+
+    it.each([undefined, 0, 1])('below the cap (blockedBounces %s) goes back to Mímir, skipping the test gate, push and review', (n) => {
+      const r = finish(base('building', { refined, ...(n === undefined ? {} : { blockedBounces: n }), sessions: { thor: 'T0' }, testRetries: 1 }));
+      expect(r.task.state).toBe('refining');
+      expect(r.task.blockedBounces).toBe((n ?? 0) + 1);
+      expect(r.task.lastReport).toEqual(blockedReport);
+      expect(r.task.sessions.thor).toBe('T1');
+      expect(r.task.testRetries).toBe(1);
+      expect(kinds(r)).toEqual(['import_thor_work', 'release_thor', 'notify_owner', 'run_saga']);
+      const prompt = (r.effects.find((e) => e.kind === 'run_saga') as { prompt: string }).prompt;
+      expect(prompt).toContain('criteria 2 and 4 conflict in src/a.ts');
+      expect(prompt).toContain('- drop criterion 4');
+      expect(prompt).toContain('- allow X in the out-of-scope list');
+      expect(prompt).toMatch(/revise the refined task/);
+      const note = (r.effects.find((e) => e.kind === 'notify_owner') as { message: string }).message;
+      expect(note).toContain("Eitri can't build it as specified");
+      expect(note).toContain('criteria 2 and 4 conflict');
+    });
+
+    it('adds no owner conversation entry, and Mímir\'s reply then goes to refinement_review', () => {
+      const r = finish(base('building', { refined }));
+      expect(r.task.conversation).toEqual([]);
+      const next = run(r.task, { type: 'saga_replied', reply, sessionId: 'S1' });
+      expect(next.task.state).toBe('refinement_review');
+      expect(kinds(next)).toEqual([]);
+      expect(() => run(r.task, { type: 'handoff' })).toThrow(InvalidTransition);
+      expect(run(next.task, { type: 'handoff' }).task.state).toBe('queued');
+    });
+
+    it('a blocked report with failing tests still takes the blocked path', () => {
+      const r = finish(base('building', { testRetries: MAX_TEST_RETRIES }), { ...blockedReport, testsPassed: false, testsRun: 'npm test (3 failed)' });
+      expect(r.task.state).toBe('refining');
+      expect(kinds(r)).not.toContain('push_and_open_pr');
+      expect(kinds(r)).not.toContain('run_forseti');
+      expect(kinds(r)).not.toContain('run_thor');
+    });
+
+    it.each([{ blocked: undefined }, { blocked: { reason: '  \n', suggestedChanges: [] } }])('a missing or blank reason uses the summary (%j)', ({ blocked }) => {
+      const r = finish(base('building', { refined }), { ...blockedReport, summary: 'the summary is the reason', blocked });
+      expect(r.task.state).toBe('refining');
+      const prompt = (r.effects.find((e) => e.kind === 'run_saga') as { prompt: string }).prompt;
+      expect(prompt).toContain('the summary is the reason');
+    });
+
+    it('at the cap the owner is asked (thor_blocked) without Mímir, push or review', () => {
+      const r = finish(base('building', { refined, blockedBounces: MAX_BLOCKED_BOUNCES, sessions: { thor: 'T0' } }));
+      expect(r.task.state).toBe('awaiting_decision');
+      expect(r.task.decisionReason).toBe('thor_blocked');
+      expect(r.task.decisionDetail).toContain('criteria 2 and 4 conflict in src/a.ts');
+      expect(r.task.decisionDetail).toContain('drop criterion 4');
+      expect(r.task.blockedBounces).toBe(MAX_BLOCKED_BOUNCES);
+      expect(r.task.lastReport).toEqual(blockedReport);
+      expect(r.task.sessions.thor).toBe('T1');
+      expect(kinds(r)).toEqual(['import_thor_work', 'release_thor', 'notify_owner']);
+      expect((r.effects.find((e) => e.kind === 'notify_owner') as { message: string }).message).toBe(
+        `Task t1: Eitri needs your decision: Eitri cannot build the task as specified, even after ${MAX_BLOCKED_BOUNCES} revisions. Recommends: send back to Mímir.`,
+      );
+    });
+
+    it('a report with outcome done, or without outcome, behaves as before', () => {
+      for (const rep of [report, { ...report, outcome: 'done' as const }]) {
+        const r = finish(base('building', { blockedBounces: MAX_BLOCKED_BOUNCES }), rep);
+        expect(r.task.state).toBe('reviewing');
+        expect(kinds(r)).toEqual(['push_and_open_pr']);
+        expect(r.task.blockedBounces).toBe(MAX_BLOCKED_BOUNCES);
+      }
+    });
+
+    it("owner_decision 'saga' from thor_blocked sends Eitri's last blocked report and the owner's notes, not Forseti's verdict", () => {
+      const t = base('awaiting_decision', {
+        decisionReason: 'thor_blocked', refined, lastReport: blockedReport, lastVerdict: verdict('fix'), blockedBounces: MAX_BLOCKED_BOUNCES,
+      });
+      const r = run(t, { type: 'owner_decision', choice: 'saga', notes: 'please drop criterion 4' });
+      expect(r.task.state).toBe('refining');
+      expect(r.task.decisionReason).toBeUndefined();
+      expect(r.task.blockedBounces).toBe(MAX_BLOCKED_BOUNCES);
+      const prompt = (r.effects[0] as { prompt: string }).prompt;
+      expect(prompt).toContain('criteria 2 and 4 conflict in src/a.ts');
+      expect(prompt).toContain('- allow X in the out-of-scope list');
+      expect(prompt).toContain('please drop criterion 4');
+      expect(prompt).not.toContain('Review verdict');
+      expect(prompt).not.toContain('bad');
+    });
+
+    it("owner_decision 'thor' from thor_blocked still queues Eitri", () => {
+      const t = base('awaiting_decision', { decisionReason: 'thor_blocked', refined, issueNumber: 7, lastReport: blockedReport, lastVerdict: verdict('fix') });
+      const r = run(t, { type: 'owner_decision', choice: 'thor' });
+      expect(r.task.state).toBe('queued');
+      expect(r.task.ownerFindings).toBeUndefined();
+    });
+  });
+
   it('reviewing + pr_ready → reviewing', () => {
     const r = run(base('reviewing'), { type: 'pr_ready', prNumber: 9 });
     expect(r.task.state).toBe('reviewing');
@@ -777,6 +879,7 @@ describe('every move into awaiting_decision appends one agent report (see agentR
     ['stopped', base('building', { refined }), { type: 'owner_stop' }, 'thor'],
     ['stopped', base('paused_budget', { refined, pausedFrom: 'refining' }), { type: 'owner_stop' }, 'saga'],
     ['stopped', base('queued', { refined }), { type: 'owner_stop' }, 'heimdall'],
+    ['thor_blocked', base('building', { refined, blockedBounces: MAX_BLOCKED_BOUNCES }), { type: 'thor_finished', report: { ...report, outcome: 'blocked', blocked: { reason: 'cannot', suggestedChanges: [] } }, sessionId: 'T' }, 'thor'],
     ['conflict_cap_reached', base('reviewing', { refined, conflictRounds: MAX_CONFLICT_ROUNDS }), { type: 'merge_conflict', base: 'main' }, 'heimdall'],
     ['conflict_cap_reached', base('approved', { refined, conflictRounds: MAX_CONFLICT_ROUNDS }), { type: 'merge_conflict', base: 'main' }, 'heimdall'],
   ];
