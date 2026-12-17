@@ -51,7 +51,7 @@ describe('needsYouReason', () => {
     });
 
     it('covers every decision reason the task type knows', () => {
-      expect(Object.keys(DECISION_HEADINGS).sort()).toEqual(['conflict_cap_reached', 'error', 'fix_cap_reached', 'interrupted', 're_refine', 'stopped', 'tests_failed']);
+      expect(Object.keys(DECISION_HEADINGS).sort()).toEqual(['conflict_cap_reached', 'error', 'fix_cap_reached', 'interrupted', 're_refine', 'stopped', 'tests_failed', 'thor_blocked']);
     });
 
     it('waits for the decision when the reason is missing or unknown', () => {

@@ -55,6 +55,7 @@ describe('DecisionPanel', () => {
     ['error', 'The run failed'],
     ['interrupted', 'The run was interrupted (Heimdall restarted)'],
     ['tests_failed', "Eitri's tests still fail after 2 automatic retries"],
+    ['thor_blocked', "Eitri can't build the task as specified, even after 2 revisions"],
   ] as const)('heading for %s is reason-specific (M2)', (reason, heading) => {
     render(<DecisionPanel onDecide={vi.fn()} reason={reason} detail="boom" />);
     const p = screen.getByTestId('decision-reason');
