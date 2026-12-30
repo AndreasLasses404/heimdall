@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { transition } from '../../src/tasks/stateMachine.ts';
 import { buildAgentReport, readEscalation, reportNotification } from '../../src/tasks/agentReport.ts';
 import { MAX_BLOCKED_BOUNCES, MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from '../../src/tasks/types.ts';
-import type { AgentReport, DecisionReason, RefinedTask, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../../src/tasks/types.ts';
+import type { AgentReport, DecisionReason, RefinedTask, Task, TaskEvent, TaskState, EitriReport, Verdict } from '../../src/tasks/types.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 const LATER = '2026-01-02T00:00:00.000Z';
@@ -10,12 +10,12 @@ const now = () => LATER;
 
 const refined: RefinedTask = {
   title: 'Add widget', goal: 'Make a widget', context: 'ctx',
-  acceptanceCriteria: ['it works'], outOfScope: ['gadgets'], notesForThor: 'be careful',
+  acceptanceCriteria: ['it works'], outOfScope: ['gadgets'], notesForEitri: 'be careful',
 };
-const failing: ThorReport = {
+const failing: EitriReport = {
   summary: 'Built the widget', filesChanged: ['a.ts'], testsRun: 'npm test (2 failed)', testsPassed: false, concerns: ['flaky db test'],
 };
-const blockedReport: ThorReport = {
+const blockedReport: EitriReport = {
   summary: 'Cannot build it', filesChanged: [], testsRun: '', testsPassed: false, concerns: [], outcome: 'blocked',
   blocked: { reason: 'The criteria contradict each other', suggestedChanges: ['Drop the second criterion'] },
 };
@@ -54,11 +54,11 @@ describe('a report whenever the task waits on the owner', () => {
   const REASONS: Array<[DecisionReason, TaskState, TaskEvent, Partial<Task>]> = [
     ['fix_cap_reached', 'reviewing', { type: 'forseti_verdict', verdict: fixVerdict(), sessionId: 'F' }, { fixRound: MAX_FIX_ROUNDS }],
     ['re_refine', 'reviewing', { type: 'forseti_verdict', verdict: { ...fixVerdict(), verdict: 're_refine' }, sessionId: 'F' }, {}],
-    ['tests_failed', 'building', { type: 'thor_finished', report: failing, sessionId: 'T' }, { testRetries: MAX_TEST_RETRIES }],
+    ['tests_failed', 'building', { type: 'eitri_finished', report: failing, sessionId: 'T' }, { testRetries: MAX_TEST_RETRIES }],
     ['error', 'building', { type: 'run_failed', error: 'boom' }, {}],
     ['interrupted', 'building', { type: 'interrupted' }, {}],
     ['stopped', 'building', { type: 'owner_stop' }, {}],
-    ['thor_blocked', 'building', { type: 'thor_finished', report: blockedReport, sessionId: 'T' }, { blockedBounces: MAX_BLOCKED_BOUNCES }],
+    ['eitri_blocked', 'building', { type: 'eitri_finished', report: blockedReport, sessionId: 'T' }, { blockedBounces: MAX_BLOCKED_BOUNCES }],
     ['conflict_cap_reached', 'reviewing', { type: 'merge_conflict', base: 'main' }, { conflictRounds: MAX_CONFLICT_ROUNDS }],
     ['conflict_cap_reached', 'approved', { type: 'merge_conflict', base: 'main' }, { conflictRounds: MAX_CONFLICT_ROUNDS }],
   ];
@@ -83,22 +83,22 @@ describe('a report whenever the task waits on the owner', () => {
 
   describe('who is reporting', () => {
     it.each([
-      ['refining', 'saga'], ['building', 'thor'], ['reviewing', 'forseti'], ['queued', 'heimdall'],
+      ['refining', 'mimir'], ['building', 'eitri'], ['reviewing', 'forseti'], ['queued', 'heimdall'],
     ] as const)('a run_failed in %s is reported by %s', (state, from) => {
       expect(reportOf(base(state), { type: 'run_failed', error: 'boom' }).report.from).toBe(from);
     });
 
-    it.each([['refining', 'saga'], ['building', 'thor'], ['reviewing', 'forseti']] as const)('an interrupted %s is reported by %s', (state, from) => {
+    it.each([['refining', 'mimir'], ['building', 'eitri'], ['reviewing', 'forseti']] as const)('an interrupted %s is reported by %s', (state, from) => {
       expect(reportOf(base(state), { type: 'interrupted' }).report.from).toBe(from);
     });
 
     it.each([
-      ['refining', 'saga'], ['building', 'thor'], ['reviewing', 'forseti'], ['queued', 'heimdall'],
+      ['refining', 'mimir'], ['building', 'eitri'], ['reviewing', 'forseti'], ['queued', 'heimdall'],
     ] as const)('an owner_stop in %s is reported by %s', (state, from) => {
       expect(reportOf(base(state), { type: 'owner_stop' }).report.from).toBe(from);
     });
 
-    it.each([['refining', 'saga'], ['building', 'thor'], ['reviewing', 'forseti']] as const)(
+    it.each([['refining', 'mimir'], ['building', 'eitri'], ['reviewing', 'forseti']] as const)(
       'an owner_stop in paused_budget (paused from %s) is reported by %s', (pausedFrom, from) => {
         expect(reportOf(base('paused_budget', { pausedFrom }), { type: 'owner_stop' }).report.from).toBe(from);
       });
@@ -106,13 +106,13 @@ describe('a report whenever the task waits on the owner', () => {
     it('fix_cap_reached and re_refine are Forseti, tests_failed is Eitri', () => {
       expect(reportOf(base('reviewing', { fixRound: MAX_FIX_ROUNDS }), { type: 'forseti_verdict', verdict: fixVerdict(), sessionId: 'F' }).report.from).toBe('forseti');
       expect(reportOf(base('reviewing'), { type: 'forseti_verdict', verdict: { ...fixVerdict(), verdict: 're_refine' }, sessionId: 'F' }).report.from).toBe('forseti');
-      expect(reportOf(base('building', { testRetries: MAX_TEST_RETRIES }), { type: 'thor_finished', report: failing, sessionId: 'T' }).report.from).toBe('thor');
+      expect(reportOf(base('building', { testRetries: MAX_TEST_RETRIES }), { type: 'eitri_finished', report: failing, sessionId: 'T' }).report.from).toBe('eitri');
     });
   });
 
   describe('the recommendation', () => {
     const events: Array<[string, TaskState, TaskEvent, Partial<Task>]> = [
-      ['tests_failed', 'building', { type: 'thor_finished', report: failing, sessionId: 'T' }, { testRetries: MAX_TEST_RETRIES }],
+      ['tests_failed', 'building', { type: 'eitri_finished', report: failing, sessionId: 'T' }, { testRetries: MAX_TEST_RETRIES }],
       ['error', 'building', { type: 'run_failed', error: 'boom' }, {}],
       ['error (queued)', 'queued', { type: 'run_failed', error: 'GitHub down' }, {}],
       ['interrupted', 'reviewing', { type: 'interrupted' }, {}],
@@ -122,23 +122,23 @@ describe('a report whenever the task waits on the owner', () => {
     ];
 
     it.each(events)('%s recommends Eitri when there is a refined task', (_name, state, event, extra) => {
-      expect(reportOf(base(state, { refined, ...extra }), event).report.recommendation).toBe('thor');
+      expect(reportOf(base(state, { refined, ...extra }), event).report.recommendation).toBe('eitri');
     });
 
     it.each(events)('%s recommends Mímir when there is no refined task', (_name, state, event, extra) => {
-      expect(reportOf(base(state, extra), event).report.recommendation).toBe('saga');
+      expect(reportOf(base(state, extra), event).report.recommendation).toBe('mimir');
     });
 
     it('re_refine always recommends Mímir', () => {
       const event: TaskEvent = { type: 'forseti_verdict', verdict: { ...fixVerdict(), verdict: 're_refine' }, sessionId: 'F' };
-      expect(reportOf(base('reviewing', { refined }), event).report.recommendation).toBe('saga');
-      expect(reportOf(base('reviewing'), event).report.recommendation).toBe('saga');
+      expect(reportOf(base('reviewing', { refined }), event).report.recommendation).toBe('mimir');
+      expect(reportOf(base('reviewing'), event).report.recommendation).toBe('mimir');
     });
   });
 
   describe('tests_failed', () => {
     it("uses Eitri's last report and says how many automatic retries were made", () => {
-      const { report } = reportOf(base('building', { refined, testRetries: MAX_TEST_RETRIES }), { type: 'thor_finished', report: failing, sessionId: 'T' });
+      const { report } = reportOf(base('building', { refined, testRetries: MAX_TEST_RETRIES }), { type: 'eitri_finished', report: failing, sessionId: 'T' });
       expect(report.happened).toContain('Built the widget');
       expect(report.blocking).toContain('npm test (2 failed)');
       expect(report.blocking).toContain('flaky db test');
@@ -147,7 +147,7 @@ describe('a report whenever the task waits on the owner', () => {
 
     it('says so when no tests were reported', () => {
       const { report } = reportOf(base('building', { testRetries: MAX_TEST_RETRIES }), {
-        type: 'thor_finished', report: { ...failing, testsRun: ' ', testsPassed: true, concerns: [] }, sessionId: 'T',
+        type: 'eitri_finished', report: { ...failing, testsRun: ' ', testsPassed: true, concerns: [] }, sessionId: 'T',
       });
       expect(report.blocking).toContain('(none reported)');
     });
@@ -195,15 +195,15 @@ describe('a report whenever the task waits on the owner', () => {
     });
 
     it("uses Forseti's escalation when he gave one", () => {
-      const { report } = capped({ refined }, fixVerdict({ escalation: { fixable: true, recommendation: 'thor', explanation: 'One more round will do it' } }));
+      const { report } = capped({ refined }, fixVerdict({ escalation: { fixable: true, recommendation: 'eitri', explanation: 'One more round will do it' } }));
       expect(report.fixable).toBe(true);
-      expect(report.recommendation).toBe('thor');
+      expect(report.recommendation).toBe('eitri');
       expect(report.recommendationReason).toBe('One more round will do it');
     });
 
     it("never recommends Eitri without a refined task, even when Forseti does", () => {
-      const { report } = capped({}, fixVerdict({ escalation: { fixable: true, recommendation: 'thor', explanation: 'One more round' } }));
-      expect(report.recommendation).toBe('saga');
+      const { report } = capped({}, fixVerdict({ escalation: { fixable: true, recommendation: 'eitri', explanation: 'One more round' } }));
+      expect(report.recommendation).toBe('mimir');
       expect(report.fixable).toBe(true);
       expect(report.recommendationReason).toBe('One more round');
     });
@@ -217,33 +217,33 @@ describe('a report whenever the task waits on the owner', () => {
     it.each([
       ['absent', undefined],
       ['not an object', 'fixable'],
-      ['a missing fixable', { recommendation: 'thor', explanation: 'x' }],
+      ['a missing fixable', { recommendation: 'eitri', explanation: 'x' }],
       ['an unknown recommendation', { fixable: true, recommendation: 'forseti', explanation: 'x' }],
-      ['an empty explanation', { fixable: true, recommendation: 'thor', explanation: ' ' }],
+      ['an empty explanation', { fixable: true, recommendation: 'eitri', explanation: ' ' }],
     ])('without a usable escalation (%s): fixability is not judged and Mímir is recommended', (_name, escalation) => {
       const { report } = capped({ refined }, { ...fixVerdict(), escalation } as unknown as Verdict);
       expect(report).not.toHaveProperty('fixable');
       expect(report.blocking).toMatch(/not judged/);
-      expect(report.recommendation).toBe('saga');
+      expect(report.recommendation).toBe('mimir');
     });
   });
 
-  describe('thor_blocked', () => {
-    const event: TaskEvent = { type: 'thor_finished', report: blockedReport, sessionId: 'T' };
+  describe('eitri_blocked', () => {
+    const event: TaskEvent = { type: 'eitri_finished', report: blockedReport, sessionId: 'T' };
     it("is Eitri's report with his reason and suggested changes, and recommends Mímir", () => {
       const { report, result } = reportOf(base('building', { refined, blockedBounces: MAX_BLOCKED_BOUNCES }), event);
-      expect(report.from).toBe('thor');
+      expect(report.from).toBe('eitri');
       expect(report.happened).toContain('The criteria contradict each other');
       expect(report.blocking).toContain('Drop the second criterion');
       expect(report.tried.join(' ')).toContain(`${MAX_BLOCKED_BOUNCES} times`);
-      expect(report.recommendation).toBe('saga');
+      expect(report.recommendation).toBe('mimir');
       expect(notifications(result)).toHaveLength(1);
       expect(notifications(result)[0]).toContain('Eitri needs your decision');
-      expect(result.effects.map((e) => e.kind)).toContain('import_thor_work');
+      expect(result.effects.map((e) => e.kind)).toContain('import_eitri_work');
     });
     it('falls back to the summary when Eitri gave no reason', () => {
-      const bare: ThorReport = { ...blockedReport, blocked: undefined };
-      expect(reportOf(base('building', { blockedBounces: MAX_BLOCKED_BOUNCES }), { type: 'thor_finished', report: bare, sessionId: 'T' }).report.happened).toContain('Cannot build it');
+      const bare: EitriReport = { ...blockedReport, blocked: undefined };
+      expect(reportOf(base('building', { blockedBounces: MAX_BLOCKED_BOUNCES }), { type: 'eitri_finished', report: bare, sessionId: 'T' }).report.happened).toContain('Cannot build it');
     });
   });
 
@@ -254,13 +254,13 @@ describe('a report whenever the task waits on the owner', () => {
       expect(report.from).toBe('heimdall');
       expect(report.happened).toContain('develop');
       expect(report.tried.join(' ')).toContain(`${MAX_CONFLICT_ROUNDS} automatic attempts`);
-      expect(report.recommendation).toBe('thor');
+      expect(report.recommendation).toBe('eitri');
       expect(notifications(result)).toEqual([
         `Task t1: Heimdall needs your decision: merge conflicts remain after ${MAX_CONFLICT_ROUNDS} automatic attempts. Recommends: send to Eitri.`,
       ]);
     });
     it('never recommends Eitri without a refined task', () => {
-      expect(reportOf(base('approved', { conflictRounds: MAX_CONFLICT_ROUNDS }), event).report.recommendation).toBe('saga');
+      expect(reportOf(base('approved', { conflictRounds: MAX_CONFLICT_ROUNDS }), event).report.recommendation).toBe('mimir');
     });
   });
 
@@ -277,7 +277,7 @@ describe('a report whenever the task waits on the owner', () => {
 
 describe('reportNotification', () => {
   const report = (over: Partial<AgentReport>): AgentReport => ({
-    from: 'forseti', reason: 'fix_cap_reached', happened: 'h', tried: [], blocking: 'b', recommendation: 'saga', recommendationReason: 'r', ...over,
+    from: 'forseti', reason: 'fix_cap_reached', happened: 'h', tried: [], blocking: 'b', recommendation: 'mimir', recommendationReason: 'r', ...over,
   });
 
   it('names the task, the agent, the reason and the recommended step', () => {
@@ -287,11 +287,11 @@ describe('reportNotification', () => {
   });
 
   it.each([
-    [report({ from: 'saga', reason: 'error' }), 'Mímir needs your decision: the run failed'],
-    [report({ from: 'thor', reason: 'tests_failed', recommendation: 'thor' }), `Eitri needs your decision: tests still fail after ${MAX_TEST_RETRIES} automatic retries. Recommends: send to Eitri.`],
+    [report({ from: 'mimir', reason: 'error' }), 'Mímir needs your decision: the run failed'],
+    [report({ from: 'eitri', reason: 'tests_failed', recommendation: 'eitri' }), `Eitri needs your decision: tests still fail after ${MAX_TEST_RETRIES} automatic retries. Recommends: send to Eitri.`],
     [report({ from: 'heimdall', reason: 'error' }), 'Heimdall needs your decision: the handoff failed'],
-    [report({ from: 'thor', reason: 'interrupted' }), 'Eitri needs your decision: the run was interrupted'],
-    [report({ from: 'thor', reason: 'stopped', recommendation: 'discard' }), 'the task was stopped. Recommends: discard.'],
+    [report({ from: 'eitri', reason: 'interrupted' }), 'Eitri needs your decision: the run was interrupted'],
+    [report({ from: 'eitri', reason: 'stopped', recommendation: 'discard' }), 'the task was stopped. Recommends: discard.'],
     [report({ reason: 're_refine' }), 'the task needs re-refinement'],
   ])('%#', (r, text) => {
     expect(reportNotification('t1', r)).toContain(text);
@@ -300,7 +300,7 @@ describe('reportNotification', () => {
 
 describe('readEscalation', () => {
   it('returns a well formed escalation and nothing else', () => {
-    const e = { fixable: false, recommendation: 'saga', explanation: 'x' } as const;
+    const e = { fixable: false, recommendation: 'mimir', explanation: 'x' } as const;
     expect(readEscalation(fixVerdict({ escalation: e }))).toEqual(e);
     expect(readEscalation(fixVerdict())).toBeUndefined();
     expect(readEscalation({ ...fixVerdict(), escalation: null } as unknown as Verdict)).toBeUndefined();

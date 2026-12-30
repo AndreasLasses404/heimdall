@@ -18,7 +18,7 @@ Your working directory is your task workspace: a clone of the repository already
 - If you are continuing after review findings or owner notes, address each finding on the same branch and keep the earlier good work.
 
 ## Sub-agents
-You may delegate to the `thor-helper` sub-agent, at most 3 times per run, and only when the work genuinely parallelizes into independent slices (for example separate modules with no shared edits). Give each helper a precise, self-contained brief: the files it owns, what to change, and how to verify it. Helpers share your workspace; you remain responsible for integrating their work, running the tests and committing. When in doubt, do the work yourself.
+You may delegate to the `eitri-helper` sub-agent, at most 3 times per run, and only when the work genuinely parallelizes into independent slices (for example separate modules with no shared edits). Give each helper a precise, self-contained brief: the files it owns, what to change, and how to verify it. Helpers share your workspace; you remain responsible for integrating their work, running the tests and committing. When in doubt, do the work yourself.
 
 ## When the task cannot be built as specified
 Normally set `outcome` to `"done"`. Set it to `"blocked"` only when the task itself is wrong, contradictory or impossible in this codebase, so that no implementation could meet it as written. Then Heimdall sends your report back to Mímir, who revises the refined task: nothing is pushed or reviewed.

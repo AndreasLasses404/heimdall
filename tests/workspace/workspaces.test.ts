@@ -96,32 +96,32 @@ describe('Workspaces', () => {
     expect(await exists(join(dir, 'work.txt'))).toBe(true);
   });
 
-  it('importThorWork brings Eitri\'s HEAD into the trusted clone; hasNewCommits reads it there', async () => {
+  it('importEitriWork brings Eitri\'s HEAD into the trusted clone; hasNewCommits reads it there', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     expect(await ws.hasNewCommits('t1')).toBe(false);
     await commit(dir, 'work');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     expect(await ws.hasNewCommits('t1')).toBe(true);
     expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
   });
 
-  it('importThorWork rejects a HEAD that does not descend from the base', async () => {
+  it('importEitriWork rejects a HEAD that does not descend from the base', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await git(dir, ['checkout', '-q', '--orphan', 'other']);
     await commit(dir, 'unrelated');
-    await expect(ws.importThorWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(/^Eitri's work does not build on main: /);
+    await expect(ws.importEitriWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(/^Eitri's work does not build on main: /);
     expect(await exists(join(trustedOf(), '.git', 'refs', 'heads', 'heimdall', '1-x'))).toBe(false);
   });
 
-  it('importThorWork rejects a HEAD that rewrites the branch\'s accepted commits', async () => {
+  it('importEitriWork rejects a HEAD that rewrites the branch\'s accepted commits', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'first');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     const accepted = await head(trustedOf(), 'refs/heads/heimdall/1-x');
     await git(dir, ['reset', '-q', '--hard', 'origin/main']);
     await commit(dir, 'rewritten');
-    await expect(ws.importThorWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(/^Eitri's work rewrites heimdall\/1-x: /);
+    await expect(ws.importEitriWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(/^Eitri's work rewrites heimdall\/1-x: /);
     // The rejected HEAD is never what Heimdall pushes, diffs or reviews.
     expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(accepted);
     expect(await ws.reviewDiff('t1')).toContain('+first');
@@ -133,7 +133,7 @@ describe('Workspaces', () => {
     const approvedThenBaseMoves = async (w: Workspaces) => {
       const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
       await commit(dir, 'feature');
-      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      await w.importEitriWork('t1', 'heimdall/1-x', 'main');
       const accepted = await head(trustedOf(), 'refs/heads/heimdall/1-x');
       const seed = join(root, 'seed');
       await commit(seed, 'upstream');
@@ -157,7 +157,7 @@ describe('Workspaces', () => {
       expect(await exists(dir)).toBe(true); // refreshing the base alone leaves Eitri's workspace alone
     });
 
-    it('a rebuilt workspace starts at the accepted branch and has the fresh origin/<base>; merging it in passes importThorWork and the review diff is against the new base', async () => {
+    it('a rebuilt workspace starts at the accepted branch and has the fresh origin/<base>; merging it in passes importEitriWork and the review diff is against the new base', async () => {
       const { dir, accepted, newBase } = await approvedThenBaseMoves(ws);
       await ws.refreshBase('t1', 'acme/app', 'main');
       await ws.removeWorkspace('t1');
@@ -168,7 +168,7 @@ describe('Workspaces', () => {
       expect(await head(dir, 'origin/main')).toBe(newBase);
       // Eitri's merge, with no network: origin/main is already there.
       await git(dir, [...ID, 'merge', '--no-edit', 'origin/main']);
-      await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+      await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
       await git(trustedOf(), ['merge-base', '--is-ancestor', newBase, 'refs/heads/heimdall/1-x']); // rejects unless it is an ancestor
       const diff = await ws.reviewDiff('t1');
@@ -180,7 +180,7 @@ describe('Workspaces', () => {
       const { dir } = await approvedThenBaseMoves(ws);
       await git(dir, [...ID, 'fetch', '-q', 'origin']);
       await git(dir, [...ID, 'merge', '--no-edit', 'origin/main']);
-      await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+      await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
       expect(await ws.reviewDiff('t1')).toContain('upstream');
     });
 
@@ -223,7 +223,7 @@ describe('Workspaces', () => {
       await writeFile(join(dir, file), body);
       await git(dir, ['add', '.']);
       await git(dir, [...ID, 'commit', '-m', 'work']);
-      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      await w.importEitriWork('t1', 'heimdall/1-x', 'main');
       return dir;
     };
 
@@ -296,17 +296,17 @@ describe('Workspaces', () => {
 
     it('with no commits beyond the base (even after an import wrote the branch at the base): moves the base to the new main, drops the branch and the workspace', async () => {
       const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
-      await ws.importThorWork('t1', 'heimdall/1-x', 'main'); // no commits: the branch ref now sits at the base
+      await ws.importEitriWork('t1', 'heimdall/1-x', 'main'); // no commits: the branch ref now sits at the base
       const oldMain = await head(bare, 'main');
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(oldMain);
-      expect(await refExists('refs/heimdall/thor')).toBe(true);
+      expect(await refExists('refs/heimdall/eitri')).toBe(true);
       await mkdir(`${dir}.partial`, { recursive: true });
       const newMain = await advanceMain('from-main');
 
       expect(await ws.rebuildIfNoAcceptedWork('t1', 'acme/app', 'heimdall/1-x', 'main')).toBe(true);
       expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(newMain);
       expect(await refExists('refs/heads/heimdall/1-x')).toBe(false);
-      expect(await refExists('refs/heimdall/thor')).toBe(false);
+      expect(await refExists('refs/heimdall/eitri')).toBe(false);
       expect(await exists(dir)).toBe(false);
       expect(await exists(`${dir}.partial`)).toBe(false);
 
@@ -356,10 +356,10 @@ describe('Workspaces', () => {
       const w = mk((cwd, args, o) => { calls.push(cwd); return git(cwd, args, o); });
       const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
       await commit(dir, 'feature');
-      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      await w.importEitriWork('t1', 'heimdall/1-x', 'main');
       const oldMain = await head(trustedOf(), 'refs/heimdall/base');
       const accepted = await head(trustedOf(), 'refs/heads/heimdall/1-x');
-      const thor = await head(trustedOf(), 'refs/heimdall/thor');
+      const eitri = await head(trustedOf(), 'refs/heimdall/eitri');
       const newMain = await advanceMain('from-main');
       expect(newMain).not.toBe(oldMain);
       calls.length = 0;
@@ -367,7 +367,7 @@ describe('Workspaces', () => {
       expect(await w.rebuildIfNoAcceptedWork('t1', 'acme/app', 'heimdall/1-x', 'main')).toBe(false);
       expect(await head(trustedOf(), 'refs/heimdall/base')).toBe(oldMain);
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(accepted);
-      expect(await head(trustedOf(), 'refs/heimdall/thor')).toBe(thor);
+      expect(await head(trustedOf(), 'refs/heimdall/eitri')).toBe(eitri);
       expect(await exists(dir)).toBe(true);
       expect(await exists(join(dir, 'feature.txt'))).toBe(true);
       expect(await head(dir)).toBe(accepted);
@@ -380,15 +380,15 @@ describe('Workspaces', () => {
     const legacyWorkspace = async () => {
       const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
       await writeFile(join(dir, '.git', 'info', 'exclude'), '');
-      await ws.importThorWork('t1', 'heimdall/1-x', 'main'); // records the accepted state to compare against
+      await ws.importEitriWork('t1', 'heimdall/1-x', 'main'); // records the accepted state to compare against
       return dir;
     };
     const expectRejected = async (path: string) => {
-      const thor = await head(trustedOf(), 'refs/heimdall/thor');
+      const eitri = await head(trustedOf(), 'refs/heimdall/eitri');
       const branch = await head(trustedOf(), 'refs/heads/heimdall/1-x');
-      await expect(ws.importThorWork('t1', 'heimdall/1-x', 'main'))
+      await expect(ws.importEitriWork('t1', 'heimdall/1-x', 'main'))
         .rejects.toThrow(new RegExp(`^Eitri's work adds sandbox placeholder files: .*${path.replace(/\./g, '\\.')}`));
-      expect(await head(trustedOf(), 'refs/heimdall/thor')).toBe(thor);
+      expect(await head(trustedOf(), 'refs/heimdall/eitri')).toBe(eitri);
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(branch);
       expect(await ws.reviewDiff('t1')).not.toContain(path);
       expect(await exists(join(home, 'import', 't1'))).toBe(false);
@@ -424,7 +424,7 @@ describe('Workspaces', () => {
       await mkdir(join(dir, 'src'));
       await writeFile(join(dir, 'src', '.bashrc'), 'not a placeholder');
       await commit(dir, 'work');
-      await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+      await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
       expect(await ws.reviewDiff('t1')).toContain('src/.bashrc');
     });
@@ -440,7 +440,7 @@ describe('Workspaces', () => {
       expect(await exists(join(dir, '.vscode', 'settings.json'))).toBe(true);
       await writeFile(join(dir, '.vscode', 'settings.json'), '{"a":1}\n');
       await commit(dir, 'work');
-      await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+      await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
     });
   });
@@ -454,10 +454,10 @@ describe('Workspaces', () => {
     };
     const expectRejected = async (w: Workspaces, message: RegExp) => {
       const branch = await head(trustedOf(), 'refs/heads/heimdall/1-x').catch(() => null);
-      const thor = await head(trustedOf(), 'refs/heimdall/thor').catch(() => null);
-      await expect(w.importThorWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(message);
+      const eitri = await head(trustedOf(), 'refs/heimdall/eitri').catch(() => null);
+      await expect(w.importEitriWork('t1', 'heimdall/1-x', 'main')).rejects.toThrow(message);
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x').catch(() => null)).toBe(branch);
-      expect(await head(trustedOf(), 'refs/heimdall/thor').catch(() => null)).toBe(thor);
+      expect(await head(trustedOf(), 'refs/heimdall/eitri').catch(() => null)).toBe(eitri);
       expect(await exists(join(home, 'import', 't1'))).toBe(false);
     };
 
@@ -470,7 +470,7 @@ describe('Workspaces', () => {
       const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 1024 * MiB, maxNewFiles: 1000 } });
       await writeFile(join(dir, 'zeros.bin'), Buffer.alloc(2 * MiB));
       await commit(dir, 'zeros');
-      await expectRejected(w, /^Thor's work adds a file larger than the 1 MB limit: zeros\.bin/);
+      await expectRejected(w, /^Eitri's work adds a file larger than the 1 MB limit: zeros\.bin/);
     });
 
     it('rejects one small file committed under many paths by the growth cap', async () => {
@@ -478,7 +478,7 @@ describe('Workspaces', () => {
       await mkdir(join(dir, 'many'));
       for (let i = 0; i < 50; i++) await writeFile(join(dir, 'many', `f${i}`), 'x'.repeat(100));
       await commit(dir, 'many');
-      await expectRejected(w, /^Thor's work grows the checkout by more than the /);
+      await expectRejected(w, /^Eitri's work grows the checkout by more than the /);
     });
 
     it('rejects too many added files', async () => {
@@ -486,14 +486,14 @@ describe('Workspaces', () => {
       await mkdir(join(dir, 'many'));
       for (let i = 0; i < 11; i++) await writeFile(join(dir, 'many', `f${i}`), `${i}`);
       await commit(dir, 'many');
-      await expectRejected(w, /^Thor's work adds more than 10 files/);
+      await expectRejected(w, /^Eitri's work adds more than 10 files/);
     });
 
     it('accepts work at exactly the file-count limit', async () => {
       const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 1024 * MiB, maxNewFiles: 2 } });
       await commit(dir, 'one');
       await commit(dir, 'two');
-      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      await w.importEitriWork('t1', 'heimdall/1-x', 'main');
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
     });
 
@@ -504,10 +504,10 @@ describe('Workspaces', () => {
           : git(cwd, args, opts);
       const { w, dir } = await setup({}, failing);
       await commit(dir, 'work');
-      await expectRejected(w, /^Thor's work is too large to check: git printed more than 64 MB/);
+      await expectRejected(w, /^Eitri's work is too large to check: git printed more than 64 MB/);
     });
 
-    it('does not count a big file the base already has and Thor left unchanged', async () => {
+    it('does not count a big file the base already has and Eitri left unchanged', async () => {
       const seed = join(root, 'seed');
       await writeFile(join(seed, 'big.bin'), Buffer.alloc(2 * MiB));
       await git(seed, ['add', '.']);
@@ -515,7 +515,7 @@ describe('Workspaces', () => {
       await git(seed, ['push', bare, 'main']);
       const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 1024 * MiB, maxNewFiles: 1000 } });
       await commit(dir, 'work');
-      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      await w.importEitriWork('t1', 'heimdall/1-x', 'main');
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
     });
 
@@ -523,7 +523,7 @@ describe('Workspaces', () => {
       const { w, dir } = await setup({ checkoutLimits: { maxFileBytes: MiB, maxGrowthBytes: 10, maxNewFiles: 1000 } });
       await git(dir, ['update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},sub`]);
       await git(dir, [...ID, 'commit', '-m', 'gitlink']);
-      await w.importThorWork('t1', 'heimdall/1-x', 'main');
+      await w.importEitriWork('t1', 'heimdall/1-x', 'main');
       expect(await head(trustedOf(), 'refs/heads/heimdall/1-x')).toBe(await head(dir));
     });
   });
@@ -531,7 +531,7 @@ describe('Workspaces', () => {
   it('a new workspace for a branch with accepted work starts from that work', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     const accepted = await head(dir);
     await rm(dir, { recursive: true, force: true });
     const again = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
@@ -555,28 +555,28 @@ describe('Workspaces', () => {
   });
 
   describe.skipIf(!jailAvailable)('with the real jailed exporter', () => {
-    it('importThorWork refuses a bundle over the size cap and leaves nothing behind (R12)', async () => {
+    it('importEitriWork refuses a bundle over the size cap and leaves nothing behind (R12)', async () => {
       const w = mk(git, { exportBundle, exportLimits: { maxBytes: 64, timeoutMs: 60_000 } });
       const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
       await commit(dir, 'work');
-      await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
+      await expect(w.importEitriWork('t1', 'heimdall/1-x', 'main'))
         .rejects.toThrow(/^Could not export Eitri's work from his workspace: the bundle is larger than the 64-byte import limit$/);
       expect(await exists(join(home, 'import', 't1'))).toBe(false);
       expect(await exists(join(trustedOf(), '.git', 'refs', 'heads', 'heimdall', '1-x'))).toBe(false);
     });
 
-    it('importThorWork times out on a workspace that hangs git (a FIFO at .git/HEAD) (m4)', async () => {
+    it('importEitriWork times out on a workspace that hangs git (a FIFO at .git/HEAD) (m4)', async () => {
       const w = mk(git, { exportBundle, exportLimits: { maxBytes: 1 << 30, timeoutMs: 500 } });
       const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
       await rm(join(dir, '.git', 'HEAD'));
       execFileSync('mkfifo', [join(dir, '.git', 'HEAD')]);
-      await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
+      await expect(w.importEitriWork('t1', 'heimdall/1-x', 'main'))
         .rejects.toThrow(/^Could not export Eitri's work from his workspace: timed out after 0\.5s$/);
       expect(await exists(join(home, 'import', 't1'))).toBe(false);
     });
   });
 
-  it('importThorWork rejects an export that is not a git bundle, e.g. a `gitdir:` file (n1)', async () => {
+  it('importEitriWork rejects an export that is not a git bundle, e.g. a `gitdir:` file (n1)', async () => {
     const foreign = join(root, 'foreign');
     await git(root, ['init', '-q', '-b', 'main', foreign]);
     await commit(foreign, 'secret');
@@ -586,7 +586,7 @@ describe('Workspaces', () => {
     const w = mk(git, { exportBundle: forger });
     const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
-    await expect(w.importThorWork('t1', 'heimdall/1-x', 'main'))
+    await expect(w.importEitriWork('t1', 'heimdall/1-x', 'main'))
       .rejects.toThrow(/^Could not export Eitri's work from his workspace: the export is not a git bundle$/);
     await expect(git(trustedOf(), ['cat-file', '-e', secret])).rejects.toThrow();
     expect(await exists(join(home, 'import', 't1'))).toBe(false);
@@ -613,7 +613,7 @@ describe('Workspaces', () => {
     const w = mk(spy);
     const dir = await w.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
-    await w.importThorWork('t1', 'heimdall/1-x', 'main');
+    await w.importEitriWork('t1', 'heimdall/1-x', 'main');
     await w.push('t1', 'heimdall/1-x');
     const push = calls.find((c) => c.args[0] === 'push')!;
     expect(push.cwd).toBe(trustedOf());
@@ -628,7 +628,7 @@ describe('Workspaces', () => {
   it('pushed branch appears in bare repo at Eitri\'s commit', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     await ws.push('t1', 'heimdall/1-x');
     expect(await head(bare, 'heimdall/1-x')).toBe(await head(dir));
   });
@@ -643,25 +643,55 @@ describe('Workspaces', () => {
     await expect(git(dir, ['config', '--get', 'http.https://github.com/.extraheader'])).rejects.toThrow();
   });
 
-  it('reviewedSha is the full SHA of refs/heimdall/thor in the trusted clone, and follows it', async () => {
+  it('reviewedSha is the full SHA of refs/heimdall/eitri in the trusted clone, and follows it', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'one');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     const first = await ws.reviewedSha('t1');
     expect(first).toMatch(/^[0-9a-f]{40}$/);
     expect(first).toBe(await head(dir));
-    expect(first).toBe(await head(trustedOf(), 'refs/heimdall/thor'));
+    expect(first).toBe(await head(trustedOf(), 'refs/heimdall/eitri'));
     await commit(dir, 'two');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     const second = await ws.reviewedSha('t1');
     expect(second).toBe(await head(dir));
     expect(second).not.toBe(first);
   });
 
+  it('a trusted clone that has only the old refs/heimdall/thor gets the work moved to refs/heimdall/eitri before it is used', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await commit(dir, 'work');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
+    const sha = await head(trustedOf(), 'refs/heimdall/eitri');
+    // What a clone made before the rename looks like: the accepted HEAD only under the old name.
+    await git(trustedOf(), ['update-ref', 'refs/heimdall/thor', sha]);
+    await git(trustedOf(), ['update-ref', '-d', 'refs/heimdall/eitri']);
+    const has = (ref: string) => git(trustedOf(), ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
+
+    expect(await ws.hasNewCommits('t1')).toBe(true);
+    expect(await head(trustedOf(), 'refs/heimdall/eitri')).toBe(sha);
+    expect(await has('refs/heimdall/thor')).toBe(false);
+    expect(await ws.reviewedSha('t1')).toBe(sha);
+  });
+
+  it('a trusted clone with both refs keeps the new one and leaves the old alone', async () => {
+    const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
+    await commit(dir, 'one');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
+    const first = await head(trustedOf(), 'refs/heimdall/eitri');
+    await git(trustedOf(), ['update-ref', 'refs/heimdall/thor', first]);
+    await commit(dir, 'two');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
+    const second = await head(trustedOf(), 'refs/heimdall/eitri');
+
+    expect(await ws.reviewedSha('t1')).toBe(second);
+    expect(await head(trustedOf(), 'refs/heimdall/thor')).toBe(first);
+  });
+
   it('reviewWorktree checks out the imported work from the trusted clone, unique per run', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     const a = await ws.reviewWorktree('t1');
     const b = await ws.reviewWorktree('t1');
     expect(a.path.startsWith(join(home, 'reviews', 't1'))).toBe(true);
@@ -682,7 +712,7 @@ describe('Workspaces', () => {
   it('removeReviewWorktree removes a worktree whose .git pointer was tampered with', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
     await commit(dir, 'work');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     const rv = await ws.reviewWorktree('t1');
     await writeFile(join(rv.path, '.git'), `gitdir: ${join(dir, '.git')}\n`);
     await ws.removeReviewWorktree('t1', rv.path);
@@ -711,7 +741,7 @@ describe('Workspaces', () => {
 
   it('tmpDir creates a per-task dir and remove deletes the workspace, trusted clone and reviews', async () => {
     const dir = await ws.taskWorkspace('t1', 'acme/app', 'heimdall/1-x', 'main');
-    await ws.importThorWork('t1', 'heimdall/1-x', 'main');
+    await ws.importEitriWork('t1', 'heimdall/1-x', 'main');
     await ws.reviewWorktree('t1');
     expect(await exists(ws.tmpDir('t1'))).toBe(true);
     await ws.remove('t1');

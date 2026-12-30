@@ -4,7 +4,7 @@ import type { Options, SDKMessage, SDKRateLimitInfo } from '@anthropic-ai/claude
 import type { StreamEvent } from '../tasks/taskStore.ts';
 import type { TokenUsage } from '../budget/pricing.ts';
 
-export type RunSpec = { taskId: string; agent: 'saga' | 'thor' | 'forseti'; prompt: string; options: Options };
+export type RunSpec = { taskId: string; agent: 'mimir' | 'eitri' | 'forseti'; prompt: string; options: Options };
 export type RunOutcome =
   | { status: 'success'; sessionId: string; totalCostUsd: number; structured: unknown }
   // The subscription's usage window rejected the run. resetsAt is epoch seconds, when the SDK gives it.

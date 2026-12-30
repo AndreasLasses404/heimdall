@@ -9,7 +9,7 @@ export const DECISION_HEADINGS: Record<NonNullable<Task['decisionReason']>, stri
   error: 'The run failed',
   interrupted: 'The run was interrupted (Heimdall restarted)',
   tests_failed: "Eitri's tests still fail after 2 automatic retries",
-  thor_blocked: "Eitri can't build the task as specified, even after 2 revisions",
+  eitri_blocked: "Eitri can't build the task as specified, even after 2 revisions",
 };
 
 /** The sentence for a known decision reason; undefined for a missing or unknown one. */
@@ -21,8 +21,8 @@ export function decisionSentence(reason: string | undefined): string | undefined
 export function needsYouReason(task: TaskWithSpend): string {
   switch (task.state) {
     case 'refinement_review': {
-      const saga = [...task.conversation].reverse().find((e) => e.role === 'saga');
-      const reply = saga?.role === 'saga' ? saga.reply : undefined;
+      const mimir = [...task.conversation].reverse().find((e) => e.role === 'mimir');
+      const reply = mimir?.role === 'mimir' ? mimir.reply : undefined;
       const questions = reply?.questions?.length ?? 0;
       if (questions > 0) return `Mímir has ${questions} open ${questions === 1 ? 'question' : 'questions'}`;
       return reply?.refinedTask ? 'Ready to hand to Eitri' : 'Mímir advises against this task';

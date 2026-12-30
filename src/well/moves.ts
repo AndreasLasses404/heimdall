@@ -9,24 +9,24 @@ export type Dragged =
 
 /** An owner action a drop starts. Each one maps to an existing API call. */
 export type Move =
-  | { action: 'send_to_saga'; cardId: string }
+  | { action: 'send_to_mimir'; cardId: string }
   | { action: 'handoff'; taskId: string }
-  | { action: 'decision'; taskId: string; choice: 'saga' | 'thor' };
+  | { action: 'decision'; taskId: string; choice: 'mimir' | 'eitri' };
 
 /** The board's columns, left to right. */
-export const BOARD_ORDER: readonly Column[] = ['backlog', 'saga', 'queued', 'thor', 'forseti', 'awaiting_merge', 'done'];
+export const BOARD_ORDER: readonly Column[] = ['backlog', 'mimir', 'queued', 'eitri', 'forseti', 'awaiting_merge', 'done'];
 
-const TO_THOR: ReadonlySet<Column> = new Set(['queued', 'thor']);
+const TO_EITRI: ReadonlySet<Column> = new Set(['queued', 'eitri']);
 
 /** The move a drop of `d` on `target` starts, or undefined when that column does not take it. */
 export function moveFor(d: Dragged, target: Column): Move | undefined {
-  if (d.kind === 'card') return target === 'saga' ? { action: 'send_to_saga', cardId: d.id } : undefined;
+  if (d.kind === 'card') return target === 'mimir' ? { action: 'send_to_mimir', cardId: d.id } : undefined;
   if (d.state === 'refinement_review') {
-    return d.hasRefined && TO_THOR.has(target) ? { action: 'handoff', taskId: d.id } : undefined;
+    return d.hasRefined && TO_EITRI.has(target) ? { action: 'handoff', taskId: d.id } : undefined;
   }
   if (d.state === 'awaiting_decision') {
-    if (target === 'saga') return { action: 'decision', taskId: d.id, choice: 'saga' };
-    if (d.hasRefined && TO_THOR.has(target)) return { action: 'decision', taskId: d.id, choice: 'thor' };
+    if (target === 'mimir') return { action: 'decision', taskId: d.id, choice: 'mimir' };
+    if (d.hasRefined && TO_EITRI.has(target)) return { action: 'decision', taskId: d.id, choice: 'eitri' };
   }
   return undefined;
 }
@@ -42,11 +42,11 @@ export function nextTarget(d: Dragged, direction: -1 | 1): Column | undefined {
 
 /** The confirmation shown before a move: every move starts or queues an agent run. */
 export function moveConfirm(m: Move, title: string): string {
-  const saga = 'This starts a Mímir run on your Pro usage.';
-  const thor = 'This queues an Eitri run on your Pro usage.';
+  const mimir = 'This starts a Mímir run on your Pro usage.';
+  const eitri = 'This queues an Eitri run on your Pro usage.';
   switch (m.action) {
-    case 'send_to_saga': return `Send “${title}” to Mímir? ${saga}`;
-    case 'handoff': return `Hand “${title}” to Eitri? ${thor}`;
-    case 'decision': return m.choice === 'saga' ? `Send “${title}” back to Mímir? ${saga}` : `Send “${title}” to Eitri? ${thor}`;
+    case 'send_to_mimir': return `Send “${title}” to Mímir? ${mimir}`;
+    case 'handoff': return `Hand “${title}” to Eitri? ${eitri}`;
+    case 'decision': return m.choice === 'mimir' ? `Send “${title}” back to Mímir? ${mimir}` : `Send “${title}” to Eitri? ${eitri}`;
   }
 }

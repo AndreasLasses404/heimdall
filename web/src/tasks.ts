@@ -32,7 +32,7 @@ export function pausedSentence(resumeAt: string | undefined): string {
 }
 
 /** The agent at work in each running state. */
-export const RUNNING_AGENT: Readonly<Record<string, AgentName>> = { refining: 'saga', building: 'thor', reviewing: 'forseti' };
+export const RUNNING_AGENT: Readonly<Record<string, AgentName>> = { refining: 'mimir', building: 'eitri', reviewing: 'forseti' };
 
 /** The happy path of a task, in order: the steps of the mini lifecycle track on Home. */
 export const LIFECYCLE_STEPS = ['refining', 'refinement_review', 'queued', 'building', 'reviewing', 'approved', 'merged'] as const;

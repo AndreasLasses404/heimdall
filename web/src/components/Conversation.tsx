@@ -1,5 +1,5 @@
-import type { AgentReport, ConversationEntry, RefinedTask, SagaReply } from '../../../src/tasks/types.ts';
-import { sagaSummary } from '../../../src/tasks/sagaSummary.ts';
+import type { AgentReport, ConversationEntry, RefinedTask, MimirReply } from '../../../src/tasks/types.ts';
+import { mimirSummary } from '../../../src/tasks/mimirSummary.ts';
 import { AGENT_DISPLAY_NAMES, RECOMMENDATION_LABELS } from '../../../src/tasks/agentReport.ts';
 import { relativeTime } from '../tasks.ts';
 import { SeverityBadge } from './ui.tsx';
@@ -19,45 +19,45 @@ function RefinedTaskDetails({ task }: { task: RefinedTask }) {
         {task.outOfScope.length > 0 && (
           <><dt>Out of scope</dt><dd><ul>{task.outOfScope.map((c, j) => <li key={j}>{c}</li>)}</ul></dd></>
         )}
-        {task.notesForThor && <><dt>Notes for Eitri</dt><dd>{task.notesForThor}</dd></>}
+        {task.notesForEitri && <><dt>Notes for Eitri</dt><dd>{task.notesForEitri}</dd></>}
       </dl>
     </details>
   );
 }
 
-function SagaMessage({ reply, ts, last, answered, awaitingOwner }: {
-  reply: SagaReply; ts: string; last: boolean; answered: boolean; awaitingOwner: boolean;
+function MimirMessage({ reply, ts, last, answered, awaitingOwner }: {
+  reply: MimirReply; ts: string; last: boolean; answered: boolean; awaitingOwner: boolean;
 }) {
-  const summary = sagaSummary(reply);
+  const summary = mimirSummary(reply);
   const findings = reply.findings.trim();
   const questions = reply.questions;
   const open = awaitingOwner && last;
   const needsAnswer = open && questions.length > 0;
   const ready = open && questions.length === 0 && !!reply.refinedTask;
   return (
-    <div className="bubble-row saga">
+    <div className="bubble-row mimir">
       <div className="msg-meta">{meta('Mímir', ts)}</div>
-      <div className="msg saga" data-testid="saga-msg">
+      <div className="msg mimir" data-testid="mimir-msg">
         {needsAnswer && (
-          <div className="saga-callout" data-testid="saga-questions">
+          <div className="mimir-callout" data-testid="mimir-questions">
             <strong>{reply.refinedTask ? "Open questions: answer them, or Hand to Eitri to accept Mímir's defaults" : 'Needs your answer'}</strong>
             <ol>{questions.map((q, j) => <li key={j}>{q}</li>)}</ol>
           </div>
         )}
         {ready && (
-          <div className="saga-ready" data-testid="saga-ready">
+          <div className="mimir-ready" data-testid="mimir-ready">
             <strong>Ready to hand to Eitri</strong>
           </div>
         )}
-        <p className="saga-summary">{summary}</p>
+        <p className="mimir-summary">{summary}</p>
         {findings !== summary && (
-          <details className="saga-findings">
+          <details className="mimir-findings">
             <summary>Full findings</summary>
             <pre>{reply.findings}</pre>
           </details>
         )}
         {questions.length > 0 && !needsAnswer && (
-          <div className="saga-questions-done">
+          <div className="mimir-questions-done">
             <strong>{answered ? 'Questions (answered)' : 'Questions'}</strong>
             <ol>{questions.map((q, j) => <li key={j}>{q}</li>)}</ol>
           </div>
@@ -75,7 +75,7 @@ function ReportMessage({ report, ts }: { report: AgentReport; ts: string }) {
     <div className="bubble-row report">
       <div className="msg-meta">{meta(AGENT_DISPLAY_NAMES[report.from], ts)}</div>
       <div className="msg report" data-testid="report-msg">
-        <p className="saga-summary">{report.happened}</p>
+        <p className="mimir-summary">{report.happened}</p>
         <p className="report-recommends" data-testid="report-recommendation">
           Recommends: {RECOMMENDATION_LABELS[report.recommendation]}
           {report.recommendationReason && <span className="muted"> - {report.recommendationReason}</span>}
@@ -110,7 +110,7 @@ function ReportMessage({ report, ts }: { report: AgentReport; ts: string }) {
 
 export function Conversation({ entries, awaitingOwner }: { entries: ConversationEntry[]; awaitingOwner: boolean }) {
   // Only Mímir's newest reply can be open: reports sitting after it do not move that.
-  const lastSaga = entries.findLastIndex((x) => x.role === 'saga');
+  const lastMimir = entries.findLastIndex((x) => x.role === 'mimir');
   return (
     <div className="conversation">
       {/* Newest first: last/answered use the time-order index, only the rendering is reversed. */}
@@ -123,11 +123,11 @@ export function Conversation({ entries, awaitingOwner }: { entries: Conversation
         ) : e.role === 'report' ? (
           <ReportMessage key={i} report={e.report} ts={e.ts} />
         ) : (
-          <SagaMessage
+          <MimirMessage
             key={i}
             reply={e.reply}
             ts={e.ts}
-            last={i === lastSaga}
+            last={i === lastMimir}
             answered={entries.slice(i + 1).some((x) => x.role === 'owner')}
             awaitingOwner={awaitingOwner}
           />

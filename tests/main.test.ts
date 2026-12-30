@@ -19,8 +19,8 @@ vi.mock('../src/workspace/git.ts', async (orig) => {
 const config = (dir: string): HeimdallConfig => ({
   home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription',
   agents: {
-    saga: { model: 'm', effort: 'high', maxTurns: 30 },
-    thor: { model: 'm', effort: 'high', maxTurns: 200 },
+    mimir: { model: 'm', effort: 'high', maxTurns: 30 },
+    eitri: { model: 'm', effort: 'high', maxTurns: 200 },
     forseti: { model: 'm', effort: 'high', maxTurns: 60 },
   },
   network: { defaultAllowedDomains: [], perRepo: {} },
@@ -133,8 +133,8 @@ describe('start', { timeout: 20_000 }, () => {
     const cfg: HeimdallConfig = {
       home: dir, port: 0, githubToken: 'ghp_x', auth: 'subscription',
       agents: {
-        saga: { model: 'm', effort: 'high', maxTurns: 30 },
-        thor: { model: 'm', effort: 'high', maxTurns: 200 },
+        mimir: { model: 'm', effort: 'high', maxTurns: 30 },
+        eitri: { model: 'm', effort: 'high', maxTurns: 200 },
         forseti: { model: 'm', effort: 'high', maxTurns: 60 },
       },
       network: { defaultAllowedDomains: [], perRepo: {} },

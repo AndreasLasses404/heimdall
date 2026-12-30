@@ -1,9 +1,10 @@
 import { decodeCursor, pageOf } from '../db/cursor.ts';
 import type { DatabaseSync } from 'node:sqlite';
+import { currentTask, currentTransition } from './legacyNames.ts';
 import type { Task, TaskEvent, TaskState, TransitionWithPayload } from './types.ts';
 
 export type StreamEvent = {
-  taskId: string; runId: string; agent: 'saga' | 'thor' | 'forseti' | 'heimdall'; seq: number; ts: string;
+  taskId: string; runId: string; agent: 'mimir' | 'eitri' | 'forseti' | 'heimdall'; seq: number; ts: string;
   kind: 'text' | 'text_delta' | 'thinking' | 'tool_use' | 'tool_result' | 'subagent' | 'blocked' | 'result' | 'error' | 'state' | 'rate_limit';
   payload: unknown;
 };
@@ -13,9 +14,9 @@ type StreamRow = {
   kind: StreamEvent['kind']; payload: string;
 };
 
-/** Tasks stored before `conversation` existed read back with an empty one. */
+/** Tasks stored before `conversation` existed read back with an empty one; old agent names are mapped (see legacyNames). */
 function parseTask(json: string): Task {
-  const t = JSON.parse(json) as Task;
+  const t = currentTask(JSON.parse(json));
   return { ...t, conversation: t.conversation ?? [] };
 }
 
@@ -135,10 +136,10 @@ export class TaskStore {
     ).all(taskId) as Array<{ ts: string; event: string; from_state: string | null; to_state: string; payload: string | null }>;
     return rows.map((r) => {
       const payload = parsePayload(r.payload);
-      return {
+      return currentTransition({
         ts: r.ts, event: r.event, fromState: r.from_state, toState: r.to_state,
         ...(payload === undefined ? {} : { payload }),
-      };
+      });
     });
   }
 

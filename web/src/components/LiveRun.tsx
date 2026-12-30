@@ -9,7 +9,7 @@ import { API_EQUIVALENT_HINT, money } from './CostBadge.tsx';
 import { RepoTag } from './ui.tsx';
 
 /** A task being worked on by one agent: link, state, and that agent's live output. */
-export function LiveRun({ task, agent, apiEquivalent = false }: { task: TaskWithSpend; agent: 'thor' | 'forseti'; apiEquivalent?: boolean }) {
+export function LiveRun({ task, agent, apiEquivalent = false }: { task: TaskWithSpend; agent: 'eitri' | 'forseti'; apiEquivalent?: boolean }) {
   const [events, setEvents] = useState<StreamEvent[]>([]);
   const [failed, setFailed] = useState(false);
   const id = task.id;

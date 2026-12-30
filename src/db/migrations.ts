@@ -94,4 +94,11 @@ export const migrations: string[] = [
     synced_at TEXT NOT NULL
   );
   `,
+  `
+  -- Saga and Thor are now Mímir and Eitri: the agent names stored with stream events and costs.
+  UPDATE stream_events SET agent = 'mimir' WHERE agent = 'saga';
+  UPDATE stream_events SET agent = 'eitri' WHERE agent = 'thor';
+  UPDATE costs SET agent = 'mimir' WHERE agent = 'saga';
+  UPDATE costs SET agent = 'eitri' WHERE agent = 'thor';
+  `,
 ];

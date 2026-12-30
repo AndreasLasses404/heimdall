@@ -15,7 +15,7 @@ import { MergeButton } from '../components/MergeButton.tsx';
 import { Yggdrasil } from '../components/Yggdrasil.tsx';
 
 const RUNNING = ['refining', 'building', 'reviewing'];
-const AGENT_NAME = { saga: 'Mímir', thor: 'Eitri', forseti: 'Forseti' } as const;
+const AGENT_NAME = { mimir: 'Mímir', eitri: 'Eitri', forseti: 'Forseti' } as const;
 
 /** The state as an outlined badge in its agent or state colour; gold and filled, with 'needs you', when the owner has to act. */
 function TaskStateBadge({ state }: { state: string }) {
@@ -60,8 +60,8 @@ export function TaskView({ id }: { id: string }) {
   const gh = `https://github.com/${task.repo}`;
   const stoppable = RUNNING.includes(task.state) || task.state === 'queued';
   const apiEquivalent = task.auth === 'subscription';
-  const lastSaga = task.conversation.findLast((e) => e.role === 'saga');
-  const acceptsDefaults = !!task.refined && lastSaga?.role === 'saga' && lastSaga.reply.questions.length > 0;
+  const lastMimir = task.conversation.findLast((e) => e.role === 'mimir');
+  const acceptsDefaults = !!task.refined && lastMimir?.role === 'mimir' && lastMimir.reply.questions.length > 0;
   const approved = task.state === 'approved';
   // The newest report is the one that put the task here; a report for another reason is from an earlier decision.
   const lastReport = task.conversation.findLast((e) => e.role === 'report');
@@ -100,7 +100,7 @@ export function TaskView({ id }: { id: string }) {
             reason={task.decisionReason}
             detail={task.decisionDetail}
             report={decisionReport}
-            canThor={!!task.refined}
+            canEitri={!!task.refined}
             verdict={task.decisionReason === 'fix_cap_reached' || task.decisionReason === 're_refine' ? task.lastVerdict : undefined}
             onDecide={(choice, notes, findings) => act(api.decide(id, choice, notes, findings))}
           />
@@ -128,20 +128,20 @@ export function TaskView({ id }: { id: string }) {
           </section>
         )}
 
-        <StonePanel className="saga-panel">
-          <PanelHeading rune="ᚨ" runeClassName="tone-saga">Conversation</PanelHeading>
+        <StonePanel className="mimir-panel">
+          <PanelHeading rune="ᚨ" runeClassName="tone-mimir">Conversation</PanelHeading>
           {task.state === 'refinement_review' && (
             <div className="reply-box">
               <label className="field-label" htmlFor={replyId}>Your reply to Mímir</label>
               <textarea id={replyId} rows={3} value={reply}
                 placeholder="What should Mímir change, or your answers to its questions" onChange={(e) => setReply(e.target.value)} />
               <div className="action-row">
-                <button className="btn-saga" disabled={!reply.trim()} onClick={() => {
+                <button className="btn-mimir" disabled={!reply.trim()} onClick={() => {
                   const text = reply.trim();
                   setReply('');
                   act(api.message(id, text));
                 }}>Ask Mímir to revise</button>
-                <button className="btn-thor-solid" disabled={!task.refined}
+                <button className="btn-eitri-solid" disabled={!task.refined}
                   title={!task.refined ? 'Mímir has proposed no refined task: ask it to revise, or discard'
                     : acceptsDefaults ? "Mímir's proposed answers to his open questions become the choices Eitri builds with. Reply to Mímir instead to change any of them."
                     : undefined}

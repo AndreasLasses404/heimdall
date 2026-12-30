@@ -7,9 +7,9 @@ import type { CiCheck, CiReport, Task, Verdict } from '../tasks/types.ts';
 import { buildGuardrailHooks, type GuardrailOptions } from '../guardrails/hooks.ts';
 import { agentEnv, buildSandbox } from '../guardrails/sandbox.ts';
 import type { RunSpec } from './runner.ts';
-import { sagaReplySchema, thorReportSchema, verdictSchema } from './schemas.ts';
+import { mimirReplySchema, eitriReportSchema, verdictSchema } from './schemas.ts';
 
-export { sagaReplySchema, thorReportSchema, verdictSchema };
+export { mimirReplySchema, eitriReportSchema, verdictSchema };
 export { renderInFlight } from './inFlight.ts';
 
 export type BuildCtx = {
@@ -25,9 +25,9 @@ export type BuildCtx = {
 
 const loadPrompt = (name: string): string => readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), 'utf8');
 
-const SAGA_PROMPT = loadPrompt('saga');
-const THOR_PROMPT = loadPrompt('thor');
-const THOR_HELPER_PROMPT = loadPrompt('thor-helper');
+const MIMIR_PROMPT = loadPrompt('mimir');
+const EITRI_PROMPT = loadPrompt('eitri');
+const EITRI_HELPER_PROMPT = loadPrompt('eitri-helper');
 const FORSETI_PROMPT = loadPrompt('forseti');
 const FORSETI_PR_PROMPT = loadPrompt('forseti-pr');
 
@@ -87,9 +87,9 @@ function buildRun(ctx: Omit<BuildCtx, 'task'> & { task: RunTarget }, shape: Agen
 }
 
 // cwd = the read-only mirror of the repo.
-export function buildSagaRun(ctx: BuildCtx & { issueContext?: string; openIssueTitles: string[] }): RunSpec {
+export function buildMimirRun(ctx: BuildCtx & { issueContext?: string; openIssueTitles: string[] }): RunSpec {
   let prompt = ctx.prompt;
-  if (!ctx.task.sessions.saga) {
+  if (!ctx.task.sessions.mimir) {
     const parts: string[] = [];
     if (ctx.issueContext) parts.push(`## Issue\n\n${ctx.issueContext}`);
     if (ctx.openIssueTitles.length > 0) {
@@ -100,20 +100,20 @@ export function buildSagaRun(ctx: BuildCtx & { issueContext?: string; openIssueT
     prompt = parts.join('\n\n');
   }
   return buildRun(ctx, {
-    agent: 'saga', systemPrompt: SAGA_PROMPT, schema: sagaReplySchema,
+    agent: 'mimir', systemPrompt: MIMIR_PROMPT, schema: mimirReplySchema,
     allowedTools: ['Read', 'Glob', 'Grep'], readOnly: true, bashWritable: false, maxSubagents: 0,
   }, prompt);
 }
 
 // cwd = Eitri's task workspace.
-export function buildThorRun(ctx: BuildCtx): RunSpec {
+export function buildEitriRun(ctx: BuildCtx): RunSpec {
   return buildRun(ctx, {
-    agent: 'thor', systemPrompt: THOR_PROMPT, schema: thorReportSchema,
+    agent: 'eitri', systemPrompt: EITRI_PROMPT, schema: eitriReportSchema,
     allowedTools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Agent'], readOnly: false, bashWritable: true, maxSubagents: 3,
     agents: {
-      'thor-helper': {
+      'eitri-helper': {
         description: "Eitri's helper. Takes one self-contained slice of the implementation inside Eitri's workspace and reports back.",
-        prompt: THOR_HELPER_PROMPT,
+        prompt: EITRI_HELPER_PROMPT,
         tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash'],
       },
     },
@@ -142,7 +142,7 @@ function lastFixRoundSection(earlier: Verdict[]): string {
     earlier.length > 0
       ? `Your findings from the earlier rounds (you do not remember them: check whether each is now fixed):\n\n${earlier.map((v, i) => renderEarlierVerdict(v, i + 1)).join('\n\n')}`
       : 'No earlier findings were recorded.',
-    'If you return `fix`, also fill `escalation`: `fixable` (can Eitri still fix these findings in another round, or is the problem deeper?), `recommendation` (`thor` to send it back to Eitri, `saga` to send it back to Mímir to revise the task, or `discard`) and `explanation` (why, in a few sentences for the owner). Leave `escalation` out for any other verdict.',
+    'If you return `fix`, also fill `escalation`: `fixable` (can Eitri still fix these findings in another round, or is the problem deeper?), `recommendation` (`eitri` to send it back to Eitri, `mimir` to send it back to Mímir to revise the task, or `discard`) and `explanation` (why, in a few sentences for the owner). Leave `escalation` out for any other verdict.',
   ].join('\n\n');
 }
 

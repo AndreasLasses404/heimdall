@@ -171,7 +171,7 @@ describe('Home', () => {
     });
 
     it('lists each task as a link with repo, state, a needs you badge and the reason, and glows', async () => {
-      const reply = (questions: string[], refinedTask?: object) => ({ role: 'saga' as const, ts: 't', reply: { findings: '', questions, ...(refinedTask ? { refinedTask } : {}) } });
+      const reply = (questions: string[], refinedTask?: object) => ({ role: 'mimir' as const, ts: 't', reply: { findings: '', questions, ...(refinedTask ? { refinedTask } : {}) } });
       tasksOf([
         mkTask('r', { state: 'refinement_review', repo: 'o/refine', issueNumber: 1, conversation: [reply(['one?', 'two?']) as never] }),
         mkTask('d', { state: 'awaiting_decision', repo: 'o/decide', issueNumber: 2, decisionReason: 'fix_cap_reached' }),
@@ -201,8 +201,8 @@ describe('Home', () => {
 
   describe('Running', () => {
     const running = [
-      mkTask('s', { state: 'refining', repo: 'o/saga', issueNumber: 1, spend: 0.31 }),
-      mkTask('t', { state: 'building', repo: 'o/thor', issueNumber: 2, spend: 1.84 }),
+      mkTask('s', { state: 'refining', repo: 'o/mimir', issueNumber: 1, spend: 0.31 }),
+      mkTask('t', { state: 'building', repo: 'o/eitri', issueNumber: 2, spend: 1.84 }),
       mkTask('f', { state: 'reviewing', repo: 'o/forseti', issueNumber: 3, spend: 2.4 }),
     ];
 
@@ -220,10 +220,10 @@ describe('Home', () => {
       await screen.findAllByText('≈$1.84');
       const run = within(panel('Running'));
       const item = (label: string) => run.getByText(label).closest('a')!;
-      expect(item('o/thor#2').getAttribute('href')).toBe('#/task/t');
-      expect(within(item('o/thor#2')).getByText('building')).toBeTruthy();
-      expect(within(item('o/saga#1')).getByText('≈$0.31')).toBeTruthy();
-      for (const [label, state, done, current] of [['o/saga#1', 'refining', 0, 0], ['o/thor#2', 'building', 3, 3], ['o/forseti#3', 'reviewing', 4, 4]] as const) {
+      expect(item('o/eitri#2').getAttribute('href')).toBe('#/task/t');
+      expect(within(item('o/eitri#2')).getByText('building')).toBeTruthy();
+      expect(within(item('o/mimir#1')).getByText('≈$0.31')).toBeTruthy();
+      for (const [label, state, done, current] of [['o/mimir#1', 'refining', 0, 0], ['o/eitri#2', 'building', 3, 3], ['o/forseti#3', 'reviewing', 4, 4]] as const) {
         const track = within(item(label)).getByRole('img', { name: `Lifecycle position: ${state}` });
         const steps = [...track.children];
         expect(steps).toHaveLength(7);
@@ -231,17 +231,17 @@ describe('Home', () => {
         expect(steps[current]!.classList.contains('current')).toBe(true);
         expect(steps.slice(current + 1).every((s) => s.classList.contains('todo'))).toBe(true);
       }
-      expect(item('o/saga#1').textContent).toContain('Mímir ›');
-      expect(item('o/thor#2').textContent).toContain('Eitri ›');
+      expect(item('o/mimir#1').textContent).toContain('Mímir ›');
+      expect(item('o/eitri#2').textContent).toContain('Eitri ›');
       expect(item('o/forseti#3').textContent).toContain('Forseti ›');
-      expect(item('o/thor#2').querySelector('.cursor')!.getAttribute('aria-hidden')).toBe('true');
+      expect(item('o/eitri#2').querySelector('.cursor')!.getAttribute('aria-hidden')).toBe('true');
     });
 
     it('shows the latest line of text from the event stream', async () => {
       tasksOf(running);
       api.spend.mockResolvedValue(spend());
       render(<Home />);
-      await screen.findAllByText('o/thor#2');
+      await screen.findAllByText('o/eitri#2');
       act(() => stream.handler!({ taskId: 't', kind: 'text_delta', payload: { text: 'first\nBash(npm test) 14 passed' } } as unknown as StreamEvent));
       const line = within(panel('Running').querySelector<HTMLElement>('a[href="#/task/t"]')!).getByText(/Bash\(npm test\) 14 passed/);
       expect(line.closest('.last-line')!.textContent).toContain('Eitri ›');

@@ -1,5 +1,5 @@
-// JSON Schemas for the agents' structured output. They mirror SagaReply,
-// ThorReport and Verdict in src/tasks/types.ts; keep them in sync.
+// JSON Schemas for the agents' structured output. They mirror MimirReply,
+// EitriReport and Verdict in src/tasks/types.ts; keep them in sync.
 
 const str = { type: 'string' } as const;
 const strList = { type: 'array', items: str } as const;
@@ -12,13 +12,13 @@ const refinedTaskSchema = {
     context: str,
     acceptanceCriteria: strList,
     outOfScope: strList,
-    notesForThor: str,
+    notesForEitri: str,
   },
-  required: ['title', 'goal', 'context', 'acceptanceCriteria', 'outOfScope', 'notesForThor'],
+  required: ['title', 'goal', 'context', 'acceptanceCriteria', 'outOfScope', 'notesForEitri'],
   additionalProperties: false,
 } as const;
 
-export const sagaReplySchema: Record<string, unknown> = {
+export const mimirReplySchema: Record<string, unknown> = {
   type: 'object',
   properties: {
     findings: str,
@@ -31,7 +31,7 @@ export const sagaReplySchema: Record<string, unknown> = {
   additionalProperties: false,
 } as const;
 
-export const thorReportSchema: Record<string, unknown> = {
+export const eitriReportSchema: Record<string, unknown> = {
   type: 'object',
   properties: {
     summary: str,
@@ -75,7 +75,7 @@ export const verdictSchema: Record<string, unknown> = {
       type: 'object',
       properties: {
         fixable: { type: 'boolean' },
-        recommendation: { type: 'string', enum: ['thor', 'saga', 'discard'] },
+        recommendation: { type: 'string', enum: ['eitri', 'mimir', 'discard'] },
         explanation: str,
       },
       required: ['fixable', 'recommendation', 'explanation'],

@@ -19,7 +19,7 @@ describe('parseTodo', () => {
 
     const firstLimit = items.find((i) => i.notes.startsWith('From: Known limitations'))!;
     expect(firstLimit.title).toBe("The denylist's `dynamic-command` rule blocks a plain heredoc write such as `cat > src/x.js <<'EOF' … EOF` (seen in the smoke test)");
-    expect(firstLimit.notes).toBe('From: Known limitations (accepted for v1, revisit)\n\nThor falls back to the Write tool, so it costs a turn, not the task.');
+    expect(firstLimit.notes).toBe('From: Known limitations (accepted for v1, revisit)\n\nEitri falls back to the Write tool, so it costs a turn, not the task.');
 
     const dial = items.find((i) => i.title === 'Dial down automation (decide what first)')!;
     expect(dial.notes).toContain('\n\nEach could be a per-repo or global setting');

@@ -9,16 +9,16 @@ import { CI_LOG_MAX_BYTES, CI_LOG_MAX_JOBS, CI_LOG_MAX_TOTAL_BYTES, isActionsJob
 import { branchName } from '../workspace/workspaces.ts';
 import type { Workspaces } from '../workspace/workspaces.ts';
 import type { AgentRunner, EmitFn, RunOutcome, RunSpec } from '../agents/runner.ts';
-import { buildForsetiRun, buildSagaRun, buildThorRun } from '../agents/definitions.ts';
+import { buildForsetiRun, buildMimirRun, buildEitriRun } from '../agents/definitions.ts';
 import type { BuildCtx } from '../agents/definitions.ts';
 import { renderInFlight } from '../agents/inFlight.ts';
 import { collectInFlight } from './inFlight.ts';
 import { preflight } from '../guardrails/sandbox.ts';
 import { estimateUsd } from '../budget/pricing.ts';
 import type { EventBus } from '../events/bus.ts';
-import { holdsThor, newTask, renderFindings, renderRefinedTask, transition } from '../tasks/stateMachine.ts';
+import { holdsEitri, newTask, renderFindings, renderRefinedTask, transition } from '../tasks/stateMachine.ts';
 import { MergeRefused } from '../tasks/types.ts';
-import type { CiJobLog, CiReport, CiStatus, CiSummary, Effect, FailingCheck, FixContext, MergeMethod, SagaReply, Task, TaskEvent, TaskState, ThorReport, Verdict } from '../tasks/types.ts';
+import type { CiJobLog, CiReport, CiStatus, CiSummary, Effect, FailingCheck, FixContext, MergeMethod, MimirReply, Task, TaskEvent, TaskState, EitriReport, Verdict } from '../tasks/types.ts';
 import { MERGE_METHODS } from '../github/githubClient.ts';
 import { DEFAULT_CI_WAIT_MINUTES } from '../config/config.ts';
 
@@ -78,8 +78,8 @@ const ciErrorIsFinal = (e: unknown): boolean => [401, 403, 404, 422].includes((e
 
 const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
 // Mímir's schema requires only findings; questions default to none.
-function sagaReply(structured: unknown): SagaReply {
-  const r = structured as Partial<SagaReply> & Pick<SagaReply, 'findings'>;
+function mimirReply(structured: unknown): MimirReply {
+  const r = structured as Partial<MimirReply> & Pick<MimirReply, 'findings'>;
   return { ...r, questions: r.questions ?? [] };
 }
 
@@ -104,7 +104,7 @@ const VERDICT_LABEL: Record<Verdict['verdict'], string> = { approve: 'APPROVE', 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Why a run ended with no commits: Eitri's own account of it goes to the owner's decision panel. */
-function noCommitsMessage(report: ThorReport | undefined): string {
+function noCommitsMessage(report: EitriReport | undefined): string {
   if (!report) return 'Eitri made no commits';
   const lines = [`Eitri made no commits. Eitri's report: ${report.summary}`];
   const concerns = (report.concerns ?? []).filter(Boolean);
@@ -394,7 +394,7 @@ export class Orchestrator {
     await this.serialize(t.id, async () => {
       const cur = this.task(t.id);
       if (cur.state !== 'approved' || cur.reviewedSha !== headSha || cur.ciReviewedSha === headSha) return;
-      if (this.store.list().some((x) => holdsThor(x.state, x.pausedFrom))) return;
+      if (this.store.list().some((x) => holdsEitri(x.state, x.pausedFrom))) return;
       await this.apply(t.id, { type: 'ci_failed', sha: headSha });
     });
   }
@@ -467,7 +467,7 @@ export class Orchestrator {
 
   private lastProgress(task: Task): string | undefined {
     const state = task.state === 'paused_budget' ? task.pausedFrom : task.state;
-    const agent: Agent | undefined = state === 'refining' ? 'saga' : state === 'building' ? 'thor' : state === 'reviewing' ? 'forseti' : undefined;
+    const agent: Agent | undefined = state === 'refining' ? 'mimir' : state === 'building' ? 'eitri' : state === 'reviewing' ? 'forseti' : undefined;
     if (!agent) return undefined;
     try {
       // The run this process started for the task in its current state. After a restart there is none: the boot's
@@ -504,8 +504,8 @@ export class Orchestrator {
   private async execute(taskId: string, effects: Effect[]): Promise<void> {
     for (const effect of effects) {
       switch (effect.kind) {
-        case 'run_saga': await this.startRun(taskId, 'saga', effect.prompt); break;
-        case 'run_thor': await this.startRun(taskId, 'thor', effect.prompt, undefined, effect.withInFlight === true); break;
+        case 'run_mimir': await this.startRun(taskId, 'mimir', effect.prompt); break;
+        case 'run_eitri': await this.startRun(taskId, 'eitri', effect.prompt, undefined, effect.withInFlight === true); break;
         case 'run_forseti': await this.startReview(taskId, effect); break;
         case 'record_handoff':
           // On failure the follow-up run_failed takes the task out of the queue; skip enqueue/dispatch.
@@ -515,23 +515,23 @@ export class Orchestrator {
           // On failure the follow-up run_failed takes the task out of the queue; skip enqueue/dispatch.
           if (!(await this.refreshBase(taskId))) return;
           break;
-        case 'prepare_thor_workspace':
-          // On failure the follow-up run_failed ends the run; skip run_thor.
-          if (!(await this.prepareThorWorkspace(taskId))) return;
+        case 'prepare_eitri_workspace':
+          // On failure the follow-up run_failed ends the run; skip run_eitri.
+          if (!(await this.prepareEitriWorkspace(taskId))) return;
           break;
         case 'enqueue':
           this.store.enqueue(taskId, effect.front);
           this.requestDispatch();
           break;
         case 'push_and_open_pr': await this.pushAndOpenPr(taskId); break;
-        case 'import_thor_work': await this.importThorWork(taskId); break;
+        case 'import_eitri_work': await this.importEitriWork(taskId); break;
         case 'post_review': await this.postReview(taskId, effect.verdict); break;
         case 'abort_run':
           this.cancelCiWait(taskId);
           this.runs.get(taskId)?.abort();
           break;
         case 'discard_cleanup': await this.discardCleanup(taskId); break;
-        case 'release_thor': this.requestDispatch(); break;
+        case 'release_eitri': this.requestDispatch(); break;
         case 'notify_owner': this.emitHeimdall(taskId, { kind: 'state', payload: { taskId, message: effect.message } }); break;
       }
     }
@@ -582,14 +582,14 @@ export class Orchestrator {
    * its base moves the base to the current default branch, gets a fresh workspace and a fresh Eitri session.
    * A task with accepted work keeps its base, workspace and session.
    */
-  private async prepareThorWorkspace(taskId: string): Promise<boolean> {
+  private async prepareEitriWorkspace(taskId: string): Promise<boolean> {
     try {
       const task = this.task(taskId);
       const branch = this.ensureBranch(task);
       const rebuilt = await this.workspaces.rebuildIfNoAcceptedWork(taskId, task.repo, branch, await this.defaultBranch(task.repo));
       if (rebuilt) {
         const t = this.task(taskId);
-        this.store.update({ ...t, sessions: { ...t.sessions, thor: undefined } });
+        this.store.update({ ...t, sessions: { ...t.sessions, eitri: undefined } });
       }
     } catch (e) {
       this.followUp(taskId, { type: 'run_failed', error: `Could not prepare Eitri's workspace: ${message(e)}` });
@@ -603,11 +603,11 @@ export class Orchestrator {
    * rebuildIfNoAcceptedWork sees accepted work. Nothing is pushed. A failure (or a run without commits) is only
    * logged: it never changes the task's state.
    */
-  private async importThorWork(taskId: string): Promise<void> {
+  private async importEitriWork(taskId: string): Promise<void> {
     try {
       const task = this.task(taskId);
       if (!task.branch) return;
-      await this.workspaces.importThorWork(taskId, task.branch, await this.defaultBranch(task.repo));
+      await this.workspaces.importEitriWork(taskId, task.branch, await this.defaultBranch(task.repo));
     } catch (e) {
       this.log(`task ${taskId}: could not keep Eitri's work of a blocked run: ${message(e)}`);
     }
@@ -619,7 +619,7 @@ export class Orchestrator {
       const branch = task.branch!;
       const base = await this.defaultBranch(task.repo);
       // Eitri's workspace is untrusted: his HEAD is imported into the trusted clone, which alone is pushed.
-      await this.workspaces.importThorWork(taskId, branch, base);
+      await this.workspaces.importEitriWork(taskId, branch, base);
       if (!(await this.workspaces.hasNewCommits(taskId))) {
         this.followUp(taskId, { type: 'run_failed', error: noCommitsMessage(this.task(taskId).lastReport) });
         return;
@@ -843,7 +843,7 @@ export class Orchestrator {
     if (this.shuttingDown) return;
     let cleanup: (() => Promise<void>) | undefined;
     try {
-      if (agent === 'thor') {
+      if (agent === 'eitri') {
         const pf = this.preflight();
         if (!pf.ok) {
           this.followUp(taskId, { type: 'run_failed', error: `Sandbox unavailable: install ${pf.missing.join(', ')}` });
@@ -864,13 +864,13 @@ export class Orchestrator {
       });
 
       let spec: RunSpec;
-      if (agent === 'saga') {
-        const inFlight = task.sessions.saga ? '' : await this.inFlightSection(task);
-        spec = buildSagaRun({ ...ctx(await this.workspaces.mirrorFor(task.repo)), ...(await this.sagaContext(task)), inFlight });
-      } else if (agent === 'thor') {
-        const cwd = await this.thorWorkspace(task);
+      if (agent === 'mimir') {
+        const inFlight = task.sessions.mimir ? '' : await this.inFlightSection(task);
+        spec = buildMimirRun({ ...ctx(await this.workspaces.mirrorFor(task.repo)), ...(await this.mimirContext(task)), inFlight });
+      } else if (agent === 'eitri') {
+        const cwd = await this.eitriWorkspace(task);
         const current = this.task(taskId);
-        spec = buildThorRun({ ...ctx(cwd, current), inFlight: withInFlight ? await this.inFlightSection(current) : '' });
+        spec = buildEitriRun({ ...ctx(cwd, current), inFlight: withInFlight ? await this.inFlightSection(current) : '' });
       } else {
         // Remember exactly which commit Forseti reviews: the owner's Merge is allowed only while the PR is still at it.
         this.patch(taskId, { reviewedSha: await this.workspaces.reviewedSha(taskId) });
@@ -937,8 +937,8 @@ export class Orchestrator {
       case 'success': {
         const sessionId = outcome.sessionId;
         const event: TaskEvent =
-          agent === 'saga' ? { type: 'saga_replied', reply: sagaReply(outcome.structured), sessionId }
-          : agent === 'thor' ? { type: 'thor_finished', report: outcome.structured as ThorReport, sessionId }
+          agent === 'mimir' ? { type: 'mimir_replied', reply: mimirReply(outcome.structured), sessionId }
+          : agent === 'eitri' ? { type: 'eitri_finished', report: outcome.structured as EitriReport, sessionId }
           : { type: 'forseti_verdict', verdict: outcome.structured as Verdict, sessionId };
         this.followUp(taskId, event);
         break;
@@ -1035,8 +1035,8 @@ export class Orchestrator {
     }
   }
 
-  private async sagaContext(task: Task): Promise<{ issueContext?: string; openIssueTitles: string[] }> {
-    if (task.sessions.saga) return { openIssueTitles: [] };
+  private async mimirContext(task: Task): Promise<{ issueContext?: string; openIssueTitles: string[] }> {
+    if (task.sessions.mimir) return { openIssueTitles: [] };
     let issueContext: string | undefined;
     if (task.source.kind === 'issue') {
       const issue = this.issueContexts.get(task.id) ?? (await this.github.getIssue(task.repo, task.source.issueNumber));
@@ -1061,7 +1061,7 @@ export class Orchestrator {
     return branch;
   }
 
-  private async thorWorkspace(task: Task): Promise<string> {
+  private async eitriWorkspace(task: Task): Promise<string> {
     const branch = this.ensureBranch(task);
     return this.workspaces.taskWorkspace(task.id, task.repo, branch, await this.defaultBranch(task.repo));
   }
@@ -1082,7 +1082,7 @@ export class Orchestrator {
     try {
       do {
         this.dispatchAgain = false;
-        const busy = this.store.list().some((t) => holdsThor(t.state, t.pausedFrom));
+        const busy = this.store.list().some((t) => holdsEitri(t.state, t.pausedFrom));
         const next = busy ? undefined : this.store.nextQueued();
         if (next) await this.dispatchTo(next.id);
       } while (this.dispatchAgain);
@@ -1094,7 +1094,7 @@ export class Orchestrator {
   /** A queue head Eitri cannot start leaves the queue as an error, so it never blocks the tasks behind it. */
   private async dispatchTo(taskId: string): Promise<void> {
     try {
-      await this.send(taskId, { type: 'thor_dispatched' });
+      await this.send(taskId, { type: 'eitri_dispatched' });
     } catch (e) {
       this.log(`dispatch: task ${taskId}: ${message(e)}`);
       await this.send(taskId, { type: 'run_failed', error: `Could not start Eitri: ${message(e)}` })

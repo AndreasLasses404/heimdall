@@ -7,7 +7,7 @@ const NOW = '2026-01-01T00:00:00.000Z';
 const now = () => '2026-01-02T00:00:00.000Z';
 const refined: RefinedTask = {
   title: 'Add widget', goal: 'Make a widget', context: 'ctx',
-  acceptanceCriteria: ['it works'], outOfScope: ['gadgets'], notesForThor: 'be careful',
+  acceptanceCriteria: ['it works'], outOfScope: ['gadgets'], notesForEitri: 'be careful',
 };
 const base = (state: TaskState, extra: Partial<Task> = {}): Task => ({
   id: 't1', repo: 'o/r', state, source: { kind: 'prompt' }, fixRound: 0, handoffCount: 0, conversation: [],
@@ -27,13 +27,13 @@ const multi: Verdict = {
 
 function decide(extra: Partial<Task>, event: Partial<Extract<TaskEvent, { type: 'owner_decision' }>> = {}) {
   const t = base('awaiting_decision', { fixRound: 2, decisionReason: 'fix_cap_reached', refined, handoffCount: 1, issueNumber: 1, lastVerdict: multi, ...extra });
-  const decided = run(t, { type: 'owner_decision', choice: 'thor', ...event });
-  const dispatched = run(decided.task, { type: 'thor_dispatched' });
-  const prompt = (dispatched.effects.find((e) => e.kind === 'run_thor') as { prompt: string }).prompt;
+  const decided = run(t, { type: 'owner_decision', choice: 'eitri', ...event });
+  const dispatched = run(decided.task, { type: 'eitri_dispatched' });
+  const prompt = (dispatched.effects.find((e) => e.kind === 'run_eitri') as { prompt: string }).prompt;
   return { decided, dispatched, prompt };
 }
 
-describe("owner_decision 'thor' carries Forseti's findings to Eitri", () => {
+describe("owner_decision 'eitri' carries Forseti's findings to Eitri", () => {
   it('puts every finding and the notes in the prompt, resets rounds and clears the stored findings', () => {
     const { decided, dispatched, prompt } = decide({}, { notes: 'mind the edge case' });
     expect(decided.effects).toContainEqual({ kind: 'enqueue', front: true });
@@ -75,8 +75,8 @@ describe("owner_decision 'thor' carries Forseti's findings to Eitri", () => {
 
   it('an out-of-range index throws', () => {
     const t = base('awaiting_decision', { decisionReason: 'fix_cap_reached', refined, lastVerdict: multi });
-    expect(() => run(t, { type: 'owner_decision', choice: 'thor', findings: [3] })).toThrow(InvalidTransition);
-    expect(() => run(t, { type: 'owner_decision', choice: 'thor', findings: [-1] })).toThrow(InvalidTransition);
+    expect(() => run(t, { type: 'owner_decision', choice: 'eitri', findings: [3] })).toThrow(InvalidTransition);
+    expect(() => run(t, { type: 'owner_decision', choice: 'eitri', findings: [-1] })).toThrow(InvalidTransition);
   });
 
   it('without stored findings the prompt is unchanged', () => {

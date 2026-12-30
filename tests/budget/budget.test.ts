@@ -9,7 +9,7 @@ describe('Budget', () => {
   let store: TaskStore;
   let budget: Budget;
   const spend = (taskId: string, usd: number, ts: Date = NOW) =>
-    store.recordCost({ taskId, runId: 'r', agent: 'thor', usd, ts: ts.toISOString() });
+    store.recordCost({ taskId, runId: 'r', agent: 'eitri', usd, ts: ts.toISOString() });
 
   beforeEach(() => {
     store = new TaskStore(openDb(':memory:'));
@@ -17,24 +17,24 @@ describe('Budget', () => {
   });
 
   it('recordEstimate_ThenResumedSessionReports_OnlyChargesTheRemainder', () => {
-    budget.recordRun({ taskId: 't', runId: 'r1', agent: 'thor', sessionId: 's', totalCostUsd: 1 });
-    budget.recordEstimate({ taskId: 't', runId: 'r2', agent: 'thor', sessionId: 's', usd: 0.5 });
+    budget.recordRun({ taskId: 't', runId: 'r1', agent: 'eitri', sessionId: 's', totalCostUsd: 1 });
+    budget.recordEstimate({ taskId: 't', runId: 'r2', agent: 'eitri', sessionId: 's', usd: 0.5 });
     expect(store.taskSpend('t')).toBeCloseTo(1.5);
     expect(store.taskSpendEstimated('t')).toBe(true);
     // The resumed run's reported total covers r1, the aborted r2 and its own spend.
-    budget.recordRun({ taskId: 't', runId: 'r3', agent: 'thor', sessionId: 's', totalCostUsd: 2.25 });
+    budget.recordRun({ taskId: 't', runId: 'r3', agent: 'eitri', sessionId: 's', totalCostUsd: 2.25 });
     expect(store.taskSpend('t')).toBeCloseTo(2.25);
   });
 
   it('recordRun records the delta for a resumed session', () => {
-    const base = { taskId: 't1', runId: 'r1', agent: 'thor', sessionId: 's1' };
+    const base = { taskId: 't1', runId: 'r1', agent: 'eitri', sessionId: 's1' };
     expect(budget.recordRun({ ...base, totalCostUsd: 1.2 })).toBeCloseTo(1.2);
     expect(budget.recordRun({ ...base, runId: 'r2', totalCostUsd: 2.0 })).toBeCloseTo(0.8);
     expect(store.taskSpend('t1')).toBeCloseTo(2.0);
   });
 
   it('recordRun floors a lower total at 0 and keeps the higher session total', () => {
-    const base = { taskId: 't1', runId: 'r1', agent: 'thor', sessionId: 's1' };
+    const base = { taskId: 't1', runId: 'r1', agent: 'eitri', sessionId: 's1' };
     budget.recordRun({ ...base, totalCostUsd: 2 });
     expect(budget.recordRun({ ...base, totalCostUsd: 1 })).toBe(0);
     expect(store.lastSessionCost('s1')).toBe(2);

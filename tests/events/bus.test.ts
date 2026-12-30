@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { EventBus } from '../../src/events/bus.ts';
 import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 
-const ev: StreamEvent = { taskId: 't', runId: 'r', agent: 'thor', seq: 1, ts: 'x', kind: 'text', payload: {} };
+const ev: StreamEvent = { taskId: 't', runId: 'r', agent: 'eitri', seq: 1, ts: 'x', kind: 'text', payload: {} };
 
 describe('EventBus', () => {
   it('fans out synchronously and unsubscribes', () => {

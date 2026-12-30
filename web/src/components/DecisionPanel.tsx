@@ -5,15 +5,15 @@ import { decisionSentence } from '../needsYou.ts';
 import { ConfirmDiscard } from './ConfirmDiscard.tsx';
 import { NeedsYouPanel, PanelHeading, SeverityBadge } from './ui.tsx';
 
-export type Choice = 'saga' | 'thor' | 'discard';
+export type Choice = 'mimir' | 'eitri' | 'discard';
 
 const heading = (reason: string): string => decisionSentence(reason) ?? reason;
 
-export function DecisionPanel({ onDecide, reason, detail, canThor = true, verdict, report }: {
+export function DecisionPanel({ onDecide, reason, detail, canEitri = true, verdict, report }: {
   onDecide: (choice: Choice, notes?: string, findings?: number[]) => void;
   reason?: string;
   detail?: string;
-  canThor?: boolean;   // false when the task has no refined task for Eitri to build
+  canEitri?: boolean;   // false when the task has no refined task for Eitri to build
   verdict?: Verdict;   // Forseti's verdict when he escalated: the owner picks which findings go to Eitri
   report?: AgentReport; // the agent's report on why the task waits; absent on tasks that waited before reports existed
 }) {
@@ -24,9 +24,9 @@ export function DecisionPanel({ onDecide, reason, detail, canThor = true, verdic
     if (!next.delete(i)) next.add(i);
     return next;
   });
-  const sendToThor = () => {
-    if (!verdict) return onDecide('thor', notes);
-    onDecide('thor', notes, verdict.findings.map((_, i) => i).filter((i) => !unticked.has(i)));
+  const sendToEitri = () => {
+    if (!verdict) return onDecide('eitri', notes);
+    onDecide('eitri', notes, verdict.findings.map((_, i) => i).filter((i) => !unticked.has(i)));
   };
   const notesId = useId();
   // The recommended button is only marked: nothing is preselected and nothing happens until the owner clicks.
@@ -69,11 +69,11 @@ export function DecisionPanel({ onDecide, reason, detail, canThor = true, verdic
       <label className="field-label" htmlFor={notesId}>Notes for the next run (optional)</label>
       <textarea id={notesId} className="needs-field" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Optional guidance for the next run" />
       <div className="action-row">
-        <button className="btn-saga" onClick={() => onDecide('saga', notes)} {...describe('saga')}>
-          <span className="btn-rune" aria-hidden="true">ᚨ</span>Back to Mímir{tag('saga')}
+        <button className="btn-mimir" onClick={() => onDecide('mimir', notes)} {...describe('mimir')}>
+          <span className="btn-rune" aria-hidden="true">ᚨ</span>Back to Mímir{tag('mimir')}
         </button>
-        <button className="btn-thor" disabled={!canThor} title={canThor ? undefined : 'No refined task yet: send it to Mímir first'} onClick={sendToThor} {...describe('thor')}>
-          <span className="btn-rune" aria-hidden="true">ᚲ</span>Send to Eitri{tag('thor')}
+        <button className="btn-eitri" disabled={!canEitri} title={canEitri ? undefined : 'No refined task yet: send it to Mímir first'} onClick={sendToEitri} {...describe('eitri')}>
+          <span className="btn-rune" aria-hidden="true">ᚲ</span>Send to Eitri{tag('eitri')}
         </button>
         <ConfirmDiscard className="btn-discard push-right" onDiscard={() => onDecide('discard')} recommended={report?.recommendation === 'discard'} />
       </div>

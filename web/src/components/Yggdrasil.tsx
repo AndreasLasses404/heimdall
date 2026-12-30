@@ -7,10 +7,10 @@ import { MAX_FIX_ROUNDS } from '../../../src/tasks/types.ts';
 
 /** Per main node: its rune, who is at work, the colour tone it lights in, and the tree's sub-label. */
 const NODE_INFO: Record<LifecycleStep, { rune: string; who: string; tone: string; sub: string }> = {
-  refining: { rune: 'ᚨ', who: 'Mímir', tone: 'saga', sub: 'Mímir refines' },
+  refining: { rune: 'ᚨ', who: 'Mímir', tone: 'mimir', sub: 'Mímir refines' },
   refinement_review: { rune: 'ᚷ', who: 'You', tone: 'needs', sub: 'your turn' },
   queued: { rune: 'ᛁ', who: 'waits for Eitri', tone: 'queued', sub: 'waits for Eitri' },
-  building: { rune: 'ᚲ', who: 'Eitri', tone: 'thor', sub: 'Eitri writes the code' },
+  building: { rune: 'ᚲ', who: 'Eitri', tone: 'eitri', sub: 'Eitri writes the code' },
   reviewing: { rune: 'ᛏ', who: 'PR + Forseti', tone: 'forseti', sub: 'PR + Forseti' },
   approved: { rune: 'ᛉ', who: 'You · merge', tone: 'success', sub: 'awaits your merge' },
   merged: { rune: 'ᛞ', who: 'crown', tone: 'success', sub: 'the crown' },

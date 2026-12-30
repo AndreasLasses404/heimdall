@@ -5,19 +5,19 @@ import os from 'node:os';
 import path from 'node:path';
 import type { HookCallback, HookJSONOutput, Options, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
 import {
-  buildSagaRun, buildThorRun, buildForsetiRun, buildForsetiPrRun, renderCiSection, sagaReplySchema, thorReportSchema, verdictSchema, type BuildCtx,
+  buildMimirRun, buildEitriRun, buildForsetiRun, buildForsetiPrRun, renderCiSection, mimirReplySchema, eitriReportSchema, verdictSchema, type BuildCtx,
 } from '../../src/agents/definitions.ts';
 import { renderInFlight } from '../../src/agents/inFlight.ts';
 import type { InFlightItem, InFlightPr } from '../../src/agents/inFlight.ts';
 import type { HeimdallConfig } from '../../src/config/config.ts';
 import { MAX_FIX_ROUNDS } from '../../src/tasks/types.ts';
-import type { CiReport, SagaReply, Task, ThorReport, Verdict, RefinedTask, Finding } from '../../src/tasks/types.ts';
+import type { CiReport, MimirReply, Task, EitriReport, Verdict, RefinedTask, Finding } from '../../src/tasks/types.ts';
 
 const refined: RefinedTask = {
   title: 'Add flag', goal: 'Support --verbose', context: 'cli.ts parses args',
-  acceptanceCriteria: ['--verbose prints debug lines'], outOfScope: ['logging rewrite'], notesForThor: 'see cli.ts',
+  acceptanceCriteria: ['--verbose prints debug lines'], outOfScope: ['logging rewrite'], notesForEitri: 'see cli.ts',
 };
-const report: ThorReport = {
+const report: EitriReport = {
   summary: 'Added flag', filesChanged: ['src/cli.ts'], testsRun: 'npm test', testsPassed: true, concerns: [],
 };
 
@@ -55,8 +55,8 @@ describe('agent definitions', () => {
     cfg = {
       home: path.join(root, 'home'), port: 4321, githubToken: 'ghp_secret', auth: 'apiKey', anthropicApiKey: 'sk-test',
       agents: {
-        saga: { model: 'claude-opus-5-5', effort: 'medium', maxTurns: 30 },
-        thor: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
+        mimir: { model: 'claude-opus-5-5', effort: 'medium', maxTurns: 30 },
+        eitri: { model: 'claude-opus-5-5', effort: 'high', maxTurns: 200 },
         forseti: { model: 'claude-opus-5-5', effort: 'xhigh', maxTurns: 60 },
       },
       network: { defaultAllowedDomains: ['registry.npmjs.org'], perRepo: { 'acme/app': ['example.org'] } },
@@ -74,14 +74,14 @@ describe('agent definitions', () => {
   });
 
   const all = () => [
-    buildSagaRun({ ...ctx, issueContext: 'Issue #7: Add flag\n\nbody', openIssueTitles: ['#8 Other'] }),
-    buildThorRun(ctx),
+    buildMimirRun({ ...ctx, issueContext: 'Issue #7: Add flag\n\nbody', openIssueTitles: ['#8 Other'] }),
+    buildEitriRun(ctx),
     buildForsetiRun({ ...ctx, diff: 'diff --git a b' }),
   ];
 
-  it('saga is read-only with no Bash', async () => {
-    const spec = buildSagaRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] });
-    expect(spec.agent).toBe('saga');
+  it('mimir is read-only with no Bash', async () => {
+    const spec = buildMimirRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] });
+    expect(spec.agent).toBe('mimir');
     expect(spec.options.allowedTools).toEqual(['Read', 'Glob', 'Grep']);
     expect(spec.options.tools).toEqual(spec.options.allowedTools); // M3: nothing else is even available
     expect(spec.options.allowedTools).not.toContain('Bash');
@@ -93,20 +93,20 @@ describe('agent definitions', () => {
     expect(spec.options.maxTurns).toBe(30);
   });
 
-  it('saga prompt makes Hand to Eitri accept her proposed defaults', () => {
-    const sys = buildSagaRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] }).options.systemPrompt as string;
+  it('mimir prompt makes Hand to Eitri accept her proposed defaults', () => {
+    const sys = buildMimirRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: [] }).options.systemPrompt as string;
     expect(sys).toMatch(/Assumed \(Qn\)/);
     expect(sys).toMatch(/accepts? (your|the) proposed defaults/i);
     expect(sys).toMatch(/self-contained/i); // Eitri never sees the questions, so each Assumed line must stand alone
   });
 
-  it('saga first round prefixes issue context and open issues; later rounds do not', () => {
-    const first = buildSagaRun({ ...ctx, issueContext: 'Issue #7: Add flag', openIssueTitles: ['#8 Other thing'] });
+  it('mimir first round prefixes issue context and open issues; later rounds do not', () => {
+    const first = buildMimirRun({ ...ctx, issueContext: 'Issue #7: Add flag', openIssueTitles: ['#8 Other thing'] });
     expect(first.prompt).toContain('Issue #7: Add flag');
     expect(first.prompt).toContain('#8 Other thing');
     expect(first.prompt.endsWith('Please refine this.')).toBe(true);
-    const later = buildSagaRun({
-      ...ctx, task: makeTask({ sessions: { saga: 'sess-s' } }), issueContext: 'Issue #7', openIssueTitles: ['#8 Other thing'],
+    const later = buildMimirRun({
+      ...ctx, task: makeTask({ sessions: { mimir: 'sess-s' } }), issueContext: 'Issue #7', openIssueTitles: ['#8 Other thing'],
     });
     expect(later.prompt).toBe('Please refine this.');
   });
@@ -190,20 +190,20 @@ describe('agent definitions', () => {
     });
 
     it('goes to Mímir only on a first round, before the owner request', () => {
-      const first = buildSagaRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: ['#8 Other'], inFlight: section });
+      const first = buildMimirRun({ ...ctx, issueContext: 'Issue #7', openIssueTitles: ['#8 Other'], inFlight: section });
       expect(first.prompt).toContain(section);
       expect(first.prompt.indexOf(section)).toBeGreaterThan(first.prompt.indexOf('#8 Other'));
       expect(first.prompt.indexOf(section)).toBeLessThan(first.prompt.indexOf("## Owner's request"));
-      const later = buildSagaRun({ ...ctx, task: makeTask({ sessions: { saga: 'sess-s' } }), openIssueTitles: [], inFlight: section });
+      const later = buildMimirRun({ ...ctx, task: makeTask({ sessions: { mimir: 'sess-s' } }), openIssueTitles: [], inFlight: section });
       expect(later.prompt).toBe('Please refine this.');
-      expect(buildSagaRun({ ...ctx, openIssueTitles: [] }).prompt).not.toContain('Other work in progress');
-      expect(buildSagaRun({ ...ctx, openIssueTitles: [], inFlight: '' }).prompt).not.toContain('Other work in progress');
+      expect(buildMimirRun({ ...ctx, openIssueTitles: [] }).prompt).not.toContain('Other work in progress');
+      expect(buildMimirRun({ ...ctx, openIssueTitles: [], inFlight: '' }).prompt).not.toContain('Other work in progress');
     });
 
     it('goes to Eitri only when it is passed in', () => {
-      expect(buildThorRun({ ...ctx, inFlight: section }).prompt).toBe(`${ctx.prompt}\n\n${section}`);
-      expect(buildThorRun(ctx).prompt).toBe(ctx.prompt);
-      expect(buildThorRun({ ...ctx, inFlight: '' }).prompt).toBe(ctx.prompt);
+      expect(buildEitriRun({ ...ctx, inFlight: section }).prompt).toBe(`${ctx.prompt}\n\n${section}`);
+      expect(buildEitriRun(ctx).prompt).toBe(ctx.prompt);
+      expect(buildEitriRun({ ...ctx, inFlight: '' }).prompt).toBe(ctx.prompt);
     });
 
     it('goes to Forseti after the diff; standalone PR reviews never get it', () => {
@@ -214,12 +214,12 @@ describe('agent definitions', () => {
     });
 
     it('the system prompts tell each agent what to do with it', () => {
-      const saga = buildSagaRun({ ...ctx, openIssueTitles: [] }).options.systemPrompt as string;
-      expect(saga).toMatch(/Other work in progress/);
-      expect(saga).toMatch(/notesForThor or outOfScope/);
-      const thor = buildThorRun(ctx).options.systemPrompt as string;
-      expect(thor).toMatch(/Other work in progress/);
-      expect(thor).toMatch(/concerns/);
+      const mimir = buildMimirRun({ ...ctx, openIssueTitles: [] }).options.systemPrompt as string;
+      expect(mimir).toMatch(/Other work in progress/);
+      expect(mimir).toMatch(/notesForEitri or outOfScope/);
+      const eitri = buildEitriRun(ctx).options.systemPrompt as string;
+      expect(eitri).toMatch(/Other work in progress/);
+      expect(eitri).toMatch(/concerns/);
       const forseti = buildForsetiRun({ ...ctx, diff: 'x' }).options.systemPrompt as string;
       expect(forseti).toMatch(/Other work in progress/);
       expect(forseti).toMatch(/severity `minor`/);
@@ -227,11 +227,11 @@ describe('agent definitions', () => {
     });
   });
 
-  it('thor allows Agent and defines thor-helper', async () => {
-    const spec = buildThorRun(ctx);
+  it('eitri allows Agent and defines eitri-helper', async () => {
+    const spec = buildEitriRun(ctx);
     expect(spec.options.allowedTools).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'Agent']);
     expect(spec.options.tools).toEqual(spec.options.allowedTools); // M3: nothing else is even available
-    const helper = spec.options.agents?.['thor-helper'];
+    const helper = spec.options.agents?.['eitri-helper'];
     expect(helper?.tools).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash']);
     expect(helper?.description).toBeTruthy();
     expect(helper?.prompt).toMatch(/commit/i);
@@ -263,7 +263,7 @@ describe('agent definitions', () => {
     expect(spec.options.systemPrompt as string).toMatch(/re_refine/);
   });
 
-  it('forseti prompt carries refined task, thor report and truncated diff', () => {
+  it('forseti prompt carries refined task, eitri report and truncated diff', () => {
     const t = makeTask({ refined, lastReport: report });
     const small = buildForsetiRun({ ...ctx, task: t, diff: 'diff --git a/x b/x' });
     expect(small.prompt).toContain(ctx.prompt);
@@ -440,14 +440,14 @@ describe('agent definitions', () => {
       expect(spec.options.sandbox?.failIfUnavailable).toBe(true);
     }
     const [s, t, f] = all();
-    expect(s!.options.outputFormat?.schema).toBe(sagaReplySchema);
-    expect(t!.options.outputFormat?.schema).toBe(thorReportSchema);
+    expect(s!.options.outputFormat?.schema).toBe(mimirReplySchema);
+    expect(t!.options.outputFormat?.schema).toBe(eitriReportSchema);
     expect(f!.options.outputFormat?.schema).toBe(verdictSchema);
   });
 
   it('resume set from task.sessions', () => {
     for (const spec of all()) expect(spec.options.resume).toBeUndefined();
-    ctx.task = makeTask({ refined, sessions: { saga: 's1', thor: 't1s', forseti: 'f1' } });
+    ctx.task = makeTask({ refined, sessions: { mimir: 's1', eitri: 't1s', forseti: 'f1' } });
     const [s, t, f] = all();
     expect(s!.options.resume).toBe('s1');
     expect(t!.options.resume).toBe('t1s');
@@ -466,10 +466,10 @@ describe('agent definitions', () => {
   });
 
   it("Eitri's Bash can commit without ~/.gitconfig or a writable .git/config: identity comes from the env (I-NEW1)", () => {
-    const env = buildThorRun(ctx).options.env!;
+    const env = buildEitriRun(ctx).options.env!;
     expect(env).toMatchObject({
-      GIT_AUTHOR_NAME: 'Heimdall Eitri', GIT_AUTHOR_EMAIL: 'thor@heimdall.local',
-      GIT_COMMITTER_NAME: 'Heimdall Eitri', GIT_COMMITTER_EMAIL: 'thor@heimdall.local',
+      GIT_AUTHOR_NAME: 'Heimdall Eitri', GIT_AUTHOR_EMAIL: 'eitri@heimdall.local',
+      GIT_COMMITTER_NAME: 'Heimdall Eitri', GIT_COMMITTER_EMAIL: 'eitri@heimdall.local',
     });
     // As inside the sandbox: no global or system git config, nothing set in the repo.
     const repo = path.join(root, 'ws');
@@ -482,7 +482,7 @@ describe('agent definitions', () => {
     run('add', '.');
     run('commit', '-qm', 'work');
     expect(run('log', '-1', '--format=%an <%ae> / %cn <%ce>').trim())
-      .toBe('Heimdall Eitri <thor@heimdall.local> / Heimdall Eitri <thor@heimdall.local>');
+      .toBe('Heimdall Eitri <eitri@heimdall.local> / Heimdall Eitri <eitri@heimdall.local>');
   });
 
   it('apiKey mode: an empty anthropicApiKey in the file falls back to ANTHROPIC_API_KEY (S-m2)', () => {
@@ -536,16 +536,16 @@ const keysOf = (s: Schema) => Object.keys(s.properties ?? {}).sort();
 
 describe('schemas validate sample objects', () => {
   const finding: Finding = { severity: 'major', file: 'a.ts', line: 3, explanation: 'bug', suggestion: 'fix it' };
-  const saga: SagaReply = { findings: 'f', summary: 's', questions: ['q'], refinedTask: refined };
+  const mimir: MimirReply = { findings: 'f', summary: 's', questions: ['q'], refinedTask: refined };
   const verdict: Verdict = { verdict: 'fix', summary: 's', findings: [finding] };
 
   it('every object schema forbids additional properties', () => {
-    for (const s of [sagaReplySchema, thorReportSchema, verdictSchema]) checkObjectSchemas(s as Schema);
+    for (const s of [mimirReplySchema, eitriReportSchema, verdictSchema]) checkObjectSchemas(s as Schema);
   });
 
-  it('SagaReply and nested RefinedTask', () => {
-    const s = sagaReplySchema as Schema;
-    expect(keysOf(s)).toEqual(Object.keys(saga).sort());
+  it('MimirReply and nested RefinedTask', () => {
+    const s = mimirReplySchema as Schema;
+    expect(keysOf(s)).toEqual(Object.keys(mimir).sort());
     // F2: only findings is required, so a reply with questions only, or a decline, never fails validation.
     expect(s.required).toEqual(['findings']);
     const r = s.properties!.refinedTask!;
@@ -553,9 +553,9 @@ describe('schemas validate sample objects', () => {
     expect([...r.required!].sort()).toEqual(Object.keys(refined).sort());
   });
 
-  it('ThorReport', () => {
-    const s = thorReportSchema as Schema;
-    const blockedReport: ThorReport = { ...report, outcome: 'blocked', blocked: { reason: 'r', suggestedChanges: ['c'] } };
+  it('EitriReport', () => {
+    const s = eitriReportSchema as Schema;
+    const blockedReport: EitriReport = { ...report, outcome: 'blocked', blocked: { reason: 'r', suggestedChanges: ['c'] } };
     expect(keysOf(s)).toEqual(Object.keys(blockedReport).sort());
     // `blocked` is optional: every other key is required, `outcome` included.
     expect([...s.required!].sort()).toEqual(Object.keys(blockedReport).filter((k) => k !== 'blocked').sort());

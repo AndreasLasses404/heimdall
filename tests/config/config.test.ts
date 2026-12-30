@@ -41,19 +41,39 @@ describe('config', () => {
     const c = loadConfig(env);
     expect(c.home).toBe(home);
     expect(c.port).toBe(4321);
-    for (const a of ['saga', 'thor', 'forseti'] as const) {
+    for (const a of ['mimir', 'eitri', 'forseti'] as const) {
       expect(c.agents[a].model).toBe('claude-opus-5-5');
       expect(c.agents[a].effort).toBe('high');
     }
-    expect(c.agents.saga.maxTurns).toBe(30);
-    expect(c.agents.thor.maxTurns).toBe(200);
+    expect(c.agents.mimir.maxTurns).toBe(30);
+    expect(c.agents.eitri.maxTurns).toBe(200);
     expect(c.agents.forseti.maxTurns).toBe(60);
   });
 
-  it('deep-merges partial agent overrides', () => {
-    writeCfg({ githubToken: 't', repos: [], agents: { thor: { effort: 'max' } } });
+  it('maps the old agent keys saga / thor to mimir / eitri, and lets a new key win', () => {
+    writeCfg({ githubToken: 't', agents: { saga: { effort: 'low', maxTurns: 5 }, thor: { effort: 'max' }, forseti: { effort: 'medium' } } });
     const c = loadConfig(env);
-    expect(c.agents.thor).toEqual({ model: 'claude-opus-5-5', effort: 'max', maxTurns: 200 });
+    expect(c.agents.mimir).toEqual({ model: 'claude-opus-5-5', effort: 'low', maxTurns: 5 });
+    expect(c.agents.eitri).toEqual({ model: 'claude-opus-5-5', effort: 'max', maxTurns: 200 });
+    expect(c.agents.forseti.effort).toBe('medium');
+    expect(c.agents).not.toHaveProperty('saga');
+    expect(c.agents).not.toHaveProperty('thor');
+    saveConfig(c);
+    expect(Object.keys(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).agents).sort()).toEqual(['eitri', 'forseti', 'mimir']);
+
+    writeCfg({ githubToken: 't', agents: { thor: { effort: 'low' }, eitri: { effort: 'high' } } });
+    expect(loadConfig(env).agents.eitri.effort).toBe('high');
+  });
+
+  it('still rejects unknown fields under an old key', () => {
+    writeCfg({ githubToken: 't', agents: { saga: { bogus: 1 } } });
+    expect(() => loadConfig(env)).toThrow(ConfigError);
+  });
+
+  it('deep-merges partial agent overrides', () => {
+    writeCfg({ githubToken: 't', repos: [], agents: { eitri: { effort: 'max' } } });
+    const c = loadConfig(env);
+    expect(c.agents.eitri).toEqual({ model: 'claude-opus-5-5', effort: 'max', maxTurns: 200 });
   });
 
   it('rejects world-readable config', () => {

@@ -3,7 +3,7 @@ import { createSdkRunner } from '../../src/agents/runner.ts';
 import type { RunSpec } from '../../src/agents/runner.ts';
 
 type Emitted = { kind: string; payload: any };
-const spec: RunSpec = { taskId: 't1', agent: 'thor', prompt: 'go', options: {} };
+const spec: RunSpec = { taskId: 't1', agent: 'eitri', prompt: 'go', options: {} };
 
 function fakeQuery(gen: (args: { prompt: unknown; options: any }) => AsyncGenerator<any>) {
   return ((args: any) => gen(args)) as any;

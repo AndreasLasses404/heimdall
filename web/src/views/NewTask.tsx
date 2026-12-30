@@ -37,21 +37,21 @@ export function NewTask() {
   };
 
   return (
-    <div className="saga-page">
-      <header className="saga-hero">
-        <div className="saga-tile stone" aria-hidden="true">ᚨ</div>
+    <div className="mimir-page">
+      <header className="mimir-hero">
+        <div className="mimir-tile stone" aria-hidden="true">ᚨ</div>
         <div>
           <h1>Mímir</h1>
           <p className="muted">Keeper of the well of wisdom beneath Yggdrasil. Odin asks him before he acts; you ask him before Eitri builds.</p>
         </div>
       </header>
-      <div className="saga-columns">
-        <StonePanel className="saga-form">
+      <div className="mimir-columns">
+        <StonePanel className="mimir-form">
           <PanelHeading>New task</PanelHeading>
           {error && <p className="error">{error}</p>}
-          <div className="saga-field">
-            <label htmlFor="saga-repo">Repository <span className="saga-field-note">· required, no default</span></label>
-            <select id="saga-repo" data-missing={repo === '' ? 'true' : undefined} value={repo} onChange={(e) => setRepo(e.target.value)}>
+          <div className="mimir-field">
+            <label htmlFor="mimir-repo">Repository <span className="mimir-field-note">· required, no default</span></label>
+            <select id="mimir-repo" data-missing={repo === '' ? 'true' : undefined} value={repo} onChange={(e) => setRepo(e.target.value)}>
               <option value="" disabled>Choose a repo…</option>
               {repos.map((r) => <option key={r}>{r}</option>)}
             </select>
@@ -61,9 +61,9 @@ export function NewTask() {
             <button type="button" role="tab" aria-selected={tab === 'issue'} onClick={() => setTab('issue')}>From issue</button>
           </div>
           {tab === 'prompt' ? (
-            <div className="saga-field">
-              <label htmlFor="saga-prompt">What should be built?</label>
-              <textarea id="saga-prompt" rows={7} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+            <div className="mimir-field">
+              <label htmlFor="mimir-prompt">What should be built?</label>
+              <textarea id="mimir-prompt" rows={7} value={prompt} onChange={(e) => setPrompt(e.target.value)}
                 placeholder="Describe the change. Mímir will read the repo and ask what he needs to know." />
             </div>
           ) : (
@@ -84,24 +84,24 @@ export function NewTask() {
               ))}
             </fieldset>
           )}
-          <div className="saga-actions">
-            <PrimaryButton className="saga-start" disabled={!ready || busy} onClick={submit}>
+          <div className="mimir-actions">
+            <PrimaryButton className="mimir-start" disabled={!ready || busy} onClick={submit}>
               <span aria-hidden="true">ᚨ </span>Start with Mímir
             </PrimaryButton>
-            <span className="saga-hint">{repo === '' ? 'Choose a repo to begin.' : 'Starts a Mímir run on your Pro usage.'}</span>
+            <span className="mimir-hint">{repo === '' ? 'Choose a repo to begin.' : 'Starts a Mímir run on your Pro usage.'}</span>
           </div>
         </StonePanel>
-        <aside className="saga-side">
+        <aside className="mimir-side">
           <StonePanel>
             <PanelHeading>What Mímir gives back</PanelHeading>
-            <ul className="saga-gives">
+            <ul className="mimir-gives">
               <li>Title and goal</li>
               <li>Context from the code</li>
               <li>Acceptance criteria</li>
               <li>Out of scope</li>
               <li>Notes for Eitri</li>
             </ul>
-            <p className="saga-note">You review it before anything is built.</p>
+            <p className="mimir-note">You review it before anything is built.</p>
           </StonePanel>
           <StonePanel>
             <PanelHeading>Mímir is pondering</PanelHeading>

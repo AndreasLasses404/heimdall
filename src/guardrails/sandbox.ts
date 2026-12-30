@@ -86,7 +86,7 @@ const ENV_KEYS = ['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR', 'USER', 'SHELL'] as 
 
 // The sandbox denies ~/.gitconfig and keeps .git/config read-only, so agents' git commits need an identity from the env.
 const GIT_NAME = 'Heimdall Eitri';
-const GIT_EMAIL = 'thor@heimdall.local';
+const GIT_EMAIL = 'eitri@heimdall.local';
 
 // Allowlist env for the SDK process (the Claude Code process itself is not inside the
 // Bash sandbox). HOME stays so the SDK finds the owner's Claude Code login.

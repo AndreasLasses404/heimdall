@@ -3,9 +3,9 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 
 vi.mock('../../web/src/views/Home.tsx', () => ({ Home: () => <p>home view</p> }));
-vi.mock('../../web/src/views/NewTask.tsx', () => ({ NewTask: () => <p>saga view</p> }));
+vi.mock('../../web/src/views/NewTask.tsx', () => ({ NewTask: () => <p>mimir view</p> }));
 vi.mock('../../web/src/views/TaskView.tsx', () => ({ TaskView: () => <p>task view</p> }));
-vi.mock('../../web/src/views/Thor.tsx', () => ({ Thor: () => <p>thor view</p> }));
+vi.mock('../../web/src/views/Eitri.tsx', () => ({ Eitri: () => <p>eitri view</p> }));
 vi.mock('../../web/src/views/UrdsWell.tsx', () => ({ UrdsWell: () => <p>board view</p> }));
 vi.mock('../../web/src/views/Forseti.tsx', () => ({ Forseti: () => <p>forseti view</p> }));
 vi.mock('../../web/src/components/CouncilDrawer.tsx', () => ({ COUNCIL_ID: 'c', CouncilDrawer: () => null }));
@@ -16,29 +16,34 @@ const { App } = await import('../../web/src/App.tsx');
 afterEach(() => { cleanup(); location.hash = ''; });
 
 describe('App navigation', () => {
-  it('Nav_NewTaskLink_IsNamedSaga', () => {
+  it('Nav_NewTaskLink_IsNamedMimir', () => {
     render(<App />);
     expect(screen.getByRole('link', { name: 'Mímir' }).getAttribute('href')).toBe('#/new');
     expect(screen.queryByRole('link', { name: /new task/i })).toBeNull();
   });
 
-  it('Nav_OnSagaRoute_MarksSagaLinkCurrent', () => {
+  it('Nav_OnMimirRoute_MarksMimirLinkCurrent', () => {
     location.hash = '#/new';
     render(<App />);
-    expect(screen.getByText('saga view')).toBeTruthy();
+    expect(screen.getByText('mimir view')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Mímir' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('Nav_HasThorAndForsetiTabsThatRoute', () => {
+  it('Nav_HasEitriAndForsetiTabsThatRoute', () => {
     render(<App />);
     const nav = screen.getAllByRole('navigation')[0]!;
     expect(within(nav).getAllByRole('link').map((l) => l.getAttribute('aria-label') ?? l.textContent))
       .toEqual(['Home', "Urd's Well", 'Mímir', 'Eitri', 'Forseti', 'Settings']);
     cleanup();
-    location.hash = '#/thor';
+    location.hash = '#/eitri';
     render(<App />);
-    expect(screen.getByText('thor view')).toBeTruthy();
+    expect(screen.getByText('eitri view')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Eitri' }).getAttribute('aria-current')).toBe('page');
+    cleanup();
+    location.hash = '#/thor'; // the old route still opens Eitri's page
+    render(<App />);
+    expect(screen.getByText('eitri view')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Eitri' }).getAttribute('aria-current')).toBe('page');
     cleanup();
     location.hash = '#/forseti';
@@ -96,7 +101,7 @@ describe('App navigation', () => {
     const sidebar = screen.getByRole('banner');
     const runes = Array.from(sidebar.querySelectorAll('.nav-rune'));
     expect(runes.map((r) => r.textContent)).toEqual(['ᛟ', 'ᛚ', 'ᚨ', 'ᚲ', 'ᛏ', 'ᛇ']);
-    expect(runes.map((r) => r.className.replace('nav-rune tone-', ''))).toEqual(['gold', 'well', 'saga', 'thor', 'forseti', 'muted']);
+    expect(runes.map((r) => r.className.replace('nav-rune tone-', ''))).toEqual(['gold', 'well', 'mimir', 'eitri', 'forseti', 'muted']);
     for (const el of [...runes, sidebar.querySelector('.brand-tile'), sidebar.querySelector('.rune-divider')]) expect(el?.getAttribute('aria-hidden')).toBe('true');
     expect(sidebar.querySelector('.rune-divider')?.textContent).toBe('ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ');
   });
@@ -125,7 +130,7 @@ describe('App navigation', () => {
   });
 
   it('UsageHeader_IsMountedOnceOnEveryRoute', () => {
-    for (const hash of ['#/', '#/well', '#/new', '#/thor', '#/forseti', '#/settings', '#/task/t1']) {
+    for (const hash of ['#/', '#/well', '#/new', '#/eitri', '#/forseti', '#/settings', '#/task/t1']) {
       location.hash = hash;
       render(<App />);
       expect(screen.getAllByTestId('usage-header')).toHaveLength(1);
