@@ -117,7 +117,7 @@ export function SkuldCard({ card, actions }: { card: Card; actions: SkuldCardAct
             {card.origin === 'cli' && <span className="cli-tag">from CLI</span>}
           </div>
           <div className="card-actions">
-            <button className="send-saga" onClick={actions.onSend}><span className="send-saga-rune" aria-hidden="true">ᚨ</span> Send to Mímir</button>
+            <button className="send-mimir" onClick={actions.onSend}><span className="send-mimir-rune" aria-hidden="true">ᚨ</span> Send to Mímir</button>
             <button onClick={() => setEditing(true)}>Edit</button>
             <ConfirmButton label="Delete" confirmLabel="Confirm delete" onConfirm={actions.onDelete} />
           </div>

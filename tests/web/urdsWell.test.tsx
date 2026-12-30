@@ -23,7 +23,7 @@ const item = (taskId: string, column: BoardItem['column'], extra: Partial<BoardI
 });
 const board = (over: Partial<Board> = {}): Board => ({
   skuld: { items: [card('A', 'Alpha', 1024), card('B', 'Beta', 2048), card('C', 'Gamma', 3072)] },
-  verdandi: { items: [item('t1', 'thor'), item('t2', 'saga', { needsYou: true, state: 'refinement_review', hasRefined: true })] },
+  verdandi: { items: [item('t1', 'eitri'), item('t2', 'mimir', { needsYou: true, state: 'refinement_review', hasRefined: true })] },
   urd: { items: [item('t3', 'done', { state: 'merged' })], nextCursor: 'u2', collapsed: { discarded: 2, closed: 1 } },
   ...over,
 });
@@ -74,8 +74,8 @@ describe('UrdsWell', () => {
     for (const c of ['Backlog', 'Mímir', 'Queued', 'Eitri', 'Forseti', 'Awaiting your merge', 'Done']) {
       expect(screen.getByRole('heading', { name: c })).toBeTruthy();
     }
-    const thor = screen.getByRole('region', { name: 'Eitri' });
-    expect(within(thor).getByText('Task t1')).toBeTruthy();
+    const eitri = screen.getByRole('region', { name: 'Eitri' });
+    expect(within(eitri).getByText('Task t1')).toBeTruthy();
   });
 
   it('shows each Verdandi column with its rune and the number of cards in it', async () => {
@@ -91,8 +91,8 @@ describe('UrdsWell', () => {
 
   it('shows the task state, with a pulsing dot only while an agent runs', async () => {
     api.board.mockResolvedValue(board({ verdandi: { items: [
-      item('b1', 'thor', { state: 'building' }), item('r1', 'saga', { state: 'refining' }), item('v1', 'forseti', { state: 'reviewing' }),
-      item('p1', 'saga', { state: 'refinement_review', needsYou: true }), item('q1', 'queued', { state: 'queued' }),
+      item('b1', 'eitri', { state: 'building' }), item('r1', 'mimir', { state: 'refining' }), item('v1', 'forseti', { state: 'reviewing' }),
+      item('p1', 'mimir', { state: 'refinement_review', needsYou: true }), item('q1', 'queued', { state: 'queued' }),
     ] } }));
     render(<UrdsWell />);
     await screen.findByText('Task b1');
@@ -138,7 +138,7 @@ describe('UrdsWell', () => {
     const withApproved = () => api.board.mockResolvedValue(board({
       verdandi: {
         items: [
-          item('t1', 'thor'), item('t4', 'forseti', { state: 'reviewing' }),
+          item('t1', 'eitri'), item('t4', 'forseti', { state: 'reviewing' }),
           item('a1', 'awaiting_merge', { state: 'approved' }), item('a2', 'awaiting_merge', { state: 'approved' }),
         ],
       },
@@ -409,7 +409,7 @@ describe('UrdsWell', () => {
       api.board.mockResolvedValue(board({ verdandi: { items: [
         item('q1', 'queued', { state: 'queued', hasRefined: true, queuePosition: 0 }),
         item('q2', 'queued', { state: 'queued', hasRefined: true, queuePosition: 1 }),
-        item('t2', 'saga', { needsYou: true, state: 'refinement_review', hasRefined: true }),
+        item('t2', 'mimir', { needsYou: true, state: 'refinement_review', hasRefined: true }),
       ] } }));
       render(<UrdsWell />);
       await screen.findByText('Task q1');
@@ -623,13 +623,13 @@ describe('UrdsWell', () => {
       await screen.findByText('Task d1');
       drag(taskCard('d1'), column('Mímir'));
       fireEvent.click(within(confirmBox()).getByRole('button', { name: 'Send back to Mímir' }));
-      await waitFor(() => expect(api.decide).toHaveBeenCalledWith('d1', 'saga'));
+      await waitFor(() => expect(api.decide).toHaveBeenCalledWith('d1', 'mimir'));
       expect(await screen.findByText('409 not now')).toBeTruthy();
     });
 
     it('the confirm is a modal with a rune, a title and an action-named button for each kind of move', async () => {
       api.board.mockResolvedValue(board({ verdandi: { items: [
-        item('h1', 'saga', { state: 'refinement_review', needsYou: true, hasRefined: true }),
+        item('h1', 'mimir', { state: 'refinement_review', needsYou: true, hasRefined: true }),
         item('d1', 'forseti', { state: 'awaiting_decision', needsYou: true, hasRefined: true }),
       ] } }));
       api.handoff.mockResolvedValue({});

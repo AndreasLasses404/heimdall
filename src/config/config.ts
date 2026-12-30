@@ -40,7 +40,7 @@ const fileSchema = z.object({
   anthropicApiKey: z.string().optional(),
   // Older config files list repos; the token decides now, so the key is accepted, ignored and dropped on the next save.
   repos: z.array(z.string()).optional(),
-  agents: z.object({ saga: agent, thor: agent, forseti: agent }).partial().optional(),
+  agents: z.object({ mimir: agent, eitri: agent, forseti: agent }).partial().optional(),
   // Older config files have dollar caps; the subscription's usage window is the only limit now, so the key is
   // accepted, ignored and dropped on the next save.
   budgets: z.unknown().optional(),
@@ -81,6 +81,24 @@ export function apiKeyMissing(cfg: Pick<HeimdallConfig, 'auth' | 'anthropicApiKe
 export const API_KEY_MISSING =
   'auth "apiKey" needs an API key: set anthropicApiKey in config.json or ANTHROPIC_API_KEY in the environment, or use auth "subscription"';
 
+/** Older config files key the agents `saga` / `thor`; they are now `mimir` / `eitri`. A new key wins over an old one. */
+const LEGACY_AGENT_KEYS = { saga: 'mimir', thor: 'eitri' } as const;
+
+function withCurrentAgentKeys(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const agents = (raw as { agents?: unknown }).agents;
+  if (typeof agents !== 'object' || agents === null || Array.isArray(agents)) return raw;
+  const old = agents as Record<string, unknown>;
+  const mapped: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(old)) {
+    if (!(key in LEGACY_AGENT_KEYS)) mapped[key] = value;
+  }
+  for (const [legacy, current] of Object.entries(LEGACY_AGENT_KEYS)) {
+    if (old[legacy] !== undefined && !(current in mapped)) mapped[current] = old[legacy];
+  }
+  return { ...raw, agents: mapped };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig {
   const home = heimdallHome(env);
   const file = join(home, 'config.json');
@@ -95,7 +113,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig
   } catch (e) {
     throw new ConfigError(`Config file ${file} is not valid JSON: ${(e as Error).message}`);
   }
-  const parsed = fileSchema.safeParse(raw);
+  const parsed = fileSchema.safeParse(withCurrentAgentKeys(raw));
   if (!parsed.success) {
     const msg = parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ');
     throw new ConfigError(`Invalid config: ${msg}`);
@@ -103,7 +121,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HeimdallConfig
   const f = parsed.data;
   const d = defaults();
   const agents = {} as Record<AgentName, AgentSettings>;
-  for (const n of ['saga', 'thor', 'forseti'] as const) agents[n] = { ...d.agents[n], ...f.agents?.[n] };
+  for (const n of ['mimir', 'eitri', 'forseti'] as const) agents[n] = { ...d.agents[n], ...f.agents?.[n] };
   const auth = f.auth ?? d.auth;
   if (apiKeyMissing({ auth, anthropicApiKey: f.anthropicApiKey }, env)) throw new ConfigError(`Invalid config: ${API_KEY_MISSING}`);
   return {

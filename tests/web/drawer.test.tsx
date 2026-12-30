@@ -12,18 +12,18 @@ vi.mock('../../web/src/ws.ts', async (orig) => ({
   useEventStream: (h: (ev: StreamEvent) => void) => { ws.handler = h; },
 }));
 vi.mock('../../web/src/views/Home.tsx', () => ({ Home: () => <p>home view</p> }));
-vi.mock('../../web/src/views/Thor.tsx', () => ({ Thor: () => <p>thor view</p> }));
+vi.mock('../../web/src/views/Eitri.tsx', () => ({ Eitri: () => <p>eitri view</p> }));
 vi.mock('../../web/src/views/Forseti.tsx', () => ({ Forseti: () => <p>forseti view</p> }));
 vi.mock('../../web/src/views/TaskView.tsx', () => ({ TaskView: () => <p>task view</p> }));
-vi.mock('../../web/src/views/NewTask.tsx', () => ({ NewTask: () => <p>saga view</p> }));
+vi.mock('../../web/src/views/NewTask.tsx', () => ({ NewTask: () => <p>mimir view</p> }));
 vi.mock('../../web/src/views/Settings.tsx', () => ({ Settings: () => <p>settings view</p> }));
 const { App } = await import('../../web/src/App.tsx');
 const { defaultTaskId } = await import('../../web/src/components/CouncilDrawer.tsx');
 
 const toggle = () => screen.getByRole('button', { name: 'Council' });
 const entries = [
-  { ts: new Date().toISOString(), from: 'saga', to: 'thor', kind: 'handoff', title: 'Brief for Eitri', body: 'Do the login', items: ['form works'] },
-  { ts: new Date().toISOString(), from: 'forseti', to: 'thor', kind: 'forseti_verdict', title: 'Verdict: fix', tone: 'warn' },
+  { ts: new Date().toISOString(), from: 'mimir', to: 'eitri', kind: 'handoff', title: 'Brief for Eitri', body: 'Do the login', items: ['form works'] },
+  { ts: new Date().toISOString(), from: 'forseti', to: 'eitri', kind: 'forseti_verdict', title: 'Verdict: fix', tone: 'warn' },
   { ts: new Date().toISOString(), from: 'owner', kind: 'x', title: 'Hello' },
 ];
 
@@ -137,7 +137,7 @@ describe('Council drawer', () => {
     expect(head.querySelector('[aria-hidden=true]')!.textContent).toBe('→');
     expect(head.querySelector('.sr-only')!.textContent).toBe('to');
     expect(head.querySelector('[aria-label]')).toBeNull();
-    expect(rows[2]!.querySelector('.agent-saga')).toBeTruthy();
+    expect(rows[2]!.querySelector('.agent-mimir')).toBeTruthy();
     expect(rows[2]!.textContent).toContain('Brief for Eitri');
     expect(rows[2]!.textContent).toContain('Do the login');
     expect(rows[2]!.textContent).toContain('form works');

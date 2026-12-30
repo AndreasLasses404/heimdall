@@ -34,7 +34,7 @@ describe('Forseti page', () => {
 
   it('shows the reviewing task with only Forseti output', async () => {
     api.taskPage.mockResolvedValue({ items: [mkTask('r1', { state: 'reviewing', issueNumber: 4 })] });
-    api.stream.mockResolvedValue([ev('thor', 'building'), ev('forseti', 'reading the diff')]);
+    api.stream.mockResolvedValue([ev('eitri', 'building'), ev('forseti', 'reading the diff')]);
     render(<Forseti />);
     expect(await screen.findByText('reading the diff')).toBeTruthy();
     expect(screen.queryByText('building')).toBeNull();

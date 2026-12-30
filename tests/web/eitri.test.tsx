@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({ taskPage: vi.fn(), stream: vi.fn(), reorder: vi.
 const spendOf = (auth: 'subscription' | 'apiKey') => ({ todayUsd: 0, monthUsd: 0, caps: { dailyUsd: 20 }, auth, rateLimits: [] });
 vi.mock('../../web/src/api.ts', () => ({ api }));
 vi.mock('../../web/src/ws.ts', async (orig) => ({ ...(await orig<typeof import('../../web/src/ws.ts')>()), useEventStream: () => {} }));
-const { Thor } = await import('../../web/src/views/Thor.tsx');
+const { Eitri } = await import('../../web/src/views/Eitri.tsx');
 
 const ev = (agent: StreamEvent['agent'], text: string, seq: number): StreamEvent =>
   ({ taskId: 'b1', runId: `r-${agent}`, agent, seq, ts: 'x', kind: 'text', payload: { text } });
@@ -20,7 +20,7 @@ describe('Eitri page', () => {
 
   it('shows plain empty states', async () => {
     api.taskPage.mockResolvedValue({ items: [] });
-    render(<Thor />);
+    render(<Eitri />);
     expect(await screen.findByText('Eitri is idle.')).toBeTruthy();
     expect(screen.getByText('Queue is empty.')).toBeTruthy();
     expect(screen.getByText('Eitri has not finished any work yet.')).toBeTruthy();
@@ -28,8 +28,8 @@ describe('Eitri page', () => {
 
   it('shows the building task with only Eitri output', async () => {
     api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5 })] });
-    api.stream.mockResolvedValue([ev('thor', 'forging', 1), ev('forseti', 'reviewing', 1)]);
-    render(<Thor />);
+    api.stream.mockResolvedValue([ev('eitri', 'forging', 1), ev('forseti', 'reviewing', 1)]);
+    render(<Eitri />);
     const forge = (await screen.findByRole('heading', { name: 'At the forge' })).closest('section')!;
     expect(within(forge).getByRole('link', { name: 'o/r#5' }).getAttribute('href')).toBe('#/task/b1');
     expect(await within(forge).findByText('forging')).toBeTruthy();
@@ -37,20 +37,20 @@ describe('Eitri page', () => {
   });
 
   const resultEv = (): StreamEvent =>
-    ({ taskId: 'b1', runId: 'r-thor', agent: 'thor', seq: 2, ts: 'x', kind: 'result', payload: { total_cost_usd: 0.42, num_turns: 3 } });
+    ({ taskId: 'b1', runId: 'r-eitri', agent: 'eitri', seq: 2, ts: 'x', kind: 'result', payload: { total_cost_usd: 0.42, num_turns: 3 } });
 
   it('labels the run cost as API-equivalent in subscription mode', async () => {
     api.spend.mockResolvedValue(spendOf('subscription'));
     api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5 })] });
     api.stream.mockResolvedValue([resultEv()]);
-    render(<Thor />);
+    render(<Eitri />);
     expect(await screen.findByText('done - 3 turns, ≈$0.42 API-equivalent')).toBeTruthy();
   });
 
   it('keeps the plain run cost in API-key mode', async () => {
     api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5 })] });
     api.stream.mockResolvedValue([resultEv()]);
-    render(<Thor />);
+    render(<Eitri />);
     expect(await screen.findByText('done - 3 turns, $0.42')).toBeTruthy();
   });
 
@@ -58,7 +58,7 @@ describe('Eitri page', () => {
     api.spend.mockRejectedValue(new Error('down'));
     api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5 })] });
     api.stream.mockResolvedValue([resultEv()]);
-    render(<Thor />);
+    render(<Eitri />);
     expect(await screen.findByText('done - 3 turns, $0.42')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -66,13 +66,13 @@ describe('Eitri page', () => {
   it('says output is unavailable when the stream cannot be fetched', async () => {
     api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building' })] });
     api.stream.mockRejectedValue(new Error('down'));
-    render(<Thor />);
+    render(<Eitri />);
     expect(await screen.findByText('Output unavailable')).toBeTruthy();
   });
 
   it('lists the queue in order', async () => {
     api.taskPage.mockResolvedValue({ items: [mkTask('q2', { issueNumber: 2, queuePosition: 2 }), mkTask('q1', { issueNumber: 1, queuePosition: 1 })] });
-    render(<Thor />);
+    render(<Eitri />);
     const q = (await screen.findByRole('heading', { name: 'Queue' })).closest('section')!;
     await within(q).findAllByRole('link');
     expect(within(q).getAllByRole('link').map((l) => l.textContent)).toEqual(['o/r#1', 'o/r#2']);
@@ -84,7 +84,7 @@ describe('Eitri page', () => {
       mkTask('new', { state: 'reviewing', issueNumber: 2, updatedAt: '2026-02-01T00:00:00Z', lastReport: report({ testsPassed: false, filesChanged: ['x.ts'], summary: 'Half done' }) }),
       mkTask('none', { issueNumber: 3 }),
     ] });
-    render(<Thor />);
+    render(<Eitri />);
     const sec = (await screen.findByRole('heading', { name: 'Recent work' })).closest('section')!;
     await within(sec).findByText('Half done');
     expect(within(sec).getAllByRole('link').map((l) => l.textContent)).toEqual(['o/r#2', 'o/r#1']);
@@ -96,18 +96,18 @@ describe('Eitri page', () => {
 
   it('has an h1 beside a decorative Eitri rune tile', async () => {
     api.taskPage.mockResolvedValue({ items: [] });
-    const { container } = render(<Thor />);
+    const { container } = render(<Eitri />);
     await screen.findByText('Eitri is idle.');
     expect(screen.getByRole('heading', { level: 1, name: 'Eitri' })).toBeTruthy();
     const tile = container.querySelector('.page-tile')!;
     expect(tile.getAttribute('aria-hidden')).toBe('true');
-    expect(tile.classList.contains('tone-tile-thor')).toBe(true);
+    expect(tile.classList.contains('tone-tile-eitri')).toBe(true);
   });
 
   it('heads a live run with its repo, state, fix round and cost', async () => {
     api.taskPage.mockResolvedValue({ items: [mkTask('b1', { state: 'building', issueNumber: 5, fixRound: 1, spend: 0.71 })] });
     api.stream.mockResolvedValue([]);
-    const { container } = render(<Thor />);
+    const { container } = render(<Eitri />);
     await screen.findByRole('link', { name: 'o/r#5' });
     const head = container.querySelector('.forge-run-head') as HTMLElement;
     expect(within(head).getByText('o/r')).toBeTruthy();

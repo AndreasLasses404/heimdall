@@ -19,7 +19,7 @@ const repoSelect = async () => {
 };
 const startButton = () => screen.getByRole('button', { name: 'Start with Mímir' }) as HTMLButtonElement;
 const panel = (name: string) => screen.getByRole('heading', { level: 2, name }).closest('section')!;
-const refined = (title: string) => ({ title, goal: '', context: '', acceptanceCriteria: [], outOfScope: [], notesForThor: '' }) as unknown as Task['refined'];
+const refined = (title: string) => ({ title, goal: '', context: '', acceptanceCriteria: [], outOfScope: [], notesForEitri: '' }) as unknown as Task['refined'];
 
 describe('NewTask', () => {
   beforeEach(() => {
@@ -48,7 +48,7 @@ describe('NewTask', () => {
     const { container } = render(<NewTask />);
     await repoSelect();
     expect(screen.getByRole('heading', { level: 1, name: 'Mímir' })).toBeTruthy();
-    expect(container.querySelector('.saga-tile')!.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('.mimir-tile')!.getAttribute('aria-hidden')).toBe('true');
     const tabs = screen.getByRole('tablist', { name: 'Task source' });
     const [prompt, issue] = within(tabs).getAllByRole('tab');
     expect(prompt!.getAttribute('aria-selected')).toBe('true');

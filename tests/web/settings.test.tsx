@@ -10,8 +10,8 @@ const { Settings } = await import('../../web/src/views/Settings.tsx');
 const cfg: S = {
   port: 4321, auth: 'subscription',
   agents: {
-    saga: { model: 'm', effort: 'high', maxTurns: 30 },
-    thor: { model: 'm', effort: 'high', maxTurns: 200 },
+    mimir: { model: 'm', effort: 'high', maxTurns: 30 },
+    eitri: { model: 'm', effort: 'high', maxTurns: 200 },
     forseti: { model: 'm', effort: 'high', maxTurns: 60 },
   },
   network: { defaultAllowedDomains: [], perRepo: {} },
@@ -119,40 +119,40 @@ describe('Settings', () => {
 
     it('groups each agent under its name and job, with titled fields in one compact row and no descriptions', async () => {
       render(<Settings />);
-      const thor = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
-      for (const title of ['Model', 'Effort', 'Max turns']) expect(help(within(thor).getByLabelText(title)), title).toBe('');
-      expect((within(thor).getByLabelText('Max turns') as HTMLInputElement).value).toBe('200');
-      expect(thor.querySelector('.agent-fields')?.children).toHaveLength(3);
+      const eitri = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
+      for (const title of ['Model', 'Effort', 'Max turns']) expect(help(within(eitri).getByLabelText(title)), title).toBe('');
+      expect((within(eitri).getByLabelText('Max turns') as HTMLInputElement).value).toBe('200');
+      expect(eitri.querySelector('.agent-fields')?.children).toHaveLength(3);
       expect(screen.getByRole('group', { name: 'Mímir — Refines tasks' })).toBeTruthy();
       expect(screen.getByRole('group', { name: 'Forseti — Reviews PRs' })).toBeTruthy();
     });
 
     it('picks the model from a dropdown, keeping a configured model that is not in the list', async () => {
-      api.settings.mockResolvedValue({ ...cfg, agents: { ...cfg.agents, thor: { ...cfg.agents.thor, model: 'claude-sonnet-5-5' } } });
+      api.settings.mockResolvedValue({ ...cfg, agents: { ...cfg.agents, eitri: { ...cfg.agents.eitri, model: 'claude-sonnet-5-5' } } });
       api.saveSettings.mockResolvedValue({ ...cfg, restartRequired: false });
       render(<Settings />);
-      const thor = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
-      const model = within(thor).getByLabelText('Model') as HTMLSelectElement;
+      const eitri = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
+      const model = within(eitri).getByLabelText('Model') as HTMLSelectElement;
       expect(model.tagName).toBe('SELECT');
       expect(model.value).toBe('claude-sonnet-5-5');
       expect([...model.options].map((o) => o.value)).toEqual(expect.arrayContaining(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']));
       // Mímir's configured model 'm' is unknown: it stays selectable so saving doesn't silently change it.
-      const saga = within(screen.getByRole('group', { name: 'Mímir — Refines tasks' })).getByLabelText('Model') as HTMLSelectElement;
-      expect(saga.value).toBe('m');
+      const mimir = within(screen.getByRole('group', { name: 'Mímir — Refines tasks' })).getByLabelText('Model') as HTMLSelectElement;
+      expect(mimir.value).toBe('m');
       fireEvent.change(model, { target: { value: 'claude-opus-5-5' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
       await screen.findByText('Saved.');
-      expect(api.saveSettings.mock.calls[0]![0].agents).toMatchObject({ thor: { model: 'claude-opus-5-5' }, saga: { model: 'm' } });
+      expect(api.saveSettings.mock.calls[0]![0].agents).toMatchObject({ eitri: { model: 'claude-opus-5-5' }, mimir: { model: 'm' } });
     });
 
     it('still saves an edited agent setting', async () => {
       api.saveSettings.mockResolvedValue({ ...cfg, restartRequired: false });
       render(<Settings />);
-      const thor = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
-      fireEvent.change(within(thor).getByLabelText('Max turns'), { target: { value: '150' } });
+      const eitri = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
+      fireEvent.change(within(eitri).getByLabelText('Max turns'), { target: { value: '150' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
       await screen.findByText('Saved.');
-      expect(api.saveSettings.mock.calls[0]![0].agents.thor.maxTurns).toBe(150);
+      expect(api.saveSettings.mock.calls[0]![0].agents.eitri.maxTurns).toBe(150);
     });
   });
 
@@ -168,8 +168,8 @@ describe('Settings', () => {
 
   it('shows each agent rune beside its name, hidden from assistive tech', async () => {
     render(<Settings />);
-    const thor = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
-    const rune = thor.querySelector('.agent-rune')!;
+    const eitri = await screen.findByRole('group', { name: 'Eitri — Writes the code' });
+    const rune = eitri.querySelector('.agent-rune')!;
     expect(rune.textContent).toBe('ᚲ');
     expect(rune.getAttribute('aria-hidden')).toBe('true');
   });

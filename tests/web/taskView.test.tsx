@@ -71,7 +71,7 @@ describe('TaskView', () => {
 
   describe('header', () => {
     it('shows the breadcrumb, the title and the links that exist', async () => {
-      api.task.mockResolvedValue(detail({ state: 'building', issueNumber: 3, prNumber: 4, branch: 'heimdall/3-x', refined: { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: [], outOfScope: [], notesForThor: '' } }));
+      api.task.mockResolvedValue(detail({ state: 'building', issueNumber: 3, prNumber: 4, branch: 'heimdall/3-x', refined: { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: [], outOfScope: [], notesForEitri: '' } }));
       render(<TaskView id="t1" />);
       expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Add widget');
       expect(screen.getByRole('link', { name: "Urd's Well" }).getAttribute('href')).toBe('#/well');
@@ -138,7 +138,7 @@ describe('TaskView', () => {
     it('has a Timeline aside and a Live stream section, and the verdict only when there is one', async () => {
       api.task.mockResolvedValue(detail({
         state: 'building', fixRound: 1, prNumber: 7,
-        transitions: [{ ts: '2026-01-01T10:00:00Z', event: 'saga_done', fromState: 'refining', toState: 'refinement_review' }, { ts: '2026-01-01T11:00:00Z', event: 'handoff', fromState: 'refinement_review', toState: 'building' }],
+        transitions: [{ ts: '2026-01-01T10:00:00Z', event: 'mimir_done', fromState: 'refining', toState: 'refinement_review' }, { ts: '2026-01-01T11:00:00Z', event: 'handoff', fromState: 'refinement_review', toState: 'building' }],
         lastVerdict: { verdict: 'fix', summary: 'Needs work', findings: [{ severity: 'major', file: 'a.ts', line: 3, explanation: 'Bad key', suggestion: 'Use the header' }] },
       }));
       render(<TaskView id="t1" />);
@@ -266,7 +266,7 @@ describe('TaskView', () => {
   });
 
   describe('refinement review (F6)', () => {
-    const refined = { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: ['works'], outOfScope: [], notesForThor: '' };
+    const refined = { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: ['works'], outOfScope: [], notesForEitri: '' };
 
     it('Ask Mímir to revise sends the feedback to Mímir', async () => {
       api.message.mockResolvedValue({});
@@ -283,25 +283,25 @@ describe('TaskView', () => {
       expect((await screen.findByRole('button', { name: 'Hand to Eitri' }) as HTMLButtonElement).disabled).toBe(true);
     });
 
-    const sagaSaid = (questions: string[], refinedTask?: typeof refined) =>
-      ({ role: 'saga' as const, reply: { findings: 'f', questions, refinedTask }, ts: 'now' });
+    const mimirSaid = (questions: string[], refinedTask?: typeof refined) =>
+      ({ role: 'mimir' as const, reply: { findings: 'f', questions, refinedTask }, ts: 'now' });
 
     it("Hand to Eitri says it accepts Mímir's defaults while his latest reply has questions", async () => {
-      api.task.mockResolvedValue(detail({ state: 'refinement_review', refined, conversation: [sagaSaid(['Which db?'], refined)] }));
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', refined, conversation: [mimirSaid(['Which db?'], refined)] }));
       render(<TaskView id="t1" />);
       const btn = await screen.findByRole('button', { name: "Hand to Eitri (accept Mímir's defaults)" }) as HTMLButtonElement;
       expect(btn.disabled).toBe(false);
     });
 
     it('Hand to Eitri keeps its plain label when only an earlier reply had questions', async () => {
-      const conversation = [sagaSaid(['Q?'], refined), { role: 'owner' as const, text: 'A', ts: 'now' }, sagaSaid([], refined)];
+      const conversation = [mimirSaid(['Q?'], refined), { role: 'owner' as const, text: 'A', ts: 'now' }, mimirSaid([], refined)];
       api.task.mockResolvedValue(detail({ state: 'refinement_review', refined, conversation }));
       render(<TaskView id="t1" />);
       expect(await screen.findByRole('button', { name: 'Hand to Eitri' })).toBeTruthy();
     });
 
     it('questions without a refined task keep the plain, disabled button', async () => {
-      api.task.mockResolvedValue(detail({ state: 'refinement_review', conversation: [sagaSaid(['Q?'])] }));
+      api.task.mockResolvedValue(detail({ state: 'refinement_review', conversation: [mimirSaid(['Q?'])] }));
       render(<TaskView id="t1" />);
       expect((await screen.findByRole('button', { name: 'Hand to Eitri' }) as HTMLButtonElement).disabled).toBe(true);
     });
@@ -314,21 +314,21 @@ describe('TaskView', () => {
 
     it('puts the reply box in the Mímir panel above the conversation, newest message first', async () => {
       const conversation = [
-        { role: 'owner' as const, text: 'first ask', ts: 'now' }, sagaSaid(['Q?'], refined),
-        { role: 'owner' as const, text: 'my answer', ts: 'now' }, sagaSaid([], refined),
+        { role: 'owner' as const, text: 'first ask', ts: 'now' }, mimirSaid(['Q?'], refined),
+        { role: 'owner' as const, text: 'my answer', ts: 'now' }, mimirSaid([], refined),
       ];
       api.task.mockResolvedValue(detail({ state: 'refinement_review', refined, conversation }));
       render(<TaskView id="t1" />);
       const label = await screen.findByText('Your reply to Mímir');
       const heading = screen.getByText('Conversation');
-      const panel = heading.closest('.saga-panel')!;
+      const panel = heading.closest('.mimir-panel')!;
       const box = label.closest('.reply-box')!;
       expect(panel.contains(box)).toBe(true);
-      const msgs = panel.querySelectorAll('[data-testid="saga-msg"], [data-testid="owner-msg"]');
+      const msgs = panel.querySelectorAll('[data-testid="mimir-msg"], [data-testid="owner-msg"]');
       expect(msgs).toHaveLength(4);
       expect(heading.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(box.compareDocumentPosition(msgs[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(msgs[0]!.getAttribute('data-testid')).toBe('saga-msg');
+      expect(msgs[0]!.getAttribute('data-testid')).toBe('mimir-msg');
       expect(msgs[1]!.textContent).toBe('my answer');
     });
 
@@ -373,10 +373,10 @@ describe('TaskView', () => {
   });
 
   describe('agent reports', () => {
-    const refined = { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: ['works'], outOfScope: [], notesForThor: '' };
+    const refined = { title: 'Add widget', goal: 'g', context: 'c', acceptanceCriteria: ['works'], outOfScope: [], notesForEitri: '' };
     const report = {
       from: 'forseti' as const, reason: 'fix_cap_reached' as const, happened: 'Findings remain after the fixes.', tried: ['2 fix rounds'],
-      blocking: 'One blocker is open.', recommendation: 'saga' as const, recommendationReason: 'The task needs a rethink',
+      blocking: 'One blocker is open.', recommendation: 'mimir' as const, recommendationReason: 'The task needs a rethink',
     };
 
     it('shows the latest report in the decision panel and in the conversation, with the recommended button marked', async () => {
@@ -416,8 +416,8 @@ describe('TaskView', () => {
   it('disables Eitri in the decision panel when the task was never refined', async () => {
     api.task.mockResolvedValue(detail({ state: 'awaiting_decision', decisionReason: 'error', decisionDetail: 'boom' }));
     render(<TaskView id="t1" />);
-    const thor = await screen.findByRole('button', { name: 'Send to Eitri' });
-    expect((thor as HTMLButtonElement).disabled).toBe(true);
+    const eitri = await screen.findByRole('button', { name: 'Send to Eitri' });
+    expect((eitri as HTMLButtonElement).disabled).toBe(true);
   });
   it('a task paused by the usage window says when it resumes by itself, with no raise control and no needs-you badge', async () => {
     const resumeAt = '2026-12-07T15:00:00.000Z';

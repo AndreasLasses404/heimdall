@@ -53,8 +53,8 @@ describe('http api', () => {
     cfg = {
       home: dir, port: 4321, githubToken: 'ghp_SECRET', auth: 'subscription', anthropicApiKey: 'sk-SECRET',
       agents: {
-        saga: { model: 'm', effort: 'high', maxTurns: 30 },
-        thor: { model: 'm', effort: 'high', maxTurns: 200 },
+        mimir: { model: 'm', effort: 'high', maxTurns: 30 },
+        eitri: { model: 'm', effort: 'high', maxTurns: 200 },
         forseti: { model: 'm', effort: 'high', maxTurns: 60 },
       },
       network: { defaultAllowedDomains: ['a.com'], perRepo: {} },
@@ -114,12 +114,12 @@ describe('http api', () => {
   it('POST /decision passes the selected findings through and rejects bad ones', async () => {
     store.insert(mkTask('t1', 'awaiting_decision'));
     const post = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/tasks/t1/decision', headers: HOST, payload });
-    expect((await post({ choice: 'thor', notes: 'n', findings: [0, 2] })).statusCode).toBe(200);
-    expect(sent.at(-1)).toEqual({ id: 't1', event: { type: 'owner_decision', choice: 'thor', notes: 'n', findings: [0, 2] } });
-    expect((await post({ choice: 'thor' })).statusCode).toBe(200);
-    expect(sent.at(-1)!.event).toMatchObject({ type: 'owner_decision', choice: 'thor', findings: undefined });
+    expect((await post({ choice: 'eitri', notes: 'n', findings: [0, 2] })).statusCode).toBe(200);
+    expect(sent.at(-1)).toEqual({ id: 't1', event: { type: 'owner_decision', choice: 'eitri', notes: 'n', findings: [0, 2] } });
+    expect((await post({ choice: 'eitri' })).statusCode).toBe(200);
+    expect(sent.at(-1)!.event).toMatchObject({ type: 'owner_decision', choice: 'eitri', findings: undefined });
     const before = sent.length;
-    for (const findings of [[-1], [1.5], ['0'], 'all']) expect((await post({ choice: 'thor', findings })).statusCode).toBe(400);
+    for (const findings of [[-1], [1.5], ['0'], 'all']) expect((await post({ choice: 'eitri', findings })).statusCode).toBe(400);
     expect(sent).toHaveLength(before);
   });
 
@@ -361,7 +361,7 @@ describe('http api', () => {
     expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0]).not.toHaveProperty('auth');
     expect((await app.inject({ method: 'GET', url: '/api/board', headers: HOST })).body).not.toContain('"auth"');
     expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0].spend).toBe(0);
-    store.recordCost({ taskId: 't1', runId: 'r', agent: 'thor', usd: 0.6, ts: new Date().toISOString(), estimated: true });
+    store.recordCost({ taskId: 't1', runId: 'r', agent: 'eitri', usd: 0.6, ts: new Date().toISOString(), estimated: true });
     expect((await app.inject({ method: 'GET', url: '/api/tasks', headers: HOST })).json().items[0]).toMatchObject({ spend: 0.6, spendEstimated: true });
     expect((await app.inject({ method: 'GET', url: '/api/tasks/t1/stream?afterSeq=-1', headers: HOST })).statusCode).toBe(400);
     expect((await app.inject({ method: 'GET', url: '/api/tasks/t1/stream?afterSeq=0', headers: HOST })).json()).toEqual([]);
@@ -372,7 +372,7 @@ describe('http api', () => {
   it('ws receives published bus event', async () => {
     const ws = await app.injectWS('/ws', { headers: HOST });
     const got = new Promise<string>((res) => ws.once('message', (d: Buffer) => res(d.toString())));
-    const ev: StreamEvent = { taskId: 't1', runId: 'r', agent: 'thor', seq: 1, ts: 'now', kind: 'text', payload: 'hi' };
+    const ev: StreamEvent = { taskId: 't1', runId: 'r', agent: 'eitri', seq: 1, ts: 'now', kind: 'text', payload: 'hi' };
     bus.publish(ev);
     expect(JSON.parse(await got)).toEqual(ev);
     ws.terminate();

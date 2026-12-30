@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COUNCIL_ID, CouncilDrawer } from './components/CouncilDrawer.tsx';
 import { UsageHeader } from './components/UsageHeader.tsx';
-import { Thor } from './views/Thor.tsx';
+import { Eitri } from './views/Eitri.tsx';
 import { Forseti } from './views/Forseti.tsx';
 import { Review } from './views/Review.tsx';
 import { Home } from './views/Home.tsx';
@@ -21,15 +21,15 @@ function useHash(): string {
   return hash;
 }
 
-type Tone = 'gold' | 'well' | 'saga' | 'thor' | 'forseti' | 'muted';
-type Route = 'home' | 'well' | 'new' | 'thor' | 'forseti' | 'settings' | 'task' | 'review';
+type Tone = 'gold' | 'well' | 'mimir' | 'eitri' | 'forseti' | 'muted';
+type Route = 'home' | 'well' | 'new' | 'eitri' | 'forseti' | 'settings' | 'task' | 'review';
 
 /** The sidebar, top to bottom. Each agent says its job in a few words; Settings sits apart at the bottom. */
 const NAV: Array<{ route: Route; href: string; label: string; rune: string; tone: Tone; job?: string; bottom?: boolean }> = [
   { route: 'home', href: '#/', label: 'Home', rune: 'ᛟ', tone: 'gold' },
   { route: 'well', href: '#/well', label: "Urd's Well", rune: 'ᛚ', tone: 'well', job: 'The task board' },
-  { route: 'new', href: '#/new', label: AGENTS.saga.name, rune: AGENTS.saga.rune, tone: 'saga', job: AGENTS.saga.job },
-  { route: 'thor', href: '#/thor', label: AGENTS.thor.name, rune: AGENTS.thor.rune, tone: 'thor', job: AGENTS.thor.job },
+  { route: 'new', href: '#/new', label: AGENTS.mimir.name, rune: AGENTS.mimir.rune, tone: 'mimir', job: AGENTS.mimir.job },
+  { route: 'eitri', href: '#/eitri', label: AGENTS.eitri.name, rune: AGENTS.eitri.rune, tone: 'eitri', job: AGENTS.eitri.job },
   { route: 'forseti', href: '#/forseti', label: AGENTS.forseti.name, rune: AGENTS.forseti.rune, tone: 'forseti', job: AGENTS.forseti.job },
   { route: 'settings', href: '#/settings', label: 'Settings', rune: 'ᛇ', tone: 'muted', bottom: true },
 ];
@@ -56,12 +56,12 @@ export function App() {
   const closeCouncil = useCallback(() => { setCouncil(false); toggleRef.current?.focus(); }, [setCouncil]);
   const hash = useHash();
   const parts = hash.replace(/^#\/?/, '').split('/');
-  const route: Route = parts[0] === 'new' ? 'new' : parts[0] === 'task' && parts[1] ? 'task' : parts[0] === 'review' && parts[1] ? 'review' : parts[0] === 'settings' ? 'settings' : parts[0] === 'thor' ? 'thor' : parts[0] === 'forseti' ? 'forseti' : parts[0] === 'well' ? 'well' : 'home';
+  const route: Route = parts[0] === 'new' ? 'new' : parts[0] === 'task' && parts[1] ? 'task' : parts[0] === 'review' && parts[1] ? 'review' : parts[0] === 'settings' ? 'settings' : parts[0] === 'eitri' || parts[0] === 'thor' /* the old name still opens Eitri's page */ ? 'eitri' : parts[0] === 'forseti' ? 'forseti' : parts[0] === 'well' ? 'well' : 'home';
   let view;
   if (route === 'new') view = <NewTask />;
   else if (route === 'task') view = <TaskView key={parts[1]} id={decodeURIComponent(parts[1])} />;
   else if (route === 'review') view = <Review key={parts[1]} id={decodeURIComponent(parts[1]!)} />;
-  else if (route === 'thor') view = <Thor />;
+  else if (route === 'eitri') view = <Eitri />;
   else if (route === 'forseti') view = <Forseti />;
   else if (route === 'settings') view = <Settings />;
   else if (route === 'well') view = <UrdsWell />;

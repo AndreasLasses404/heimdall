@@ -41,7 +41,7 @@ The Merge button merges with Contents and Pull requests (both write). Heimdall p
 
 Recommended: enable branch protection on each repo's default branch (require a PR, no force pushes) so nothing lands without you. Note that Forseti's review is a COMMENT review, which GitHub does not count as an approval, and you cannot approve your own PR: a rule requiring approving reviews will make GitHub report the PR as blocked, so Heimdall will refuse to merge it (merge it on GitHub instead, or drop that rule). Required status checks work as usual: Heimdall merges only when GitHub reports the PR `clean`, `has_hooks` or `unstable` (only non-required checks failing or pending).
 
-The token never enters an agent's environment or any repo an agent can write. Per task, Heimdall keeps its own clone under `~/.heimdall/trusted/<task>`, which no agent can write; Heimdall never runs git as itself against Thor's workspace: his HEAD leaves it only as a bundle that git writes from inside a bubblewrap jail that sees nothing but the workspace (no network, no home, no other repos). The bundle is checked in a throwaway quarantine repo (size cap 500 MB, 2-minute timeout; the checkout it would produce is capped too: 100 MB per new file, 1 GB growth, 100,000 new files), and only an accepted commit reaches the trusted clone. Pushes, diffs and Forseti's review worktree come only from there. Heimdall's own git ignores your `~/.gitconfig` and the system config.
+The token never enters an agent's environment or any repo an agent can write. Per task, Heimdall keeps its own clone under `~/.heimdall/trusted/<task>`, which no agent can write; Heimdall never runs git as itself against Eitri's workspace: his HEAD leaves it only as a bundle that git writes from inside a bubblewrap jail that sees nothing but the workspace (no network, no home, no other repos). The bundle is checked in a throwaway quarantine repo (size cap 500 MB, 2-minute timeout; the checkout it would produce is capped too: 100 MB per new file, 1 GB growth, 100,000 new files), and only an accepted commit reaches the trusted clone. Pushes, diffs and Forseti's review worktree come only from there. Heimdall's own git ignores your `~/.gitconfig` and the system config.
 
 Heimdall's git runs with a minimal environment (`PATH`, `HOME`, `LANG`). If you are behind a proxy or a TLS-inspecting network, set `"git": { "inheritNetworkEnv": true }` in `config.json` and Heimdall's git also gets these variables from Heimdall's own environment, when they are set: `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`, `ALL_PROXY`, `all_proxy`, `NO_PROXY`, `no_proxy`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`. Nothing else is passed. It is off by default and covers only Heimdall's own git (clone, fetch, push), not the GitHub API client or the agents. Restart Heimdall after changing it.
 
@@ -55,8 +55,8 @@ Create `~/.heimdall/config.json` and lock it down. Heimdall refuses to start if 
   "githubToken": "github_pat_...",
   "auth": "subscription",
   "agents": {
-    "saga":    { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 30 },
-    "thor":    { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 200 },
+    "mimir":    { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 30 },
+    "eitri":    { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 200 },
     "forseti": { "model": "claude-opus-5-5", "effort": "high", "maxTurns": 60 }
   },
   "network": { "defaultAllowedDomains": ["registry.npmjs.org"], "perRepo": {} },
@@ -99,7 +99,7 @@ Opus uses the allowance fastest. To stretch it, set Forseti to Sonnet (`"forseti
 
 ### Per-agent model and effort
 
-Each of `saga`, `thor` and `forseti` takes its own `model`, `effort` (`low`, `medium`, `high`, `xhigh`, `max`) and `maxTurns`. All default to `claude-opus-5-5` with adaptive thinking, effort `high`, and maxTurns 30 / 200 / 60. They can also be edited from the Settings page in the UI.
+Each of `mimir`, `eitri` and `forseti` takes its own `model`, `effort` (`low`, `medium`, `high`, `xhigh`, `max`) and `maxTurns`. All default to `claude-opus-5-5` with adaptive thinking, effort `high`, and maxTurns 30 / 200 / 60. They can also be edited from the Settings page in the UI.
 
 ## Run
 

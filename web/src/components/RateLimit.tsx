@@ -41,7 +41,7 @@ export function RateLimitPanel({ limits }: { limits: RateLimitSnapshot[] }) {
   const Wrapper = rejected ? NeedsYouPanel : StonePanel;
   return (
     <Wrapper>
-      <PanelHeading rune="ᛃ" runeClassName="tone-saga">Pro usage</PanelHeading>
+      <PanelHeading rune="ᛃ" runeClassName="tone-mimir">Pro usage</PanelHeading>
       <div className="limit-list">
         {sorted.map((l, i) => {
           const label = windowLabel(l.rateLimitType);

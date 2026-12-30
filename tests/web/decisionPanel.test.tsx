@@ -32,20 +32,20 @@ describe('DecisionPanel', () => {
     }
   });
 
-  it('thor passes notes', () => {
+  it('eitri passes notes', () => {
     const onDecide = vi.fn();
     render(<DecisionPanel onDecide={onDecide} />);
     fireEvent.change(screen.getByLabelText('Notes for the next run (optional)'), { target: { value: 'use the retry helper' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send to Eitri' }));
-    expect(onDecide).toHaveBeenCalledWith('thor', 'use the retry helper');
+    expect(onDecide).toHaveBeenCalledWith('eitri', 'use the retry helper');
   });
 
-  it('saga passes notes (M1)', () => {
+  it('mimir passes notes (M1)', () => {
     const onDecide = vi.fn();
     render(<DecisionPanel onDecide={onDecide} />);
     fireEvent.change(screen.getByLabelText('Notes for the next run (optional)'), { target: { value: 'split the API part out' } });
     fireEvent.click(screen.getByRole('button', { name: 'Back to Mímir' }));
-    expect(onDecide).toHaveBeenCalledWith('saga', 'split the API part out');
+    expect(onDecide).toHaveBeenCalledWith('mimir', 'split the API part out');
   });
 
   it.each([
@@ -55,7 +55,7 @@ describe('DecisionPanel', () => {
     ['error', 'The run failed'],
     ['interrupted', 'The run was interrupted (Heimdall restarted)'],
     ['tests_failed', "Eitri's tests still fail after 2 automatic retries"],
-    ['thor_blocked', "Eitri can't build the task as specified, even after 2 revisions"],
+    ['eitri_blocked', "Eitri can't build the task as specified, even after 2 revisions"],
   ] as const)('heading for %s is reason-specific (M2)', (reason, heading) => {
     render(<DecisionPanel onDecide={vi.fn()} reason={reason} detail="boom" />);
     const p = screen.getByTestId('decision-reason');
@@ -91,24 +91,24 @@ describe('DecisionPanel', () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /naming is off/ }));
       fireEvent.change(screen.getByLabelText('Notes for the next run (optional)'), { target: { value: 'be brief' } });
       fireEvent.click(screen.getByRole('button', { name: 'Send to Eitri' }));
-      expect(onDecide).toHaveBeenCalledWith('thor', 'be brief', [0]);
+      expect(onDecide).toHaveBeenCalledWith('eitri', 'be brief', [0]);
     });
 
     it('sends every index when none is unticked, and none when all are', () => {
       const onDecide = vi.fn();
       render(<DecisionPanel onDecide={onDecide} verdict={verdict} />);
       fireEvent.click(screen.getByRole('button', { name: 'Send to Eitri' }));
-      expect(onDecide).toHaveBeenLastCalledWith('thor', '', [0, 1]);
+      expect(onDecide).toHaveBeenLastCalledWith('eitri', '', [0, 1]);
       for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
       fireEvent.click(screen.getByRole('button', { name: 'Send to Eitri' }));
-      expect(onDecide).toHaveBeenLastCalledWith('thor', '', []);
+      expect(onDecide).toHaveBeenLastCalledWith('eitri', '', []);
     });
 
     it('Back to Mímir does not send findings', () => {
       const onDecide = vi.fn();
       render(<DecisionPanel onDecide={onDecide} verdict={verdict} />);
       fireEvent.click(screen.getByRole('button', { name: 'Back to Mímir' }));
-      expect(onDecide).toHaveBeenCalledWith('saga', '');
+      expect(onDecide).toHaveBeenCalledWith('mimir', '');
     });
   });
 
@@ -117,20 +117,20 @@ describe('DecisionPanel', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
-  it('thor is disabled when canThor is false', () => {
+  it('eitri is disabled when canEitri is false', () => {
     const onDecide = vi.fn();
-    render(<DecisionPanel onDecide={onDecide} canThor={false} />);
-    const thor = screen.getByRole('button', { name: 'Send to Eitri' }) as HTMLButtonElement;
-    expect(thor.disabled).toBe(true);
-    fireEvent.click(thor);
+    render(<DecisionPanel onDecide={onDecide} canEitri={false} />);
+    const eitri = screen.getByRole('button', { name: 'Send to Eitri' }) as HTMLButtonElement;
+    expect(eitri.disabled).toBe(true);
+    fireEvent.click(eitri);
     expect(onDecide).not.toHaveBeenCalled();
   });
 
   describe("with an agent's report", () => {
     const report: AgentReport = {
-      from: 'thor', reason: 'tests_failed', happened: 'Eitri finished building without passing tests.',
+      from: 'eitri', reason: 'tests_failed', happened: 'Eitri finished building without passing tests.',
       tried: ['2 automatic retries were made'], blocking: 'Tests run: npm test (2 failed)',
-      recommendation: 'thor', recommendationReason: 'The work stays on the branch, so Eitri can try again',
+      recommendation: 'eitri', recommendationReason: 'The work stays on the branch, so Eitri can try again',
     };
 
     it('shows the agent, what happened, what blocks it, the recommendation and its reason', () => {
@@ -151,7 +151,7 @@ describe('DecisionPanel', () => {
     });
 
     it.each([
-      ['thor', 'Send to Eitri'], ['saga', 'Back to Mímir'], ['discard', 'Discard'],
+      ['eitri', 'Send to Eitri'], ['mimir', 'Back to Mímir'], ['discard', 'Discard'],
     ] as const)('marks only the %s button "Recommended"', (recommendation, name) => {
       const { container } = render(<DecisionPanel onDecide={vi.fn()} report={{ ...report, recommendation }} />);
       const tags = container.querySelectorAll('.recommended-tag');
@@ -167,7 +167,7 @@ describe('DecisionPanel', () => {
       expect(onDecide).not.toHaveBeenCalled();
       expect((screen.getByLabelText('Notes for the next run (optional)') as HTMLTextAreaElement).value).toBe('');
       fireEvent.click(screen.getByRole('button', { name: 'Back to Mímir' }));
-      expect(onDecide).toHaveBeenCalledWith('saga', '');
+      expect(onDecide).toHaveBeenCalledWith('mimir', '');
     });
 
     it('a recommended discard still asks for confirmation', () => {

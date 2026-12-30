@@ -6,7 +6,7 @@ import { useTasks } from '../useTasks.ts';
 import { api } from '../api.ts';
 import { useEffect, useState } from 'react';
 
-export function Thor() {
+export function Eitri() {
   const { tasks, error, refresh, setError } = useTasks();
   const [apiEquivalent, setApiEquivalent] = useState(false);
   useEffect(() => {
@@ -17,11 +17,11 @@ export function Thor() {
   return (
     <div className="agent-page">
       {error && <p className="error">{error}</p>}
-      <PageTitle rune="ᚲ" tone="thor" title="Eitri" tagline="Master smith of the dwarves. Forges the code, opens the PR and reports back, with up to 3 helpers at the bellows." />
+      <PageTitle rune="ᚲ" tone="eitri" title="Eitri" tagline="Master smith of the dwarves. Forges the code, opens the PR and reports back, with up to 3 helpers at the bellows." />
 
-      <section className="forge" aria-labelledby="thor-forge">
+      <section className="forge" aria-labelledby="eitri-forge">
         <div className="panel-head">
-          <PanelHeading id="thor-forge" rune="ᛋ" runeClassName="tone-thor">At the forge</PanelHeading>
+          <PanelHeading id="eitri-forge" rune="ᛋ" runeClassName="tone-eitri">At the forge</PanelHeading>
           {building.length > 0 && <RunningDot />}
         </div>
         {building.length === 0 && (
@@ -31,7 +31,7 @@ export function Thor() {
           </div>
         )}
         <div className="forge-runs">
-          {building.map((t) => <LiveRun key={t.id} task={t} agent="thor" apiEquivalent={apiEquivalent} />)}
+          {building.map((t) => <LiveRun key={t.id} task={t} agent="eitri" apiEquivalent={apiEquivalent} />)}
         </div>
       </section>
 

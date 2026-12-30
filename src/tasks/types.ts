@@ -4,7 +4,7 @@ export type TaskState =
   | 'queued'              // handed off, waiting for Eitri
   | 'building'            // Eitri is running
   | 'reviewing'           // push/PR + Forseti running
-  | 'awaiting_decision'   // owner must pick saga | thor | discard
+  | 'awaiting_decision'   // owner must pick mimir | eitri | discard
   | 'paused_budget'
   | 'approved' | 'merged' | 'closed' | 'discarded';
 
@@ -22,15 +22,15 @@ export const MAX_BLOCKED_BOUNCES = 2;
 
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
 
-export type DecisionReason = 'fix_cap_reached' | 'conflict_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted' | 'tests_failed' | 'thor_blocked';
+export type DecisionReason = 'fix_cap_reached' | 'conflict_cap_reached' | 're_refine' | 'stopped' | 'error' | 'interrupted' | 'tests_failed' | 'eitri_blocked';
 
 export type RefinedTask = {
   title: string; goal: string; context: string;
-  acceptanceCriteria: string[]; outOfScope: string[]; notesForThor: string;
+  acceptanceCriteria: string[]; outOfScope: string[]; notesForEitri: string;
 };
 // No refinedTask while Mímir still has only questions, or when it advises against the task.
-export type SagaReply = { findings: string; summary?: string; questions: string[]; refinedTask?: RefinedTask };
-export type ThorReport = {
+export type MimirReply = { findings: string; summary?: string; questions: string[]; refinedTask?: RefinedTask };
+export type EitriReport = {
   summary: string; filesChanged: string[]; testsRun: string; testsPassed: boolean; concerns: string[];
   /** Absent reads as 'done'. 'blocked': the task itself cannot be built as specified; `blocked` says why. */
   outcome?: 'done' | 'blocked';
@@ -40,7 +40,7 @@ export type Finding = {
   severity: 'blocker' | 'major' | 'minor'; file?: string; line?: number; explanation: string; suggestion?: string;
 };
 /** Forseti's own call on the last fix round: can Eitri still fix the findings, and where should the owner send the task? */
-export type Escalation = { fixable: boolean; recommendation: 'thor' | 'saga' | 'discard'; explanation: string };
+export type Escalation = { fixable: boolean; recommendation: 'eitri' | 'mimir' | 'discard'; explanation: string };
 export type Verdict = {
   verdict: 'approve' | 'fix' | 're_refine'; summary: string; findings: Finding[];
   /** Optional: asked of Forseti only on the review that can hit the fix cap, and only read when he returns `fix`. */
@@ -129,12 +129,12 @@ export type FixContext = {
  * Built by Heimdall from the task's data, never by an extra agent run.
  */
 export type AgentReport = {
-  from: 'saga' | 'thor' | 'forseti' | 'heimdall';
+  from: 'mimir' | 'eitri' | 'forseti' | 'heimdall';
   reason: DecisionReason;
   happened: string;
   tried: string[];
   blocking: string;
-  recommendation: 'thor' | 'saga' | 'discard';
+  recommendation: 'eitri' | 'mimir' | 'discard';
   recommendationReason: string;
   /** Forseti's judgement of whether Eitri can still fix the findings; absent when nobody judged it. */
   fixable?: boolean;
@@ -143,15 +143,15 @@ export type AgentReport = {
 
 export type ConversationEntry =
   | { role: 'owner'; text: string; ts: string }
-  | { role: 'saga'; reply: SagaReply; ts: string }
+  | { role: 'mimir'; reply: MimirReply; ts: string }
   | { role: 'report'; report: AgentReport; ts: string };
 
 export type Task = {
   id: string; repo: string; state: TaskState;
   source: { kind: 'prompt' } | { kind: 'issue'; issueNumber: number };
   issueNumber?: number; branch?: string; prNumber?: number;
-  refined?: RefinedTask; lastVerdict?: Verdict; lastReport?: ThorReport;
-  /** Full SHA of refs/heimdall/thor in the trusted clone when the latest Forseti run started: what Forseti reviewed. */
+  refined?: RefinedTask; lastVerdict?: Verdict; lastReport?: EitriReport;
+  /** Full SHA of refs/heimdall/eitri in the trusted clone when the latest Forseti run started: what Forseti reviewed. */
   reviewedSha?: string;
   /** The latest CI Heimdall read for the task's PR (the pre-review wait, then every poll of the approved PR). */
   ci?: CiSummary;
@@ -171,7 +171,7 @@ export type Task = {
   pausedFrom?: 'refining' | 'building' | 'reviewing';
   pausedPrompt?: string;                  // prompt of a run the usage limit stopped before it started
   resumeAt?: string;                      // when a paused task is resent (ISO); unset means at once
-  sessions: Partial<Record<'saga' | 'thor' | 'forseti', string>>;
+  sessions: Partial<Record<'mimir' | 'eitri' | 'forseti', string>>;
   handoffCount: number;
   conversation: ConversationEntry[];      // owner <-> Mímir back-and-forth, plus an agent report each time the task waits on the owner's decision
   createdAt: string; updatedAt: string;
@@ -179,19 +179,19 @@ export type Task = {
 
 export type TaskEvent =
   | { type: 'owner_message'; text: string }
-  | { type: 'saga_replied'; reply: SagaReply; sessionId: string }
+  | { type: 'mimir_replied'; reply: MimirReply; sessionId: string }
   | { type: 'handoff' }
-  | { type: 'thor_dispatched' }
+  | { type: 'eitri_dispatched' }
   // The owner sends an approved PR back to Eitri to fix its merge conflicts, being behind its base, or failing checks.
   | { type: 'owner_fix_merge'; fix?: FixContext }
   // Heimdall found that the branch no longer merges cleanly into `base` (before the push, or on the approved PR).
   | { type: 'merge_conflict'; base: string }
-  | { type: 'thor_finished'; report: ThorReport; sessionId: string }
+  | { type: 'eitri_finished'; report: EitriReport; sessionId: string }
   | { type: 'pr_ready'; prNumber: number }
   // pollPrs found the CI of the approved PR's reviewed head `sha` failing: Forseti reviews that failure.
   | { type: 'ci_failed'; sha: string }
   | { type: 'forseti_verdict'; verdict: Verdict; sessionId: string }
-  | { type: 'owner_decision'; choice: 'saga' | 'thor' | 'discard'; notes?: string; findings?: number[] }
+  | { type: 'owner_decision'; choice: 'mimir' | 'eitri' | 'discard'; notes?: string; findings?: number[] }
   // The subscription's usage window stopped a run. resumeAt: when to resend it (ISO). unstartedPrompt: the
   // run never started, so the resume needs the run's own prompt rather than "continue".
   | { type: 'budget_exceeded'; resumeAt?: string; unstartedPrompt?: string }
@@ -209,21 +209,21 @@ export type TransitionWithPayload = {
 };
 
 export type Effect =
-  | { kind: 'run_saga'; prompt: string }
+  | { kind: 'run_mimir'; prompt: string }
   | { kind: 'record_handoff' }              // create issue or post comment (+PR note if prNumber)
   | { kind: 'enqueue'; front: boolean }
   | { kind: 'refresh_base' }                // move the task's base to the current origin/<base> and rebuild Eitri's workspace
-  | { kind: 'prepare_thor_workspace' }      // on dispatch: with no accepted work yet, rebuild Eitri's workspace from current main with a fresh session
-  // withInFlight: only thor_dispatched sets it; Heimdall then adds the "Other work in progress" section to Eitri's prompt.
-  | { kind: 'run_thor'; prompt: string; withInFlight?: true }
+  | { kind: 'prepare_eitri_workspace' }      // on dispatch: with no accepted work yet, rebuild Eitri's workspace from current main with a fresh session
+  // withInFlight: only eitri_dispatched sets it; Heimdall then adds the "Other work in progress" section to Eitri's prompt.
+  | { kind: 'run_eitri'; prompt: string; withInFlight?: true }
   | { kind: 'push_and_open_pr' }
-  | { kind: 'import_thor_work' }            // best effort: bring Eitri's commits into the trusted clone without pushing (a blocked run)
+  | { kind: 'import_eitri_work' }            // best effort: bring Eitri's commits into the trusted clone without pushing (a blocked run)
   // ciFocus: review the CI failure of an approved PR. resumed: a usage-limit resume, which reads the CI once and never waits.
   | { kind: 'run_forseti'; ciFocus?: boolean; resumed?: boolean }
   | { kind: 'post_review'; verdict: Verdict }
   | { kind: 'abort_run' }
   | { kind: 'discard_cleanup' }
-  | { kind: 'release_thor' }
+  | { kind: 'release_eitri' }
   | { kind: 'notify_owner'; message: string };
 
 export type TransitionResult = { task: Task; effects: Effect[] };

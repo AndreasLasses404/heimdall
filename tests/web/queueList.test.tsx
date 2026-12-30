@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({ reorder: vi.fn() }));
 vi.mock('../../web/src/api.ts', () => ({ api }));
 const { QueueList } = await import('../../web/src/components/QueueList.tsx');
 
-const queue = [mkTask('a', { refined: { title: 'Alpha', goal: '', context: '', acceptanceCriteria: [], outOfScope: [], notesForThor: '' } }), mkTask('b'), mkTask('c')];
+const queue = [mkTask('a', { refined: { title: 'Alpha', goal: '', context: '', acceptanceCriteria: [], outOfScope: [], notesForEitri: '' } }), mkTask('b'), mkTask('c')];
 
 describe('QueueList', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks(); });

@@ -8,7 +8,7 @@ import { PageTitle, PanelHeading, PrimaryButton, StonePanel } from '../component
 import { MODELS } from '../../../src/config/defaults.ts';
 import type { AgentSettings } from '../../../src/config/defaults.ts';
 
-const AGENTS = ['saga', 'thor', 'forseti'] as const;
+const AGENTS = ['mimir', 'eitri', 'forseti'] as const;
 /** The offered models, plus the configured one when it is not among them, so saving never changes it silently. */
 const modelOptions = (current: string) => (MODELS.some((m) => m.id === current) ? MODELS : [...MODELS, { id: current, label: current }]);
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;

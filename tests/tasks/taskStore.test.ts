@@ -18,8 +18,8 @@ describe('TaskStore', () => {
 
   it('insert/get roundtrip preserves nested fields', () => {
     const t = mk('a', {
-      source: { kind: 'issue', issueNumber: 7 }, ownerNotes: 'n', sessions: { saga: 's1' },
-      refined: { title: 't', goal: 'g', context: 'c', acceptanceCriteria: ['x', 'y'], outOfScope: [], notesForThor: '' },
+      source: { kind: 'issue', issueNumber: 7 }, ownerNotes: 'n', sessions: { mimir: 's1' },
+      refined: { title: 't', goal: 'g', context: 'c', acceptanceCriteria: ['x', 'y'], outOfScope: [], notesForEitri: '' },
       lastVerdict: { verdict: 'fix', summary: 's', findings: [{ severity: 'major', explanation: 'e', line: 3 }] },
     });
     store.insert(t);
@@ -84,7 +84,7 @@ describe('TaskStore', () => {
   });
 
   it('appendStream assigns seq 1,2,3 per run and stream(afterSeq) returns only later', () => {
-    const ev = (runId: string) => ({ taskId: 'a', runId, agent: 'thor' as const, ts: NOW, kind: 'text' as const, payload: { n: 1 } });
+    const ev = (runId: string) => ({ taskId: 'a', runId, agent: 'eitri' as const, ts: NOW, kind: 'text' as const, payload: { n: 1 } });
     expect([1, 2, 3].map(() => store.appendStream(ev('r1')).seq)).toEqual([1, 2, 3]);
     expect(store.appendStream(ev('r2')).seq).toBe(1);
     expect(store.stream('a', { runId: 'r1', afterSeq: 1 }).map((e) => e.seq)).toEqual([2, 3]);
@@ -93,25 +93,25 @@ describe('TaskStore', () => {
   });
 
   it('taskSpend sums costs per task', () => {
-    store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 1.5, ts: NOW });
-    store.recordCost({ taskId: 'a', runId: 'r', agent: 'saga', usd: 0.25, ts: NOW });
-    store.recordCost({ taskId: 'b', runId: 'r', agent: 'thor', usd: 9, ts: NOW });
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'eitri', usd: 1.5, ts: NOW });
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'mimir', usd: 0.25, ts: NOW });
+    store.recordCost({ taskId: 'b', runId: 'r', agent: 'eitri', usd: 9, ts: NOW });
     expect(store.taskSpend('a')).toBe(1.75);
     expect(store.taskSpend('none')).toBe(0);
   });
 
   it('taskSpendEstimated is true only when the task has an estimated cost row', () => {
-    store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 1, ts: NOW });
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'eitri', usd: 1, ts: NOW });
     expect(store.taskSpendEstimated('a')).toBe(false);
-    store.recordCost({ taskId: 'a', runId: 'r2', agent: 'thor', usd: 0.5, ts: NOW, estimated: true });
+    store.recordCost({ taskId: 'a', runId: 'r2', agent: 'eitri', usd: 0.5, ts: NOW, estimated: true });
     expect(store.taskSpendEstimated('a')).toBe(true);
     expect(store.taskSpend('a')).toBe(1.5);
     expect(store.taskSpendEstimated('b')).toBe(false);
   });
 
   it('spendSince excludes earlier costs', () => {
-    store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 1, ts: '2026-01-01T00:00:00.000Z' });
-    store.recordCost({ taskId: 'a', runId: 'r', agent: 'thor', usd: 2, ts: '2026-01-03T00:00:00.000Z' });
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'eitri', usd: 1, ts: '2026-01-01T00:00:00.000Z' });
+    store.recordCost({ taskId: 'a', runId: 'r', agent: 'eitri', usd: 2, ts: '2026-01-03T00:00:00.000Z' });
     expect(store.spendSince('2026-01-02T00:00:00.000Z')).toBe(2);
   });
 

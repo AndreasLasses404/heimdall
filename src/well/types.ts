@@ -9,23 +9,23 @@ export type Card = {
   taskId?: string; createdAt: string; updatedAt: string;
 };
 
-export type Column = 'backlog' | 'saga' | 'queued' | 'thor' | 'forseti' | 'awaiting_merge' | 'done' | 'discarded' | 'closed';
+export type Column = 'backlog' | 'mimir' | 'queued' | 'eitri' | 'forseti' | 'awaiting_merge' | 'done' | 'discarded' | 'closed';
 export type Norn = 'skuld' | 'verdandi' | 'urd';
 
 export const NORN_OF: Record<Column, Norn> = {
   backlog: 'skuld',
-  saga: 'verdandi', queued: 'verdandi', thor: 'verdandi', forseti: 'verdandi', awaiting_merge: 'verdandi',
+  mimir: 'verdandi', queued: 'verdandi', eitri: 'verdandi', forseti: 'verdandi', awaiting_merge: 'verdandi',
   done: 'urd', discarded: 'urd', closed: 'urd',
 };
 
-const PAUSED_COLUMN = { refining: 'saga', building: 'thor', reviewing: 'forseti' } as const;
+const PAUSED_COLUMN = { refining: 'mimir', building: 'eitri', reviewing: 'forseti' } as const;
 
 export function columnOf(task: Pick<Task, 'state' | 'pausedFrom' | 'lastVerdict' | 'lastReport'>): { column: Column; needsYou: boolean } {
   switch (task.state) {
-    case 'refining': return { column: 'saga', needsYou: false };
-    case 'refinement_review': return { column: 'saga', needsYou: true };
+    case 'refining': return { column: 'mimir', needsYou: false };
+    case 'refinement_review': return { column: 'mimir', needsYou: true };
     case 'queued': return { column: 'queued', needsYou: false };
-    case 'building': return { column: 'thor', needsYou: false };
+    case 'building': return { column: 'eitri', needsYou: false };
     case 'reviewing': return { column: 'forseti', needsYou: false };
     case 'approved': return { column: 'awaiting_merge', needsYou: false };
     case 'merged': return { column: 'done', needsYou: false };
@@ -34,7 +34,7 @@ export function columnOf(task: Pick<Task, 'state' | 'pausedFrom' | 'lastVerdict'
     // Paused by the usage window: it resumes by itself when the window resets.
     case 'paused_budget': return { column: PAUSED_COLUMN[task.pausedFrom ?? 'refining'], needsYou: false };
     case 'awaiting_decision': {
-      const column = task.lastVerdict ? 'forseti' : task.lastReport ? 'thor' : 'saga';
+      const column = task.lastVerdict ? 'forseti' : task.lastReport ? 'eitri' : 'mimir';
       return { column, needsYou: true };
     }
   }

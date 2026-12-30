@@ -76,7 +76,7 @@ const cardListQuery = z.object({
 
 const settingsBody = z.object({
   auth: z.enum(AUTH_MODES).optional(), // omitted: keep the current mode
-  agents: z.object({ saga: agent, thor: agent, forseti: agent }).strict(),
+  agents: z.object({ mimir: agent, eitri: agent, forseti: agent }).strict(),
   network: z.object({
     defaultAllowedDomains: z.array(z.string()),
     perRepo: z.record(z.string(), z.array(z.string())),
@@ -259,7 +259,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     sendEvent(req.params.id, { type: 'handoff' }));
   app.post<{ Params: { id: string } }>('/api/tasks/:id/decision', async (req) => {
     const b = parse(z.object({
-      choice: z.enum(['saga', 'thor', 'discard']), notes: z.string().optional(),
+      choice: z.enum(['mimir', 'eitri', 'discard']), notes: z.string().optional(),
       findings: z.array(z.number().int().nonnegative()).optional(),
     }), req.body);
     return sendEvent(req.params.id, { type: 'owner_decision', choice: b.choice, notes: b.notes, findings: b.findings });

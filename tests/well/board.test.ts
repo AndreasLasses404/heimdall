@@ -7,7 +7,7 @@ import { buildBoard, buildBoardItem } from '../../src/well/board.ts';
 import type { RefinedTask, Task, TaskState } from '../../src/tasks/types.ts';
 
 const NOW = '2026-11-29T00:00:00.000Z';
-const refined: RefinedTask = { title: 'Refined', goal: 'g', context: 'c', acceptanceCriteria: [], outOfScope: [], notesForThor: '' };
+const refined: RefinedTask = { title: 'Refined', goal: 'g', context: 'c', acceptanceCriteria: [], outOfScope: [], notesForEitri: '' };
 const mk = (id: string, state: TaskState, extra: Partial<Task> = {}): Task => ({
   id, repo: 'o/r', state, source: { kind: 'prompt' }, fixRound: 0, sessions: {}, handoffCount: 0,
   conversation: [], createdAt: NOW, updatedAt: NOW, ...extra,
@@ -19,7 +19,7 @@ describe('buildBoardItem', () => {
     expect(buildBoardItem(mk('t', 'refining', { refined }), card, 0).title).toBe('Refined');
     expect(buildBoardItem(mk('t', 'refining'), card, 0)).toMatchObject({ title: 'Card', cardId: 'c1' });
     expect(buildBoardItem(mk('t', 'refining'), undefined, 1.5)).toEqual({
-      taskId: 't', repo: 'o/r', title: 'o/r', state: 'refining', column: 'saga', needsYou: false, spend: 1.5, hasRefined: false,
+      taskId: 't', repo: 'o/r', title: 'o/r', state: 'refining', column: 'mimir', needsYou: false, spend: 1.5, hasRefined: false,
     });
   });
 
@@ -43,9 +43,9 @@ describe('buildBoard', () => {
   it('places cards and tasks in skuld, verdandi and urd', () => {
     cards.add({ repo: 'o/r', title: 'Backlog card' }, 'ui');
     const linked = cards.add({ repo: 'o/r', title: 'Linked' }, 'ui');
-    tasks.insert(mk('t-saga', 'refinement_review'));
-    cards.linkTask(linked.id, 't-saga');
-    tasks.insert(mk('t-thor', 'building'));
+    tasks.insert(mk('t-mimir', 'refinement_review'));
+    cards.linkTask(linked.id, 't-mimir');
+    tasks.insert(mk('t-eitri', 'building'));
     tasks.insert(mk('t-merge', 'approved'));
     tasks.insert(mk('t-done', 'merged'));
     tasks.insert(mk('t-disc', 'discarded'));
@@ -54,9 +54,9 @@ describe('buildBoard', () => {
     const b = buildBoard({ tasks, cards }, {});
     expect(b.skuld.items.map((c) => c.title)).toEqual(['Backlog card']);
     expect(b.verdandi.items.map((i) => [i.taskId, i.column, i.needsYou])).toEqual([
-      ['t-merge', 'awaiting_merge', false], ['t-thor', 'thor', false], ['t-saga', 'saga', true],
+      ['t-merge', 'awaiting_merge', false], ['t-eitri', 'eitri', false], ['t-mimir', 'mimir', true],
     ]);
-    expect(b.verdandi.items.find((i) => i.taskId === 't-saga')).toMatchObject({ title: 'Linked', cardId: linked.id });
+    expect(b.verdandi.items.find((i) => i.taskId === 't-mimir')).toMatchObject({ title: 'Linked', cardId: linked.id });
     expect(b.urd.items.map((i) => [i.taskId, i.column])).toEqual([['t-done', 'done']]);
     expect(b.urd.collapsed).toEqual({ discarded: 2, closed: 1 });
   });

@@ -1,12 +1,12 @@
 import { InvalidTransition, MAX_BLOCKED_BOUNCES, MAX_CONFLICT_ROUNDS, MAX_FIX_ROUNDS, MAX_TEST_RETRIES } from './types.ts';
 import { buildAgentReport, reportNotification } from './agentReport.ts';
-import type { DecisionReason, Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, ThorReport, TransitionResult, Verdict } from './types.ts';
+import type { DecisionReason, Effect, FixContext, RefinedTask, Task, TaskEvent, TaskState, EitriReport, TransitionResult, Verdict } from './types.ts';
 
 const CONTINUE_PROMPT = 'Continue where you left off.';
 const RUNNING: readonly TaskState[] = ['refining', 'building', 'reviewing'];
 const TERMINAL: readonly TaskState[] = ['merged', 'closed', 'discarded'];
 
-export function holdsThor(state: TaskState, pausedFrom?: Task['pausedFrom']): boolean {
+export function holdsEitri(state: TaskState, pausedFrom?: Task['pausedFrom']): boolean {
   if (state === 'building' || state === 'reviewing') return true;
   return state === 'paused_budget' && (pausedFrom === 'building' || pausedFrom === 'reviewing');
 }
@@ -19,7 +19,7 @@ export function renderRefinedTask(r: RefinedTask): string {
     `## Context\n${r.context}`,
     `## Acceptance criteria\n${list(r.acceptanceCriteria)}`,
     `## Out of scope\n${list(r.outOfScope)}`,
-    `## Notes for implementer\n${r.notesForThor}`,
+    `## Notes for implementer\n${r.notesForEitri}`,
   ].join('\n\n');
 }
 
@@ -62,7 +62,7 @@ export function renderFixContext(fix: FixContext): string {
 }
 
 /** Eitri's handoff is accepted only when he reports passing tests and says what he ran. */
-export function reportGatePasses(report: ThorReport): boolean {
+export function reportGatePasses(report: EitriReport): boolean {
   return report.testsPassed !== false && report.testsRun.trim() !== '';
 }
 
@@ -73,7 +73,7 @@ const FULL_SUITE_INSTRUCTIONS = [
 ].join('\n');
 
 /** The prompt that sends Eitri back after a handoff with failing or unreported tests. */
-export function renderTestsRefused(report: ThorReport): string {
+export function renderTestsRefused(report: EitriReport): string {
   const concerns = report.concerns.length ? report.concerns.map((c) => `- ${c}`).join('\n') : '- (none)';
   return [
     '# Handoff refused: the tests failed or were not reported',
@@ -84,12 +84,12 @@ export function renderTestsRefused(report: ThorReport): string {
   ].join('\n\n');
 }
 
-function blockedReason(report: ThorReport): string {
+function blockedReason(report: EitriReport): string {
   return (report.blocked?.reason ?? '').trim() || (report.summary ?? '').trim();
 }
 
 /** Eitri's reason for not building the task as specified (the report's summary when he gave none) and his suggested edits. */
-export function renderBlockedReport(report: ThorReport): string {
+export function renderBlockedReport(report: EitriReport): string {
   const reason = blockedReason(report) || '(no reason given)';
   const changes = (report.blocked?.suggestedChanges ?? []).map((c) => c.trim()).filter(Boolean);
   return [
@@ -111,7 +111,7 @@ export function newTask(init: { id: string; repo: string; source: Task['source']
     conversation: [{ role: 'owner', text: init.prompt, ts: init.now }], createdAt: init.now, updatedAt: init.now,
   };
   if (init.source.kind === 'issue') task.issueNumber = init.source.issueNumber;
-  return { task, effects: [{ kind: 'run_saga', prompt: init.prompt }] };
+  return { task, effects: [{ kind: 'run_mimir', prompt: init.prompt }] };
 }
 
 export function transition(task: Task, event: TaskEvent, now: () => string = () => new Date().toISOString()): TransitionResult {
@@ -135,11 +135,11 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
   switch (event.type) {
     case 'owner_message':
       if (s !== 'refinement_review') return bad();
-      return to({ state: 'refining', conversation: [...task.conversation, { role: 'owner', text: event.text, ts: now() }] }, [{ kind: 'run_saga', prompt: event.text }]);
+      return to({ state: 'refining', conversation: [...task.conversation, { role: 'owner', text: event.text, ts: now() }] }, [{ kind: 'run_mimir', prompt: event.text }]);
 
-    case 'saga_replied':
+    case 'mimir_replied':
       if (s !== 'refining') return bad();
-      return to({ state: 'refinement_review', refined: event.reply.refinedTask, conversation: [...task.conversation, { role: 'saga', reply: event.reply, ts: now() }], sessions: { ...task.sessions, saga: event.sessionId } });
+      return to({ state: 'refinement_review', refined: event.reply.refinedTask, conversation: [...task.conversation, { role: 'mimir', reply: event.reply, ts: now() }], sessions: { ...task.sessions, mimir: event.sessionId } });
 
     case 'handoff':
       if (s !== 'refinement_review') return bad();
@@ -149,7 +149,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         [{ kind: 'record_handoff' }, { kind: 'enqueue', front: false }],
       );
 
-    case 'thor_dispatched': {
+    case 'eitri_dispatched': {
       if (s !== 'queued' || !task.refined) return bad();
       const parts = [renderRefinedTask(task.refined)];
       if (task.handoffCount > 1) {
@@ -159,7 +159,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (task.ownerFindings) parts.push(`## Forseti's findings the owner wants addressed\n${renderFindings(task.ownerFindings)}`);
       if (task.ownerNotes) parts.push(`## Notes from the owner\n${task.ownerNotes}`);
       const { ownerNotes: _drop, fixContext: _fix, ownerFindings: _findings, ...rest } = task;
-      return { task: { ...rest, state: 'building', testRetries: 0, queuePosition: undefined, updatedAt: now() }, effects: [{ kind: 'prepare_thor_workspace' }, { kind: 'run_thor', prompt: parts.join('\n\n'), withInFlight: true }] };
+      return { task: { ...rest, state: 'building', testRetries: 0, queuePosition: undefined, updatedAt: now() }, effects: [{ kind: 'prepare_eitri_workspace' }, { kind: 'run_eitri', prompt: parts.join('\n\n'), withInFlight: true }] };
     }
 
     // Approved means Forseti accepted the work, so a PR sent back to be fixed starts a fresh round (not counted against MAX_FIX_ROUNDS).
@@ -179,17 +179,17 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       if (rounds < MAX_CONFLICT_ROUNDS) {
         return to({ state: 'queued', fixContext, conflictRounds: rounds + 1 }, [{ kind: 'refresh_base' }, { kind: 'enqueue', front: true }]);
       }
-      return decide('conflict_cap_reached', [{ kind: 'release_thor' }], { fixContext });
+      return decide('conflict_cap_reached', [{ kind: 'release_eitri' }], { fixContext });
     }
 
-    case 'thor_finished': {
+    case 'eitri_finished': {
       if (s !== 'building') return bad();
-      const saved = { lastReport: event.report, sessions: { ...task.sessions, thor: event.sessionId } };
+      const saved = { lastReport: event.report, sessions: { ...task.sessions, eitri: event.sessionId } };
       // Eitri says the task itself cannot be built as specified: no test gate, no push, no review. Mímir revises it,
       // up to MAX_BLOCKED_BOUNCES times per task; then the owner is asked. His commits are kept (best effort).
       if (event.report.outcome === 'blocked') {
         const bounces = task.blockedBounces ?? 0;
-        const kept: Effect[] = [{ kind: 'import_thor_work' }, { kind: 'release_thor' }];
+        const kept: Effect[] = [{ kind: 'import_eitri_work' }, { kind: 'release_eitri' }];
         const reason = blockedReason(event.report) || 'no reason given';
         if (bounces < MAX_BLOCKED_BOUNCES) {
           const prompt = [
@@ -201,19 +201,19 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
           return to({ state: 'refining', blockedBounces: bounces + 1, ...saved }, [
             ...kept,
             { kind: 'notify_owner', message: `Task ${task.id}: Eitri can't build it as specified; sent back to Mímir: ${reason}` },
-            { kind: 'run_saga', prompt },
+            { kind: 'run_mimir', prompt },
           ]);
         }
-        return decide('thor_blocked', kept, { ...saved, decisionDetail: renderBlockedReport(event.report) });
+        return decide('eitri_blocked', kept, { ...saved, decisionDetail: renderBlockedReport(event.report) });
       }
       if (reportGatePasses(event.report)) return to({ state: 'reviewing', ...saved }, [{ kind: 'push_and_open_pr' }]);
       const retries = task.testRetries ?? 0;
       if (retries < MAX_TEST_RETRIES) {
-        return to({ state: 'building', testRetries: retries + 1, ...saved }, [{ kind: 'run_thor', prompt: renderTestsRefused(event.report) }]);
+        return to({ state: 'building', testRetries: retries + 1, ...saved }, [{ kind: 'run_eitri', prompt: renderTestsRefused(event.report) }]);
       }
       const detail = [`Tests run: ${event.report.testsRun.trim() || '(none reported)'}`];
       if (event.report.concerns.length) detail.push(`Concerns:\n${event.report.concerns.map((c) => `- ${c}`).join('\n')}`);
-      return decide('tests_failed', [{ kind: 'release_thor' }], { ...saved, decisionDetail: detail.join('\n\n') });
+      return decide('tests_failed', [{ kind: 'release_eitri' }], { ...saved, decisionDetail: detail.join('\n\n') });
     }
 
     case 'pr_ready':
@@ -232,13 +232,13 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       const common = { lastVerdict: v, ciFocus: undefined, sessions: { ...task.sessions, forseti: event.sessionId } };
       const review: Effect = { kind: 'post_review', verdict: v };
       if (v.verdict === 'approve') {
-        return to({ state: 'approved', ...common }, [review, { kind: 'release_thor' }, { kind: 'notify_owner', message: `Task ${task.id} approved by Forseti: ${v.summary}` }]);
+        return to({ state: 'approved', ...common }, [review, { kind: 'release_eitri' }, { kind: 'notify_owner', message: `Task ${task.id} approved by Forseti: ${v.summary}` }]);
       }
       if (v.verdict === 'fix' && task.fixRound < MAX_FIX_ROUNDS) {
-        return to({ state: 'building', fixRound: task.fixRound + 1, testRetries: 0, ...common }, [review, { kind: 'run_thor', prompt: renderFindings(v) }]);
+        return to({ state: 'building', fixRound: task.fixRound + 1, testRetries: 0, ...common }, [review, { kind: 'run_eitri', prompt: renderFindings(v) }]);
       }
       const reason = v.verdict === 'fix' ? 'fix_cap_reached' : 're_refine';
-      return decide(reason, [review, { kind: 'release_thor' }], common);
+      return decide(reason, [review, { kind: 'release_eitri' }], common);
     }
 
     case 'owner_decision': {
@@ -248,7 +248,7 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
         return to({ state: 'discarded', ...cleared }, [{ kind: 'discard_cleanup' }]);
       }
       if (s !== 'awaiting_decision') return bad();
-      if (event.choice === 'thor') {
+      if (event.choice === 'eitri') {
         // Eitri can only build a refined task; without one the queue head would jam dispatch.
         if (!task.refined) {
           throw new InvalidTransition('Eitri needs a refined task: send this task back to Mímir or discard it');
@@ -273,12 +273,12 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       }
       const parts: string[] = [];
       // Forseti's verdict may be stale after Eitri's blocked report: send his reason and suggestions instead.
-      if (task.decisionReason === 'thor_blocked' && task.lastReport) parts.push(`# Eitri cannot build the task as specified\n\n${renderBlockedReport(task.lastReport)}`);
+      if (task.decisionReason === 'eitri_blocked' && task.lastReport) parts.push(`# Eitri cannot build the task as specified\n\n${renderBlockedReport(task.lastReport)}`);
       else if (task.lastVerdict) parts.push(renderFindings(task.lastVerdict));
       if (event.notes) parts.push(`## Notes from the owner\n${event.notes}`);
       parts.push('The owner sent this task back for re-refinement. Revise the refined task to address the above.');
       const prompt = parts.join('\n\n');
-      return to({ state: 'refining', conversation: [...task.conversation, { role: 'owner', text: prompt, ts: now() }], ...cleared }, [{ kind: 'run_saga', prompt }]);
+      return to({ state: 'refining', conversation: [...task.conversation, { role: 'owner', text: prompt, ts: now() }], ...cleared }, [{ kind: 'run_mimir', prompt }]);
     }
 
     case 'budget_exceeded':
@@ -291,40 +291,40 @@ export function transition(task: Task, event: TaskEvent, now: () => string = () 
       // A run stopped before it started has no session to continue: give it its own prompt again.
       const prompt = task.pausedPrompt ?? CONTINUE_PROMPT;
       const effect: Effect =
-        from === 'refining' ? { kind: 'run_saga', prompt }
-        : from === 'building' ? { kind: 'run_thor', prompt }
+        from === 'refining' ? { kind: 'run_mimir', prompt }
+        : from === 'building' ? { kind: 'run_eitri', prompt }
         : { kind: 'run_forseti', resumed: true, ...(task.ciFocus ? { ciFocus: true } : {}) };
       return { task: { ...without(task, 'pausedFrom', 'pausedPrompt', 'resumeAt'), state: from, updatedAt: now() }, effects: [effect] };
     }
 
     case 'owner_stop':
       if (s === 'paused_budget') {
-        return decide('stopped', [{ kind: 'release_thor' }], { pausedFrom: undefined, pausedPrompt: undefined, resumeAt: undefined });
+        return decide('stopped', [{ kind: 'release_eitri' }], { pausedFrom: undefined, pausedPrompt: undefined, resumeAt: undefined });
       }
-      if (RUNNING.includes(s)) return decide('stopped', [{ kind: 'abort_run' }, { kind: 'release_thor' }]);
+      if (RUNNING.includes(s)) return decide('stopped', [{ kind: 'abort_run' }, { kind: 'release_eitri' }]);
       if (s === 'queued') return decide('stopped', [], { queuePosition: undefined });
       return bad();
 
     case 'run_failed':
       // queued: a handoff side effect (e.g. recording it on GitHub) failed before Eitri started.
-      if (s === 'queued') return decide('error', [{ kind: 'release_thor' }], { decisionDetail: event.error, queuePosition: undefined });
+      if (s === 'queued') return decide('error', [{ kind: 'release_eitri' }], { decisionDetail: event.error, queuePosition: undefined });
       if (!RUNNING.includes(s)) return bad();
-      return decide('error', [{ kind: 'release_thor' }], { decisionDetail: event.error });
+      return decide('error', [{ kind: 'release_eitri' }], { decisionDetail: event.error });
 
     case 'interrupted':
       if (!RUNNING.includes(s)) return bad();
-      return decide('interrupted', [{ kind: 'release_thor' }]);
+      return decide('interrupted', [{ kind: 'release_eitri' }]);
 
     // The merge itself is done by Heimdall's trusted side on the owner's request; this only records it.
     case 'merge_done':
       if (s !== 'approved') return bad();
-      return to({ state: 'merged' }, [{ kind: 'release_thor' }]);
+      return to({ state: 'merged' }, [{ kind: 'release_eitri' }]);
 
     case 'pr_closed': {
       if (task.prNumber === undefined || TERMINAL.includes(s)) return bad();
       const effects: Effect[] = [];
       if (RUNNING.includes(s)) effects.push({ kind: 'abort_run' });
-      effects.push({ kind: 'release_thor' });
+      effects.push({ kind: 'release_eitri' });
       return to({ state: event.merged ? 'merged' : 'closed', queuePosition: undefined, pausedFrom: undefined }, effects);
     }
   }

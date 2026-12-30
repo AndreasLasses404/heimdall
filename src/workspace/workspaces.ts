@@ -15,11 +15,13 @@ export type ReviewWorktree = { path: string; gitDir: string };
 
 const defaultRemoteUrl: RemoteUrl = (repo) => `https://github.com/${repo}.git`;
 
-// BASE_REF is the base the task's work must build on; THOR_REF is Eitri's latest accepted HEAD (both in the
+// BASE_REF is the base the task's work must build on; EITRI_REF is Eitri's latest accepted HEAD (both in the
 // trusted clone). INCOMING_REF is Eitri's exported HEAD, held only in the per-import quarantine repo.
 const BASE_REF = 'refs/heimdall/base';
 const INCOMING_REF = 'refs/heimdall/incoming';
-const THOR_REF = 'refs/heimdall/thor';
+const EITRI_REF = 'refs/heimdall/eitri';
+// Where trusted clones made before the rename keep Eitri's accepted HEAD (see moveLegacyEitriRef).
+const LEGACY_EITRI_REF = 'refs/heimdall/thor';
 // Local fetches between Heimdall's own repos and Eitri's workspace.
 const FILE_PROTOCOL = ['-c', 'protocol.file.allow=always'];
 // The agent sandbox (bwrap) mounts over these protected paths at the workspace root and leaves empty
@@ -79,9 +81,9 @@ export function branchName(issueNumber: number, title: string): string {
   return `heimdall/${issueNumber}-${slug}`;
 }
 
-/** What checking Thor's work out may write, however well it compresses (see `checkCheckoutSize`). */
+/** What checking Eitri's work out may write, however well it compresses (see `checkCheckoutSize`). */
 export type CheckoutLimits = {
-  /** Largest blob Thor may add (one that is not already in the base tree). */
+  /** Largest blob Eitri may add (one that is not already in the base tree). */
   maxFileBytes: number;
   /** How much the checkout (every path, summed) may grow over the base tree. */
   maxGrowthBytes: number;
@@ -168,23 +170,23 @@ export class Workspaces {
       try {
         return parseTreeListing((await this.local(quarantine, ['ls-tree', '-r', '-l', '-z', ref])).stdout);
       } catch (e) {
-        throw new Error(`Thor's work is too large to check: ${e instanceof Error ? e.message : String(e)}`);
+        throw new Error(`Eitri's work is too large to check: ${e instanceof Error ? e.message : String(e)}`);
       }
     };
     const base = await list(BASE_REF);
-    const thor = await list(INCOMING_REF);
+    const eitri = await list(INCOMING_REF);
     const baseBlobs = new Set(base.entries.map((e) => e.oid));
-    const big = thor.entries.find((e) => e.size > lim.maxFileBytes && !baseBlobs.has(e.oid));
+    const big = eitri.entries.find((e) => e.size > lim.maxFileBytes && !baseBlobs.has(e.oid));
     if (big) {
-      throw new Error(`Thor's work adds a file larger than the ${sizeLabel(lim.maxFileBytes)} limit: ${big.path} (${big.size} bytes)`);
+      throw new Error(`Eitri's work adds a file larger than the ${sizeLabel(lim.maxFileBytes)} limit: ${big.path} (${big.size} bytes)`);
     }
-    const growth = thor.bytes - base.bytes;
+    const growth = eitri.bytes - base.bytes;
     if (growth > lim.maxGrowthBytes) {
-      throw new Error(`Thor's work grows the checkout by more than the ${sizeLabel(lim.maxGrowthBytes)} limit (${growth} bytes)`);
+      throw new Error(`Eitri's work grows the checkout by more than the ${sizeLabel(lim.maxGrowthBytes)} limit (${growth} bytes)`);
     }
-    const newFiles = thor.entries.length - base.entries.length;
+    const newFiles = eitri.entries.length - base.entries.length;
     if (newFiles > lim.maxNewFiles) {
-      throw new Error(`Thor's work adds more than ${lim.maxNewFiles} files (${newFiles} more than the base)`);
+      throw new Error(`Eitri's work adds more than ${lim.maxNewFiles} files (${newFiles} more than the base)`);
     }
   }
 
@@ -234,13 +236,25 @@ export class Workspaces {
   private async requireTrusted(taskId: string): Promise<string> {
     const dir = this.trustedDir(taskId);
     if (!(await exists(join(dir, '.git')))) throw new Error(`no trusted clone for task "${taskId}"`);
+    await this.moveLegacyEitriRef(dir);
     return dir;
+  }
+
+  /** Clones made while Eitri was still called Thor hold his accepted work in LEGACY_EITRI_REF: move it, so tasks in flight carry on. */
+  private async moveLegacyEitriRef(trusted: string): Promise<void> {
+    if (await this.hasRef(trusted, EITRI_REF)) return;
+    if (!(await this.hasRef(trusted, LEGACY_EITRI_REF))) return;
+    await this.local(trusted, ['update-ref', EITRI_REF, LEGACY_EITRI_REF]);
+    await this.local(trusted, ['update-ref', '-d', LEGACY_EITRI_REF]);
   }
 
   /** Created once per task; its base stays fixed unless refreshBase or rebuildIfNoAcceptedWork moves it. */
   private async ensureTrusted(taskId: string, repo: string, base: string): Promise<string> {
     const dir = this.trustedDir(taskId);
-    if (await exists(join(dir, '.git'))) return dir;
+    if (await exists(join(dir, '.git'))) {
+      await this.moveLegacyEitriRef(dir);
+      return dir;
+    }
     await rm(dir, { recursive: true, force: true });
     await this.clone(repo, dir, ['--no-checkout']);
     await this.local(dir, ['update-ref', BASE_REF, `refs/remotes/origin/${base}`]);
@@ -307,12 +321,12 @@ export class Workspaces {
    *    the checks run there.
    * 3. Only an accepted commit is fetched into the trusted clone. The quarantine is deleted on every path.
    */
-  async importThorWork(taskId: string, branch: string, base: string): Promise<void> {
+  async importEitriWork(taskId: string, branch: string, base: string): Promise<void> {
     const trusted = await this.requireTrusted(taskId);
     const ws = await this.findTaskDir(taskId);
     if (!ws) throw new Error(`no workspace for task "${taskId}"`);
     const work = join(this.home, 'import', taskId);
-    const bundle = join(work, 'thor.bundle');
+    const bundle = join(work, 'eitri.bundle');
     const quarantine = join(work, 'quarantine.git');
     const accepted = `refs/heads/${branch}`;
     await rm(work, { recursive: true, force: true });
@@ -350,7 +364,7 @@ export class Workspaces {
       await this.checkCheckoutSize(quarantine);
       // Fast-forward only (no `+`): the checks above already guarantee it.
       await this.local(trusted, [...FILE_PROTOCOL, 'fetch', '-q', '--no-tags', fileUrl(quarantine), `${INCOMING_REF}:${accepted}`]);
-      await this.local(trusted, ['update-ref', THOR_REF, accepted]);
+      await this.local(trusted, ['update-ref', EITRI_REF, accepted]);
     } finally {
       await rm(work, { recursive: true, force: true });
     }
@@ -359,7 +373,7 @@ export class Workspaces {
   /** Does Eitri's imported work have commits beyond the task's base? */
   async hasNewCommits(taskId: string): Promise<boolean> {
     const trusted = await this.requireTrusted(taskId);
-    const { stdout } = await this.local(trusted, ['rev-list', '--count', `${BASE_REF}..${THOR_REF}`]);
+    const { stdout } = await this.local(trusted, ['rev-list', '--count', `${BASE_REF}..${EITRI_REF}`]);
     return Number(stdout.trim()) > 0;
   }
 
@@ -375,13 +389,13 @@ export class Workspaces {
   /** The diff Forseti reviews: Eitri's imported work against the task's base. */
   async reviewDiff(taskId: string): Promise<string> {
     const trusted = await this.requireTrusted(taskId);
-    return (await this.local(trusted, ['diff', `${BASE_REF}...${THOR_REF}`])).stdout;
+    return (await this.local(trusted, ['diff', `${BASE_REF}...${EITRI_REF}`])).stdout;
   }
 
-  /** The full commit SHA of Eitri's imported work (refs/heimdall/thor) in the trusted clone: what Forseti reviews. */
+  /** The full commit SHA of Eitri's imported work (refs/heimdall/eitri) in the trusted clone: what Forseti reviews. */
   async reviewedSha(taskId: string): Promise<string> {
     const trusted = await this.requireTrusted(taskId);
-    return (await this.local(trusted, ['rev-parse', '--verify', `${THOR_REF}^{commit}`])).stdout.trim();
+    return (await this.local(trusted, ['rev-parse', '--verify', `${EITRI_REF}^{commit}`])).stdout.trim();
   }
 
   /** A fresh worktree of Eitri's imported work, unique per run, outside every other agent's reach. */
@@ -389,7 +403,7 @@ export class Workspaces {
     const trusted = await this.requireTrusted(taskId);
     const path = join(this.home, 'reviews', taskId, randomUUID());
     await mkdir(join(path, '..'), { recursive: true });
-    await this.local(trusted, ['worktree', 'add', '-q', '--detach', path, THOR_REF]);
+    await this.local(trusted, ['worktree', 'add', '-q', '--detach', path, EITRI_REF]);
     return { path, gitDir: join(trusted, '.git') };
   }
 
@@ -482,7 +496,7 @@ export class Workspaces {
 
   /**
    * Move the task's base to where `<base>` stands on GitHub now, so Eitri can merge it into the branch and still
-   * pass importThorWork's "builds on the base" check. BASE_REF moves only here (the fix-a-merge flow) and in
+   * pass importEitriWork's "builds on the base" check. BASE_REF moves only here (the fix-a-merge flow) and in
    * rebuildIfNoAcceptedWork (a task with no accepted work); ensureTrusted never moves it.
    * Fetches origin with the token in the trusted clone only; Eitri's workspace is not touched. The new base must
    * contain the old one: a force-pushed base is refused with a readable error instead of guessed at.
@@ -510,7 +524,7 @@ export class Workspaces {
   }
 
   /**
-   * Would Eitri's imported work (THOR_REF) merge cleanly with `refs/remotes/origin/<base>`? Computed in the trusted
+   * Would Eitri's imported work (EITRI_REF) merge cleanly with `refs/remotes/origin/<base>`? Computed in the trusted
    * clone with `git merge-tree --write-tree`, which touches no working tree and no ref (it only writes tree objects).
    * Exit 0 is clean, exit 1 is a conflict; anything else (old git, missing ref) throws.
    */
@@ -518,13 +532,13 @@ export class Workspaces {
     const trusted = await this.requireTrusted(taskId);
     const theirs = `refs/remotes/origin/${base}`;
     // merge-tree also exits 1 for a ref it cannot resolve: make sure both sides exist, so exit 1 can only mean a conflict.
-    for (const ref of [THOR_REF, theirs]) {
+    for (const ref of [EITRI_REF, theirs]) {
       await this.local(trusted, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).catch(() => {
         throw new Error(`cannot check the merge: ${ref} does not exist in the trusted clone`);
       });
     }
     try {
-      await this.local(trusted, ['merge-tree', '--write-tree', '--no-messages', THOR_REF, theirs]);
+      await this.local(trusted, ['merge-tree', '--write-tree', '--no-messages', EITRI_REF, theirs]);
       return true;
     } catch (e) {
       // A conflict exits 1 and prints nothing on stderr (the conflicted paths go to stdout); any other failure says why.
@@ -536,8 +550,8 @@ export class Workspaces {
 
   /**
    * For a task with no accepted work yet (no commit on `refs/heads/<branch>` beyond BASE_REF; the ref itself may
-   * exist, since importThorWork writes it even for a run without commits): move BASE_REF to where `<base>` stands
-   * on GitHub now, drop the branch and THOR_REF, and delete Eitri's workspace so the next `taskWorkspace` builds
+   * exist, since importEitriWork writes it even for a run without commits): move BASE_REF to where `<base>` stands
+   * on GitHub now, drop the branch and EITRI_REF, and delete Eitri's workspace so the next `taskWorkspace` builds
    * a fresh one from it. Returns true when it rebuilt. Returns false, touching nothing, when there is no trusted
    * clone yet or the branch has accepted commits (those keep their fixed base). Unlike refreshBase the old base
    * need not be an ancestor: there is no work to keep. Eitri's unimported commits in the workspace are discarded.
@@ -555,7 +569,7 @@ export class Workspaces {
     const remoteRef = `refs/remotes/origin/${base}`;
     if (!(await this.hasRef(dir, remoteRef))) throw new Error(`${repo} has no branch "${base}" to base the task on`);
     await this.local(dir, ['update-ref', BASE_REF, remoteRef]);
-    for (const ref of [accepted, THOR_REF]) {
+    for (const ref of [accepted, EITRI_REF, LEGACY_EITRI_REF]) {
       if (await this.hasRef(dir, ref)) await this.local(dir, ['update-ref', '-d', ref]);
     }
     await this.removeWorkspace(taskId);

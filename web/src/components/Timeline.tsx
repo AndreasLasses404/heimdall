@@ -9,8 +9,8 @@ export function dotTone(state: string): string {
     case 'refinement_review': case 'awaiting_decision': return 'gold';
     case 'approved': case 'merged': return 'success';
     case 'discarded': case 'closed': return 'danger';
-    case 'refining': return 'saga';
-    case 'building': return 'thor';
+    case 'refining': return 'mimir';
+    case 'building': return 'eitri';
     case 'reviewing': return 'forseti';
     default: return 'muted';
   }

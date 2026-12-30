@@ -7,7 +7,7 @@ import type { StreamEvent } from '../../src/tasks/taskStore.ts';
 
 let seq = 0;
 function ev(kind: StreamEvent['kind'], payload: unknown, runId = 'r1'): StreamEvent {
-  return { taskId: 't1', runId, agent: 'thor', seq: ++seq, ts: '2026-01-01T00:00:00Z', kind, payload };
+  return { taskId: 't1', runId, agent: 'eitri', seq: ++seq, ts: '2026-01-01T00:00:00Z', kind, payload };
 }
 
 describe('StreamPane', () => {
@@ -86,7 +86,7 @@ describe('StreamPane', () => {
       expect(runs[1]!.tagName).toBe('DETAILS');
       expect((runs[1] as HTMLDetailsElement).open).toBe(false);
       const summary = runs[1]!.querySelector('summary')!;
-      expect(summary.textContent).toContain('thor');
+      expect(summary.textContent).toContain('eitri');
       expect(summary.textContent).toContain('r1');
       expect(summary.textContent).toContain('done - 3 turns, $0.42');
       expect(container.querySelectorAll('details.run-folded')).toHaveLength(1);
@@ -138,7 +138,7 @@ describe('StreamPane', () => {
     it('titles a run with the agent in its colour class and the run id', () => {
       render(<StreamPane events={[ev('text', { text: 'x' }, 'r-9')]} />);
       const title = screen.getByTestId('run').querySelector('.run-title')!;
-      expect(title.querySelector('.agent-thor')!.textContent).toBe('thor');
+      expect(title.querySelector('.agent-eitri')!.textContent).toBe('eitri');
       expect(title.textContent).toContain('r-9');
     });
 

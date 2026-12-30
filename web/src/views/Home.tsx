@@ -109,7 +109,7 @@ export function Home() {
 
         <StonePanel>
           <div className="panel-head">
-            <PanelHeading rune="ᛋ" runeClassName="tone-thor">Running</PanelHeading>
+            <PanelHeading rune="ᛋ" runeClassName="tone-eitri">Running</PanelHeading>
             {current.length > 0 && <RunningDot />}
           </div>
           {current.length === 0 && <p className="muted">Nothing running.</p>}
@@ -138,7 +138,7 @@ export function Home() {
 
       <div className="home-grid home-grid-lower">
         <StonePanel>
-          <PanelHeading rune="ᚲ" runeClassName="tone-thor">Eitri's queue</PanelHeading>
+          <PanelHeading rune="ᚲ" runeClassName="tone-eitri">Eitri's queue</PanelHeading>
           <QueueList queue={queueOf(tasks)} onChanged={refreshTasks} onError={setError} />
         </StonePanel>
 

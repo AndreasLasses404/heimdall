@@ -45,7 +45,7 @@ describe('styles', () => {
     for (const hex of ['#0f1112', '#1c1f21', '#111314', '#ece6d8', '#a8a293', '#9a9486', '#33383b', '#3a3f42', '#e9bd5c', '#f0c05a',
       '#7cc0c8', '#e88b4b', '#b5a7e0', '#7fa8d6', '#92bf7a', '#e3a24b', '#a8463f', '#e0675f']) expect(root).toContain(hex);
     for (const name of ['--bg', '--panel', '--fg', '--muted', '--border', '--accent', '--accent-fg', '--danger', '--warn', '--ok', '--code-bg', '--rune',
-      '--agent-saga', '--agent-thor', '--agent-forseti', '--agent-heimdall', '--agent-owner']) expect(root).toContain(`${name}:`);
+      '--agent-mimir', '--agent-eitri', '--agent-forseti', '--agent-heimdall', '--agent-owner']) expect(root).toContain(`${name}:`);
   });
 
   it('uses the self-hosted font stacks for headings, body, code and runes', () => {
@@ -76,7 +76,7 @@ describe('styles', () => {
   it('colours verdicts success / warning / Mímir', () => {
     expect(rule('.badge.verdict-approve')).toContain('var(--success)');
     expect(rule('.badge.verdict-fix')).toContain('var(--warning)');
-    expect(rule('.badge.verdict-re_refine')).toContain('var(--saga)');
+    expect(rule('.badge.verdict-re_refine')).toContain('var(--mimir)');
   });
 
   it('does not load fonts from Google, anywhere under web/', () => {
@@ -144,7 +144,7 @@ describe('task page styles', () => {
 
 describe('Eitri, Forseti and Review page styles', () => {
   it('tints the run header per agent and lets the panels wrap in an auto-fit grid', () => {
-    expect(rule('.forge-run-head')).toMatch(/background:\s*var\(--thor-run-head\)/);
+    expect(rule('.forge-run-head')).toMatch(/background:\s*var\(--eitri-run-head\)/);
     expect(css).toMatch(/\.forge-run-forseti \.forge-run-head\s*\{[^}]*var\(--forseti-run-head\)/);
     expect(rule('.agent-grid')).toMatch(/repeat\(auto-fit,\s*minmax\(min\(360px,\s*100%\),\s*1fr\)\)/);
   });
@@ -168,13 +168,13 @@ describe('Mímir page styles', () => {
 
   it('raises the selected source tab, and borders a missing repo in amber', () => {
     expect(exact('.source-tabs > button[aria-selected=true]')).toMatch(/background:\s*var\(--current-bg\)/);
-    expect(exact('.saga-field > select[data-missing]')).toMatch(/border-color:\s*var\(--amber-line\)/);
+    expect(exact('.mimir-field > select[data-missing]')).toMatch(/border-color:\s*var\(--amber-line\)/);
     expect(rule(':root')).toContain('--amber-line: #7a6230');
   });
 
   it('colours Start with Mímir in the Mímir teal, and lets the columns wrap', () => {
-    expect(exact('button.primary.saga-start')).toMatch(/background:\s*var\(--agent-saga\)/);
-    expect(rule('.saga-columns')).toMatch(/flex-wrap:\s*wrap/);
+    expect(exact('button.primary.mimir-start')).toMatch(/background:\s*var\(--agent-mimir\)/);
+    expect(rule('.mimir-columns')).toMatch(/flex-wrap:\s*wrap/);
   });
 });
 

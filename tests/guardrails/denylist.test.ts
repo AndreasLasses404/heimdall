@@ -242,7 +242,7 @@ const allowed: string[] = [
   'git reset --hard HEAD',
   'git reset HEAD~1',
   'git config user.name Eitri',
-  'git config user.email thor@heimdall.local',
+  'git config user.email eitri@heimdall.local',
   // F5: reading config is harmless, whatever the key
   'git config --get core.hooksPath',
   'git config --local --get core.fsmonitor',

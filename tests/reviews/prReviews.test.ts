@@ -45,7 +45,7 @@ describe('PrReviews', () => {
   const cfg = (): HeimdallConfig => ({
     home, port: 4321, githubToken: 'tok', auth: 'subscription',
     agents: {
-      saga: { model: 'm', effort: 'high', maxTurns: 30 }, thor: { model: 'm', effort: 'high', maxTurns: 200 },
+      mimir: { model: 'm', effort: 'high', maxTurns: 30 }, eitri: { model: 'm', effort: 'high', maxTurns: 200 },
       forseti: { model: 'm', effort: 'high', maxTurns: 60 },
     },
     network: { defaultAllowedDomains: [], perRepo: {} }, git: { inheritNetworkEnv: false },
